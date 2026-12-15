@@ -1,11 +1,25 @@
 import { useState } from "react";
 import {
-  ArrowUpRight,
-  ChevronDown,
-  ChevronRight,
-  TerminalSquare,
+  ArrowUpRightIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
 } from "lucide-react";
 import type { TerminalExitStatus } from "@sololab/shared-types";
+import {
+  Terminal,
+  TerminalActions,
+  TerminalContent,
+  TerminalCopyButton,
+  TerminalHeader,
+  TerminalTitle,
+} from "../ai-elements/terminal";
+import { Badge } from "../ui/badge";
+import { Button } from "../ui/button";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "../ui/collapsible";
 
 export interface TerminalLiveOutput {
   terminalId: string;
@@ -33,160 +47,83 @@ export function TerminalStreamCard({
 
   const exitCode = terminal.exitStatus?.exitCode;
   const isRunning =
-    exitCode === undefined &&
-    status !== "completed" &&
-    status !== "failed";
-  const isSuccess = exitCode === 0 || (exitCode === undefined && status === "completed");
+    exitCode === undefined && status !== "completed" && status !== "failed";
   const isFailed =
     (typeof exitCode === "number" && exitCode !== 0) || status === "failed";
 
   return (
-    <div
-      style={{
-        borderRadius: "11px",
-        border: "1px solid var(--color-border-subtle)",
-        background: "var(--color-bg-code)",
-        overflow: "hidden",
-      }}
-    >
-      <div
-        style={{
-          padding: "7px 12px",
-          background: "var(--color-bg-card)",
-          borderBottom: expanded ? "1px solid var(--color-border-subtle)" : "none",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: "10px",
-        }}
+    <Collapsible onOpenChange={setExpanded} open={expanded}>
+      <Terminal
+        autoScroll={true}
+        isStreaming={isRunning}
+        output={terminal.output || "等待命令流输出…"}
       >
-        <button
-          type="button"
-          onClick={() => setExpanded((v) => !v)}
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: "8px",
-            minWidth: 0,
-            flex: 1,
-            padding: 0,
-            border: "none",
-            background: "transparent",
-            color: "var(--color-text-primary)",
-            cursor: "pointer",
-            textAlign: "left",
-          }}
-        >
-          <TerminalSquare
-            size={14}
-            strokeWidth={1.75}
-            color={
-              isRunning
-                ? "var(--color-text-code-accent)"
-                : "var(--color-text-secondary)"
-            }
-            style={{ flexShrink: 0 }}
-          />
-          <code
-            style={{
-              fontFamily: "var(--font-mono)",
-              fontSize: "12px",
-              fontWeight: 500,
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap",
-            }}
-          >
-            {terminal.command}
-          </code>
-          {expanded ? (
-            <ChevronDown size={13} strokeWidth={1.75} color="var(--color-text-muted)" />
-          ) : (
-            <ChevronRight size={13} strokeWidth={1.75} color="var(--color-text-muted)" />
-          )}
-        </button>
-
-        <div
-          className="tabular-nums"
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: "8px",
-            flexShrink: 0,
-          }}
-        >
-          {isRunning ? (
-            <span
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "5px",
-                padding: "2px 7px",
-                borderRadius: "5px",
-                background: "var(--color-accent-soft)",
-                color: "var(--color-text-code-accent)",
-                fontFamily: "var(--font-mono)",
-                fontSize: "10.5px",
-              }}
-            >
-              <span className="sl-streaming-dot" />
-              <span>运行中{terminal.durationLabel ? ` · ${terminal.durationLabel}` : ""}</span>
-            </span>
-          ) : (
-            <span
-              style={{
-                padding: "2px 7px",
-                borderRadius: "5px",
-                background: isFailed
-                  ? "var(--color-status-danger-soft)"
-                  : "var(--color-status-ready-soft)",
-                color: isFailed
-                  ? "var(--color-status-danger)"
-                  : isSuccess
-                    ? "var(--color-status-ready)"
-                    : "var(--color-text-secondary)",
-                fontFamily: "var(--font-mono)",
-                fontSize: "10.5px",
-                fontWeight: 500,
-              }}
-            >
-              exit {exitCode ?? 0}
-              {terminal.durationLabel ? ` · ${terminal.durationLabel}` : ""}
-            </span>
-          )}
-
-          {onOpenInRightPanel ? (
+        <TerminalHeader className={!expanded ? "border-b-0" : undefined}>
+          <CollapsibleTrigger asChild>
             <button
               type="button"
-              className="sl-btn sl-btn-ghost"
-              onClick={() => onOpenInRightPanel(terminal.terminalId)}
-              style={{ minHeight: "24px", padding: "2px 7px", fontSize: "11.5px" }}
+              className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left"
             >
-              <span>镜像到终端</span>
-              <ArrowUpRight size={12} strokeWidth={1.75} />
+              <TerminalTitle className="min-w-0 flex-1 text-foreground">
+                <code className="truncate font-mono text-xs font-medium">
+                  {terminal.command}
+                </code>
+              </TerminalTitle>
+              {expanded ? (
+                <ChevronDownIcon className="size-3.5 shrink-0 text-muted-foreground" />
+              ) : (
+                <ChevronRightIcon className="size-3.5 shrink-0 text-muted-foreground" />
+              )}
             </button>
-          ) : null}
-        </div>
-      </div>
+          </CollapsibleTrigger>
 
-      {expanded ? (
-        <pre
-          className="sl-code-scroll"
-          style={{
-            margin: 0,
-            padding: "9px 12px",
-            maxHeight: "176px",
-            overflow: "auto",
-            fontFamily: "var(--font-mono)",
-            fontSize: "11.5px",
-            lineHeight: 1.55,
-            color: "var(--color-text-secondary)",
-            whiteSpace: "pre-wrap",
-          }}
-        >
-          {terminal.output || "等待命令流输出…"}
-        </pre>
-      ) : null}
-    </div>
+          <TerminalActions className="shrink-0 tabular-nums">
+            {isRunning ? (
+              <Badge
+                className="gap-1.5 rounded-[5px] bg-[var(--color-accent-soft)] px-2 py-0.5 font-mono text-[10.5px] text-[var(--color-text-code-accent)]"
+                variant="secondary"
+              >
+                <span className="sl-streaming-dot" />
+                <span>
+                  运行中
+                  {terminal.durationLabel ? ` · ${terminal.durationLabel}` : ""}
+                </span>
+              </Badge>
+            ) : (
+              <Badge
+                className={
+                  isFailed
+                    ? "rounded-[5px] bg-[var(--color-status-danger-soft)] px-2 py-0.5 font-mono text-[10.5px] text-[var(--color-status-danger)]"
+                    : "rounded-[5px] bg-[var(--color-status-ready-soft)] px-2 py-0.5 font-mono text-[10.5px] text-[var(--color-status-ready)]"
+                }
+                variant="secondary"
+              >
+                exit {exitCode ?? 0}
+                {terminal.durationLabel ? ` · ${terminal.durationLabel}` : ""}
+              </Badge>
+            )}
+
+            <TerminalCopyButton />
+
+            {onOpenInRightPanel ? (
+              <Button
+                className="h-6 gap-1 px-2 text-[11.5px] text-muted-foreground hover:text-foreground"
+                onClick={() => onOpenInRightPanel(terminal.terminalId)}
+                size="sm"
+                type="button"
+                variant="ghost"
+              >
+                <span>镜像到终端</span>
+                <ArrowUpRightIcon className="size-3" />
+              </Button>
+            ) : null}
+          </TerminalActions>
+        </TerminalHeader>
+
+        <CollapsibleContent>
+          <TerminalContent className="max-h-48 text-muted-foreground" />
+        </CollapsibleContent>
+      </Terminal>
+    </Collapsible>
   );
 }

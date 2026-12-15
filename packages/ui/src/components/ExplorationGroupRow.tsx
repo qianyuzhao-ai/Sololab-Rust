@@ -1,6 +1,14 @@
-import { useMemo, useState } from "react";
-import { ChevronDown, ChevronRight, Search } from "lucide-react";
+import { useMemo } from "react";
+import { FileTextIcon, GlobeIcon, SearchIcon } from "lucide-react";
 import type { ToolCallSnapshot } from "@sololab/shared-types";
+import {
+  ChainOfThought,
+  ChainOfThoughtContent,
+  ChainOfThoughtHeader,
+  ChainOfThoughtSearchResult,
+  ChainOfThoughtStep,
+} from "../ai-elements/chain-of-thought";
+import { Shimmer } from "../ai-elements/shimmer";
 
 export interface ExplorationGroupRowProps {
   toolCalls: ToolCallSnapshot[];
@@ -35,8 +43,6 @@ export function ExplorationGroupRow({
   toolCalls,
   defaultExpanded = false,
 }: ExplorationGroupRowProps) {
-  const [expanded, setExpanded] = useState(defaultExpanded);
-
   const summary = useMemo(() => {
     let reads = 0;
     let searches = 0;
@@ -65,89 +71,49 @@ export function ExplorationGroupRow({
   if (toolCalls.length === 0) return null;
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "7px" }}>
-      <div>
-        <button
-          type="button"
-          className="sl-compact-row tabular-nums"
-          onClick={() => setExpanded((v) => !v)}
-          aria-expanded={expanded}
-        >
-          <Search
-            size={13.5}
-            strokeWidth={1.75}
-            color={
-              summary.running
-                ? "var(--color-text-code-accent)"
-                : "var(--color-text-muted)"
-            }
-          />
-          <span>{summary.label}</span>
-          {summary.running ? <span className="sl-streaming-dot" /> : null}
-          {expanded ? (
-            <ChevronDown size={13.5} strokeWidth={1.75} color="var(--color-text-muted)" />
-          ) : (
-            <ChevronRight size={13.5} strokeWidth={1.75} color="var(--color-text-muted)" />
-          )}
-        </button>
-      </div>
+    <ChainOfThought defaultOpen={defaultExpanded}>
+      <ChainOfThoughtHeader className="tabular-nums" icon={SearchIcon}>
+        {summary.running ? (
+          <Shimmer duration={1.5}>{summary.label}</Shimmer>
+        ) : (
+          summary.label
+        )}
+      </ChainOfThoughtHeader>
+      <ChainOfThoughtContent>
+        {toolCalls.map((tc) => {
+          const tag = classifyTag(tc);
+          const stepIcon =
+            tag === "Web"
+              ? GlobeIcon
+              : tag === "Search"
+                ? SearchIcon
+                : FileTextIcon;
+          const status =
+            tc.status === "in_progress"
+              ? "active"
+              : tc.status === "pending"
+                ? "pending"
+                : "complete";
 
-      {expanded ? (
-        <div style={{ display: "flex", gap: "12px", paddingLeft: "6px" }}>
-          <div
-            aria-hidden="true"
-            style={{
-              width: "2px",
-              borderRadius: "2px",
-              background: "var(--color-border-subtle)",
-              flexShrink: 0,
-            }}
-          />
-          <div style={{ display: "flex", flexDirection: "column", gap: "5px", minWidth: 0 }}>
-            {toolCalls.map((tc) => {
-              const tag = classifyTag(tc);
-              return (
-                <div
-                  key={tc.toolCallId}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "8px",
-                    minWidth: 0,
-                  }}
-                >
-                  <span
-                    style={{
-                      padding: "1px 6px",
-                      borderRadius: "4px",
-                      background: "var(--color-bg-card)",
-                      border: "1px solid var(--color-border-subtle)",
-                      fontFamily: "var(--font-mono)",
-                      fontSize: "10.5px",
-                      color: "var(--color-text-muted)",
-                      flexShrink: 0,
-                    }}
-                  >
+          return (
+            <ChainOfThoughtStep
+              icon={stepIcon}
+              key={tc.toolCallId}
+              status={status}
+              label={
+                <span className="inline-flex min-w-0 items-center gap-2">
+                  <ChainOfThoughtSearchResult className="px-1.5 py-0 text-[10.5px]">
                     {tag}
-                  </span>
-                  <code
-                    style={{
-                      fontFamily: "var(--font-mono)",
-                      fontSize: "12px",
-                      color: "var(--color-text-secondary)",
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                      whiteSpace: "nowrap",
-                    }}
-                  >
+                  </ChainOfThoughtSearchResult>
+                  <code className="truncate font-mono text-xs text-muted-foreground">
                     {formatTarget(tc)}
                   </code>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      ) : null}
-    </div>
+                </span>
+              }
+            />
+          );
+        })}
+      </ChainOfThoughtContent>
+    </ChainOfThought>
   );
 }

@@ -219,13 +219,13 @@ export const MOCK_TERMINAL_OUTPUT: TerminalLiveOutput = {
   durationLabel: "2.4s",
   exitStatus: { exitCode: 0, signal: null },
   output: [
-    "   Compiling sololab-protocol v0.1.0 (/Users/qianyu/Developer/Sololab-Rust/crates/sololab-protocol)",
-    "   Compiling sololab-acp v0.1.0 (/Users/qianyu/Developer/Sololab-Rust/crates/sololab-acp)",
+    "   \x1b[1;32mCompiling\x1b[0m sololab-protocol v0.1.0 (/Users/qianyu/Developer/Sololab-Rust/crates/sololab-protocol)",
+    "   \x1b[1;32mCompiling\x1b[0m sololab-acp v0.1.0 (/Users/qianyu/Developer/Sololab-Rust/crates/sololab-acp)",
     "running 13 tests",
-    "test transport::tests::routes_out_of_order_notifications ... ok",
-    "test permissions::tests::suspends_and_resumes_turn ... ok",
-    "test session::tests::drains_non_daemon_subagents ... ok",
-    "test result: ok. 13 passed; 0 failed; 0 ignored (2.41s)",
+    "test transport::tests::routes_out_of_order_notifications ... \x1b[32mok\x1b[0m",
+    "test permissions::tests::suspends_and_resumes_turn ... \x1b[32mok\x1b[0m",
+    "test session::tests::drains_non_daemon_subagents ... \x1b[32mok\x1b[0m",
+    "test result: \x1b[32mok\x1b[0m. 13 passed; 0 failed; 0 ignored (2.41s)",
   ].join("\n"),
 };
 

@@ -1,4 +1,5 @@
-import { ShieldCheck } from "lucide-react";
+import { BookmarkCheckIcon, ShieldCheckIcon } from "lucide-react";
+import { Checkpoint, CheckpointIcon } from "../ai-elements/checkpoint";
 
 export type SystemStreamDividerProps =
   | {
@@ -15,82 +16,29 @@ export type SystemStreamDividerProps =
 export function SystemStreamDivider(props: SystemStreamDividerProps) {
   if (props.kind === "compaction") {
     return (
-      <div
-        role="status"
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: "12px",
-          margin: "2px 0",
-        }}
-      >
-        <div
-          style={{
-            flex: 1,
-            height: "1px",
-            background: "var(--color-border-subtle)",
-          }}
-        />
-        <span
-          className="tabular-nums"
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: "6px",
-            fontFamily: "var(--font-mono)",
-            fontSize: "11px",
-            color: "var(--color-text-muted)",
-          }}
-        >
-          {props.inProgress ? <span className="sl-streaming-dot" /> : null}
+      <Checkpoint className="my-0.5" role="status">
+        <span className="inline-flex shrink-0 items-center gap-1.5 font-mono text-[11px] tabular-nums">
+          {props.inProgress ? (
+            <span className="sl-streaming-dot" />
+          ) : (
+            <CheckpointIcon>
+              <BookmarkCheckIcon className="size-3.5 shrink-0 text-muted-foreground" />
+            </CheckpointIcon>
+          )}
           <span>{props.label}</span>
         </span>
-        <div
-          style={{
-            flex: 1,
-            height: "1px",
-            background: "var(--color-border-subtle)",
-          }}
-        />
-      </div>
+      </Checkpoint>
     );
   }
 
   return (
-    <div
-      style={{
-        display: "inline-flex",
-        alignItems: "center",
-        gap: "8px",
-        padding: "5px 10px",
-        borderRadius: "7px",
-        background: "var(--color-bg-card)",
-        border: "1px solid var(--color-border-subtle)",
-        alignSelf: "flex-start",
-      }}
-    >
-      <ShieldCheck
-        size={13.5}
-        strokeWidth={1.75}
-        color="var(--color-status-ready)"
-      />
-      <span
-        style={{
-          fontSize: "11.5px",
-          fontWeight: 500,
-          color: "var(--color-text-secondary)",
-        }}
-      >
+    <div className="inline-flex items-center gap-2 self-start rounded-[7px] border border-border bg-card px-2.5 py-1">
+      <ShieldCheckIcon className="size-3.5 shrink-0 text-[var(--color-status-ready)]" />
+      <span className="font-medium text-[11.5px] text-muted-foreground">
         {props.title}
       </span>
       {props.meta ? (
-        <span
-          style={{
-            fontFamily: "var(--font-mono)",
-            fontSize: "11px",
-            color: "var(--color-text-muted)",
-          }}
-        >
+        <span className="font-mono text-[11px] text-muted-foreground/80">
           {props.meta}
         </span>
       ) : null}

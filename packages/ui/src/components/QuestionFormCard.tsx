@@ -1,6 +1,16 @@
 import { useState } from "react";
-import { Check, HelpCircle } from "lucide-react";
+import { CheckIcon, HelpCircleIcon } from "lucide-react";
 import type { ElicitationQuestionRequest } from "@sololab/shared-types";
+import {
+  Question,
+  QuestionActions,
+  QuestionInput,
+  QuestionOption,
+  QuestionOptions,
+  QuestionPrompt,
+  QuestionSubmit,
+  type QuestionValue,
+} from "../ai-elements/question";
 
 export interface QuestionFormCardProps {
   request: ElicitationQuestionRequest;
@@ -13,193 +23,116 @@ export function QuestionFormCard({ request, onSubmit }: QuestionFormCardProps) {
     request.options.find((o) => o.recommended)?.id ??
     request.options[0]?.id ??
     "";
-  const [selectedId, setSelectedId] = useState<string>(defaultOpt);
-  const [note, setNote] = useState<string>(request.customNote ?? "");
+
+  const [value, setValue] = useState<QuestionValue>({
+    selectedValues: defaultOpt ? [defaultOpt] : [],
+    text: request.customNote ?? "",
+  });
 
   const isAnswered = Boolean(request.selectedOptionId);
+  const currentSelectedId =
+    request.selectedOptionId ?? value.selectedValues[0] ?? "";
 
   return (
-    <div
-      style={{
-        borderRadius: "12px",
-        border: "1px solid var(--color-border-strong)",
-        background: "var(--color-bg-card)",
-        padding: "13px 14px",
-        display: "flex",
-        flexDirection: "column",
-        gap: "11px",
+    <Question
+      className="border-[var(--color-border-strong)]"
+      disabled={isAnswered}
+      onSubmit={(response) => {
+        const chosen = response.selectedValues[0] ?? defaultOpt;
+        onSubmit?.(request.questionId, chosen, response.text);
+      }}
+      onValueChange={(next) => {
+        // Keep radio selection non-empty when clicking an option
+        if (next.selectedValues.length === 0 && value.selectedValues.length > 0) {
+          setValue({ ...next, selectedValues: value.selectedValues });
+          return;
+        }
+        setValue(next);
+      }}
+      selectionMode="single"
+      value={{
+        selectedValues: currentSelectedId ? [currentSelectedId] : [],
+        text: isAnswered ? (request.customNote ?? "") : value.text,
       }}
     >
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: "8px",
-        }}
-      >
-        <span
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: "6px",
-            fontSize: "12px",
-            fontWeight: 600,
-            color: "var(--color-text-code-accent)",
-          }}
-        >
-          <HelpCircle size={14} strokeWidth={1.75} />
+      <div className="flex items-center justify-between gap-2">
+        <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--color-text-code-accent)] text-xs">
+          <HelpCircleIcon className="size-3.5 shrink-0" />
           <span>{request.header || "需要确认实现偏好"}</span>
         </span>
-
         <span
-          style={{
-            fontFamily: "var(--font-mono)",
-            fontSize: "11px",
-            color: isAnswered
-              ? "var(--color-status-ready)"
-              : "var(--color-text-muted)",
-          }}
+          className={
+            isAnswered
+              ? "font-mono text-[11px] text-[var(--color-status-ready)]"
+              : "font-mono text-[11px] text-muted-foreground"
+          }
         >
           {isAnswered ? "已提交答复" : "elicitation/create"}
         </span>
       </div>
 
-      <div
-        style={{
-          fontSize: "13px",
-          fontWeight: 500,
-          lineHeight: 1.5,
-          color: "var(--color-text-primary)",
-        }}
-      >
-        {request.question}
-      </div>
+      <QuestionPrompt>{request.question}</QuestionPrompt>
 
-      <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+      <QuestionOptions className="flex-col gap-1.5">
         {request.options.map((opt) => {
-          const active = selectedId === opt.id;
+          const active = currentSelectedId === opt.id;
           return (
-            <button
+            <QuestionOption
+              className={
+                active
+                  ? "w-full justify-start gap-2.5 border border-[var(--color-border-strong)] bg-[var(--color-bg-selected)] px-3 py-2 text-foreground hover:bg-[var(--color-bg-selected)]"
+                  : "w-full justify-start gap-2.5 border border-border bg-[var(--color-bg-code)] px-3 py-2 text-foreground hover:bg-accent"
+              }
               key={opt.id}
-              type="button"
-              disabled={isAnswered}
-              onClick={() => setSelectedId(opt.id)}
-              style={{
-                width: "100%",
-                padding: "8px 11px",
-                borderRadius: "8px",
-                border: `1px solid ${
-                  active
-                    ? "var(--color-border-strong)"
-                    : "var(--color-border-subtle)"
-                }`,
-                background: active
-                  ? "var(--color-bg-selected)"
-                  : "var(--color-bg-code)",
-                display: "flex",
-                alignItems: "center",
-                gap: "10px",
-                cursor: isAnswered ? "default" : "pointer",
-                textAlign: "left",
-              }}
+              value={opt.id}
+              variant="outline"
             >
               <span
                 aria-hidden="true"
-                style={{
-                  width: "15px",
-                  height: "15px",
-                  borderRadius: "999px",
-                  border: `1.5px solid ${
-                    active
-                      ? "var(--color-text-code-accent)"
-                      : "var(--color-text-muted)"
-                  }`,
-                  display: "inline-flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  flexShrink: 0,
-                }}
+                className={
+                  active
+                    ? "inline-flex size-3.5 shrink-0 items-center justify-center rounded-full border-[1.5px] border-[var(--color-text-code-accent)]"
+                    : "inline-flex size-3.5 shrink-0 items-center justify-center rounded-full border-[1.5px] border-muted-foreground"
+                }
               >
                 {active ? (
-                  <span
-                    style={{
-                      width: "7px",
-                      height: "7px",
-                      borderRadius: "999px",
-                      background: "var(--color-text-code-accent)",
-                    }}
-                  />
+                  <span className="size-1.5 rounded-full bg-[var(--color-text-code-accent)]" />
                 ) : null}
               </span>
 
-              <div
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "2px",
-                  minWidth: 0,
-                  flex: 1,
-                }}
-              >
-                <span
-                  style={{
-                    fontSize: "12.5px",
-                    fontWeight: active ? 600 : 400,
-                    color: "var(--color-text-primary)",
-                  }}
-                >
+              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <span className={active ? "font-semibold text-[12.5px]" : "font-normal text-[12.5px]"}>
                   {opt.label}
                   {opt.recommended ? "（推荐）" : ""}
                 </span>
                 {opt.description ? (
-                  <span
-                    style={{
-                      fontSize: "11.5px",
-                      color: "var(--color-text-muted)",
-                    }}
-                  >
+                  <span className="font-normal text-[11.5px] text-muted-foreground">
                     {opt.description}
                   </span>
                 ) : null}
               </div>
 
               {isAnswered && active ? (
-                <Check size={14} strokeWidth={2} color="var(--color-status-ready)" />
+                <CheckIcon className="size-3.5 shrink-0 text-[var(--color-status-ready)]" />
               ) : null}
-            </button>
+            </QuestionOption>
           );
         })}
-      </div>
+      </QuestionOptions>
 
       {!isAnswered ? (
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: "10px",
-          }}
-        >
-          <input
-            type="text"
-            className="sl-input"
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            placeholder="可选：输入补充说明…"
+        <div className="space-y-2 pt-0.5">
+          <QuestionInput
             aria-label="补充说明"
-            style={{ flex: 1, height: "30px", fontSize: "12px" }}
+            className="min-h-14 bg-[var(--color-bg-code)] py-1.5"
+            placeholder="可选：输入补充说明…"
+            rows={2}
           />
-          <button
-            type="button"
-            className="sl-btn sl-btn-primary"
-            disabled={!selectedId}
-            onClick={() => onSubmit?.(request.questionId, selectedId, note)}
-          >
-            确认提交
-          </button>
+          <QuestionActions>
+            <QuestionSubmit size="sm">确认提交</QuestionSubmit>
+          </QuestionActions>
         </div>
       ) : null}
-    </div>
+    </Question>
   );
 }

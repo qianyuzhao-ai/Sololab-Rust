@@ -1,5 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronRight, Sparkles } from "lucide-react";
+import { useMemo } from "react";
+import {
+  Reasoning,
+  ReasoningContent,
+  ReasoningTrigger,
+} from "../ai-elements/reasoning";
+import { Shimmer } from "../ai-elements/shimmer";
 
 export interface ThoughtChainBlockProps {
   text: string;
@@ -12,25 +17,8 @@ export function ThoughtChainBlock({
   text,
   streaming = false,
   durationSeconds,
-  defaultExpanded = false,
+  defaultExpanded,
 }: ThoughtChainBlockProps) {
-  const [expanded, setExpanded] = useState(defaultExpanded);
-  const [elapsed, setElapsed] = useState<number>(durationSeconds ?? 1);
-  const startedAtRef = useRef<number>(Date.now());
-
-  useEffect(() => {
-    if (typeof durationSeconds === "number" && durationSeconds > 0) {
-      setElapsed(durationSeconds);
-      return;
-    }
-    if (!streaming) return;
-    startedAtRef.current = Date.now();
-    const timer = window.setInterval(() => {
-      setElapsed(Math.max(1, Math.round((Date.now() - startedAtRef.current) / 1000)));
-    }, 500);
-    return () => window.clearInterval(timer);
-  }, [streaming, durationSeconds]);
-
   const latestPreviewLine = useMemo(() => {
     const lines = text
       .split("\n")
@@ -41,98 +29,41 @@ export function ThoughtChainBlock({
 
   if (!text.trim() && !streaming) return null;
 
-  const paragraphs = text
-    .split(/\n{2,}/)
-    .map((p) => p.trim())
-    .filter(Boolean);
-
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "7px" }}>
-      <div>
-        <button
-          type="button"
-          className="sl-compact-row tabular-nums"
-          onClick={() => setExpanded((v) => !v)}
-          aria-expanded={expanded}
-          style={{ maxWidth: "100%" }}
-        >
-          <Sparkles
-            size={13.5}
-            strokeWidth={1.75}
-            color={
-              streaming ? "var(--color-text-code-accent)" : "var(--color-text-muted)"
-            }
-            style={{ flexShrink: 0 }}
-          />
-          {streaming ? (
-            <>
-              <span style={{ color: "var(--color-text-code-accent)" }}>
-                思考中… {elapsed}s
+    <Reasoning
+      defaultOpen={defaultExpanded ?? false}
+      duration={
+        typeof durationSeconds === "number" && durationSeconds > 0
+          ? durationSeconds
+          : undefined
+      }
+      isStreaming={streaming}
+    >
+      <ReasoningTrigger
+        className="max-w-full"
+        getThinkingMessage={(isStreaming, dur) => {
+          if (isStreaming) {
+            return (
+              <span className="inline-flex min-w-0 items-center gap-1.5 overflow-hidden">
+                <Shimmer duration={1.5}>
+                  {dur ? `思考中… ${dur}s` : "思考中…"}
+                </Shimmer>
+                {latestPreviewLine ? (
+                  <span className="max-w-[44ch] truncate font-normal text-muted-foreground/80">
+                    · {latestPreviewLine}
+                  </span>
+                ) : null}
               </span>
-              {latestPreviewLine ? (
-                <span
-                  style={{
-                    color: "var(--color-text-muted)",
-                    fontWeight: 400,
-                    overflow: "hidden",
-                    textOverflow: "ellipsis",
-                    whiteSpace: "nowrap",
-                    maxWidth: "46ch",
-                  }}
-                >
-                  · {latestPreviewLine}
-                </span>
-              ) : null}
-            </>
-          ) : (
-            <span>已思考 {elapsed} 秒</span>
-          )}
-          {expanded ? (
-            <ChevronDown size={13.5} strokeWidth={1.75} color="var(--color-text-muted)" />
-          ) : (
-            <ChevronRight size={13.5} strokeWidth={1.75} color="var(--color-text-muted)" />
-          )}
-        </button>
-      </div>
-
-      {expanded ? (
-        <div
-          style={{
-            display: "flex",
-            gap: "12px",
-            paddingLeft: "6px",
-          }}
-        >
-          <div
-            aria-hidden="true"
-            style={{
-              width: "2px",
-              borderRadius: "2px",
-              background: "var(--color-border-strong)",
-              flexShrink: 0,
-            }}
-          />
-          <div
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              gap: "8px",
-              fontSize: "12.5px",
-              lineHeight: 1.6,
-              color: "var(--color-text-secondary)",
-              whiteSpace: "pre-wrap",
-            }}
-          >
-            {paragraphs.length > 0
-              ? paragraphs.map((p, idx) => (
-                  <p key={idx} style={{ margin: 0 }}>
-                    {p}
-                  </p>
-                ))
-              : text}
-          </div>
-        </div>
-      ) : null}
-    </div>
+            );
+          }
+          return (
+            <span className="tabular-nums">
+              {dur !== undefined ? `已思考 ${dur} 秒` : "已思考片刻"}
+            </span>
+          );
+        }}
+      />
+      <ReasoningContent>{text}</ReasoningContent>
+    </Reasoning>
   );
 }

@@ -15,6 +15,8 @@ import {
   ConversationStream,
   ExplorationGroupRow,
   MarkdownContent,
+  Message,
+  MessageContent,
   MultimodalMediaBlock,
   PermissionApprovalCard,
   PlanChecklistCard,
@@ -479,25 +481,9 @@ export function SessionStage({
                     switch (entry.kind) {
                       case "user":
                         return (
-                          <div
-                            style={{
-                              alignSelf: "flex-end",
-                              maxWidth: "82%",
-                              display: "flex",
-                              flexDirection: "column",
-                              alignItems: "flex-end",
-                              gap: "6px",
-                            }}
-                          >
+                          <Message from="user">
                             {entry.attachments && entry.attachments.length > 0 ? (
-                              <div
-                                style={{
-                                  display: "flex",
-                                  flexWrap: "wrap",
-                                  justifyContent: "flex-end",
-                                  gap: "6px",
-                                }}
-                              >
+                              <div className="flex flex-wrap justify-end gap-1.5">
                                 {entry.attachments.map((att) => (
                                   <span
                                     key={att}
@@ -521,20 +507,10 @@ export function SessionStage({
                               </div>
                             ) : null}
 
-                            <div
-                              style={{
-                                padding: "11px 16px",
-                                borderRadius: "18px",
-                                background: "var(--color-bg-user-bubble)",
-                                fontSize: "13.5px",
-                                lineHeight: 1.58,
-                                whiteSpace: "pre-wrap",
-                                color: "var(--color-text-primary)",
-                              }}
-                            >
+                            <MessageContent className="whitespace-pre-wrap">
                               {entry.text}
-                            </div>
-                          </div>
+                            </MessageContent>
+                          </Message>
                         );
 
                       case "thought":

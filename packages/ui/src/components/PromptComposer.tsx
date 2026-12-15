@@ -6,14 +6,12 @@ import {
   type KeyboardEvent,
 } from "react";
 import {
-  ArrowUp,
-  Check,
-  ChevronRight,
-  FileCode2,
-  Mic,
-  Plus,
-  Square,
-  X,
+  ArrowUpIcon,
+  FileCode2Icon,
+  MicIcon,
+  PlusIcon,
+  SquareIcon,
+  XIcon,
 } from "lucide-react";
 import type {
   AgentHealthStatus,
@@ -24,6 +22,18 @@ import type {
   SessionModeInfo,
   ThinkingEffortLevel,
 } from "@sololab/shared-types";
+import { Badge } from "../ui/badge";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  DropdownMenuTrigger,
+} from "../ui/dropdown-menu";
 import {
   CliBrandLogo,
   providerDisplayName,
@@ -31,9 +41,10 @@ import {
 } from "./AgentStatusBadge";
 import { ContextUsageRing } from "./ContextUsageRing";
 
-type OpenMenuKind = "cli" | "model" | "mode" | null;
-
-const EFFORT_LABELS: Record<ThinkingEffortLevel, { short: string; menu: string }> = {
+const EFFORT_LABELS: Record<
+  ThinkingEffortLevel,
+  { short: string; menu: string }
+> = {
   low: { short: "Low", menu: "Low" },
   medium: { short: "Medium", menu: "Medium" },
   high: { short: "High", menu: "High" },
@@ -41,32 +52,120 @@ const EFFORT_LABELS: Record<ThinkingEffortLevel, { short: string; menu: string }
 
 const DEFAULT_FALLBACK_MODELS: Record<string, SessionModelInfo[]> = {
   agy: [
-    { modelId: "gemini-4-neon", name: "Gemini 4 Neon", badge: "New", supportsThinkingEffort: true },
-    { modelId: "gemini-4-carbon", name: "Gemini 4 Carbon", supportsThinkingEffort: true },
-    { modelId: "gemini-4-hydrogen", name: "Gemini 4 Hydrogen", supportsThinkingEffort: true },
-    { modelId: "claude-opus-5-5", name: "Claude Opus 5.5", supportsThinkingEffort: true },
-    { modelId: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", supportsThinkingEffort: true },
+    {
+      modelId: "gemini-4-neon",
+      name: "Gemini 4 Neon",
+      badge: "New",
+      supportsThinkingEffort: true,
+    },
+    {
+      modelId: "gemini-4-carbon",
+      name: "Gemini 4 Carbon",
+      supportsThinkingEffort: true,
+    },
+    {
+      modelId: "gemini-4-hydrogen",
+      name: "Gemini 4 Hydrogen",
+      supportsThinkingEffort: true,
+    },
+    {
+      modelId: "claude-opus-5-5",
+      name: "Claude Opus 5.5",
+      supportsThinkingEffort: true,
+    },
+    {
+      modelId: "claude-sonnet-5-5",
+      name: "Claude Sonnet 5.5",
+      supportsThinkingEffort: true,
+    },
   ],
   codex: [
-    { modelId: "gpt-5.3-codex", name: "GPT-5.3-Codex", badge: "New", supportsThinkingEffort: true },
-    { modelId: "gpt-5.2-codex", name: "GPT-5.2-Codex", supportsThinkingEffort: true },
+    {
+      modelId: "gpt-5.3-codex",
+      name: "GPT-5.3-Codex",
+      badge: "New",
+      supportsThinkingEffort: true,
+    },
+    {
+      modelId: "gpt-5.2-codex",
+      name: "GPT-5.2-Codex",
+      supportsThinkingEffort: true,
+    },
     { modelId: "o4-mini", name: "o4-mini", supportsThinkingEffort: true },
   ],
   grok: [
-    { modelId: "grok-4-coding", name: "Grok 4 Coding", badge: "New", supportsThinkingEffort: true },
-    { modelId: "grok-4-fast", name: "Grok 4 Fast", supportsThinkingEffort: true },
+    {
+      modelId: "grok-4-coding",
+      name: "Grok 4 Coding",
+      badge: "New",
+      supportsThinkingEffort: true,
+    },
+    {
+      modelId: "grok-4-fast",
+      name: "Grok 4 Fast",
+      supportsThinkingEffort: true,
+    },
   ],
   pi: [
-    { modelId: "claude-sonnet-4-5", name: "Claude Sonnet 4.5", supportsThinkingEffort: true },
-    { modelId: "gpt-5-codex", name: "GPT-5 Codex", supportsThinkingEffort: true },
+    {
+      modelId: "claude-sonnet-4-5",
+      name: "Claude Sonnet 4.5",
+      supportsThinkingEffort: true,
+    },
+    {
+      modelId: "gpt-5-codex",
+      name: "GPT-5 Codex",
+      supportsThinkingEffort: true,
+    },
   ],
 };
 
 const DEFAULT_FALLBACK_MODES: SessionModeInfo[] = [
-  { id: "default", name: "Default", description: "修改文件或执行命令前向你确认" },
-  { id: "accept-edits", name: "Accept Edits", description: "自动接受工作区内文件修改，执行命令前确认" },
-  { id: "auto", name: "Auto", description: "在沙盒保护下自动执行文件编辑与安全命令" },
-  { id: "plan", name: "Plan", description: "仅做代码调研与方案规划，不写入任何文件" },
+  {
+    id: "default",
+    name: "Default",
+    description: "修改文件或执行命令前向你确认",
+  },
+  {
+    id: "accept-edits",
+    name: "Accept Edits",
+    description: "自动接受工作区内文件修改，执行命令前确认",
+  },
+  {
+    id: "auto",
+    name: "Auto",
+    description: "在沙盒保护下自动执行文件编辑与安全命令",
+  },
+  {
+    id: "plan",
+    name: "Plan",
+    description: "仅做代码调研与方案规划，不写入任何文件",
+  },
+];
+
+const DEFAULT_FALLBACK_AGENTS: Array<
+  Pick<AgentHealthStatus, "provider" | "displayName" | "acpReady">
+> = [
+  {
+    provider: "agy",
+    displayName: "Antigravity (agy acp)",
+    acpReady: true,
+  },
+  {
+    provider: "codex",
+    displayName: "OpenAI Codex (codex-acp)",
+    acpReady: true,
+  },
+  {
+    provider: "grok",
+    displayName: "xAI Grok (grok agent stdio)",
+    acpReady: true,
+  },
+  {
+    provider: "pi",
+    displayName: "Pi Agent (pi-acp)",
+    acpReady: true,
+  },
 ];
 
 export interface PromptComposerProps {
@@ -118,14 +217,14 @@ export function PromptComposer({
 }: PromptComposerProps) {
   const [draft, setDraft] = useState("");
   const [isMultiline, setIsMultiline] = useState(false);
-  const [openMenu, setOpenMenu] = useState<OpenMenuKind>(null);
-  const [hoveredModelId, setHoveredModelId] = useState<string | null>(null);
+  const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [slashIndex, setSlashIndex] = useState(0);
 
-  const rootRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   const pKey = providerKey(provider);
+  const effectiveAgents = agents.length > 0 ? agents : DEFAULT_FALLBACK_AGENTS;
+
   const effectiveModels = useMemo(() => {
     if (models && models.length > 0) return models;
     return DEFAULT_FALLBACK_MODELS[pKey] ?? DEFAULT_FALLBACK_MODELS.agy;
@@ -149,7 +248,7 @@ export function PromptComposer({
     [effectiveModes, currentModeId],
   );
 
-  // Auto-resize textarea height & detect single-line capsule vs multiline inflation
+  // Auto-resize textarea height & detect single-line 50px capsule vs multiline inflation
   useEffect(() => {
     const el = textareaRef.current;
     if (!el) return;
@@ -160,27 +259,12 @@ export function PromptComposer({
     setIsMultiline(clamped > 32 || draft.includes("\n"));
   }, [draft]);
 
-  // Close menus on outside click or Escape
-  useEffect(() => {
-    if (!openMenu) return;
-    const onPointerDown = (ev: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(ev.target as Node)) {
-        setOpenMenu(null);
-      }
-    };
-    const onKey = (ev: globalThis.KeyboardEvent) => {
-      if (ev.key === "Escape") setOpenMenu(null);
-    };
-    window.addEventListener("mousedown", onPointerDown);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("mousedown", onPointerDown);
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [openMenu]);
-
   const matchingCommands = useMemo(() => {
-    if (!draft.startsWith("/") || draft.includes("\n") || availableCommands.length === 0) {
+    if (
+      !draft.startsWith("/") ||
+      draft.includes("\n") ||
+      availableCommands.length === 0
+    ) {
       return [];
     }
     const query = draft.slice(1).split(/\s+/)[0].toLowerCase();
@@ -234,59 +318,32 @@ export function PromptComposer({
   };
 
   const canSend = draft.trim().length > 0 && !disabled && !running;
-  const submenuTargetId = hoveredModelId ?? activeModel?.modelId ?? null;
 
   return (
-    <div
-      ref={rootRef}
-      style={{
-        position: "relative",
-        width: "100%",
-        maxWidth: "700px",
-        margin: "0 auto",
-        display: "flex",
-        flexDirection: "column",
-        gap: "8px",
-      }}
-    >
-      {/* Floating Slash Command List */}
+    <div className="relative mx-auto flex w-full max-w-[700px] flex-col gap-2">
+      {/* Floating ACP Slash Command Autocomplete */}
       {matchingCommands.length > 0 ? (
         <div
-          role="listbox"
           aria-label="ACP 斜杠指令"
-          className="sl-menu-popover"
-          style={{ left: 0, right: 0 }}
+          className="sl-menu-popover left-0 right-0"
+          role="listbox"
         >
           {matchingCommands.map((cmd, idx) => (
             <button
-              key={cmd.name}
-              type="button"
-              role="option"
               aria-selected={idx === slashIndex}
               className="sl-menu-item"
               data-active={idx === slashIndex}
+              key={cmd.name}
               onClick={() => applySlashCommand(cmd.name, cmd.inputHint)}
+              role="option"
+              type="button"
             >
-              <code
-                style={{
-                  fontFamily: "var(--font-mono)",
-                  fontSize: "12px",
-                  fontWeight: 600,
-                }}
-              >
+              <code className="font-mono font-semibold text-xs">
                 /{cmd.name}
                 {cmd.inputHint ? ` <${cmd.inputHint}>` : ""}
               </code>
               {cmd.description ? (
-                <span
-                  style={{
-                    fontSize: "12px",
-                    color: "var(--color-text-secondary)",
-                    overflow: "hidden",
-                    textOverflow: "ellipsis",
-                    whiteSpace: "nowrap",
-                  }}
-                >
+                <span className="truncate text-muted-foreground text-xs">
                   {cmd.description}
                 </span>
               ) : null}
@@ -295,566 +352,343 @@ export function PromptComposer({
         </div>
       ) : null}
 
-      {/* Attached Context Chips (when user adds context files) */}
+      {/* Attached Context Chips */}
       {attachedFiles.length > 0 ? (
-        <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", paddingLeft: "6px" }}>
+        <div className="flex flex-wrap gap-1.5 pl-1.5">
           {attachedFiles.map((file) => (
-            <span
+            <Badge
+              className="gap-1.5 rounded-[7px] border-border bg-card px-2 py-0.5 font-mono font-normal text-[11.5px] text-muted-foreground"
               key={file}
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "5px",
-                padding: "3px 8px",
-                borderRadius: "7px",
-                background: "var(--color-bg-card)",
-                border: "1px solid var(--color-border-subtle)",
-                fontFamily: "var(--font-mono)",
-                fontSize: "11.5px",
-                color: "var(--color-text-secondary)",
-              }}
+              variant="outline"
             >
-              <FileCode2 size={12} strokeWidth={1.75} />
+              <FileCode2Icon className="size-3 shrink-0" />
               <span>{file}</span>
               {onRemoveAttachedFile ? (
                 <button
-                  type="button"
-                  onClick={() => onRemoveAttachedFile(file)}
                   aria-label={`移除附件 ${file}`}
-                  style={{
-                    display: "inline-flex",
-                    padding: 0,
-                    border: "none",
-                    background: "transparent",
-                    color: "var(--color-text-muted)",
-                    cursor: "pointer",
-                  }}
+                  className="inline-flex cursor-pointer text-muted-foreground hover:text-foreground"
+                  onClick={() => onRemoveAttachedFile(file)}
+                  type="button"
                 >
-                  <X size={12} />
+                  <XIcon className="size-3" />
                 </button>
               ) : null}
-            </span>
+            </Badge>
           ))}
         </div>
       ) : null}
 
       {/* Concentric Capsule Input Box: 50px single-line pill by default, inflates naturally on multiline */}
       <form
+        onClick={() => textareaRef.current?.focus()}
         onSubmit={(e) => {
           e.preventDefault();
           submit();
         }}
-        onClick={() => textareaRef.current?.focus()}
         style={{
+          alignItems: "flex-end",
+          background: "var(--color-bg-composer)",
+          border: "1px solid var(--color-border-composer)",
+          borderRadius: isMultiline ? "20px" : "var(--radius-pill)",
+          cursor: "text",
+          display: "flex",
+          gap: "10px",
           minHeight: "50px",
           padding: "9px 9px 9px 14px",
-          borderRadius: isMultiline ? "20px" : "var(--radius-pill)",
-          border: "1px solid var(--color-border-composer)",
-          background: "var(--color-bg-composer)",
-          display: "flex",
-          alignItems: "flex-end",
-          gap: "10px",
-          cursor: "text",
-          transition: "border-color 140ms ease-out, border-radius 140ms ease-out",
+          transition:
+            "border-color 140ms ease-out, border-radius 140ms ease-out",
         }}
       >
         <button
-          type="button"
+          aria-label="附加上下文文件或图片"
           className="sl-icon-btn"
           onClick={(e) => {
             e.stopPropagation();
             onAttachDemoFile?.();
           }}
-          aria-label="附加上下文文件或图片"
+          style={{
+            borderRadius: "999px",
+            flexShrink: 0,
+            height: "30px",
+            width: "30px",
+          }}
           title="附加上下文文件"
-          style={{ width: "30px", height: "30px", borderRadius: "999px", flexShrink: 0 }}
+          type="button"
         >
-          <Plus size={17} strokeWidth={1.75} />
+          <PlusIcon size={17} strokeWidth={1.75} />
         </button>
 
         <textarea
-          ref={textareaRef}
-          rows={1}
-          disabled={disabled}
-          spellCheck={false}
           aria-label="向当前 Coding CLI 发送指令"
+          disabled={disabled}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={handleKeyDown}
           placeholder={
             placeholder ??
             `随心输入，或输入 / 调用 ${providerDisplayName(provider)} 指令…`
           }
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={handleKeyDown}
+          ref={textareaRef}
+          rows={1}
+          spellCheck={false}
           style={{
-            flex: 1,
-            minWidth: 0,
-            height: "24px",
-            maxHeight: "180px",
-            padding: "3px 0",
-            marginBottom: "3px",
-            resize: "none",
-            border: "none",
-            outline: "none",
             background: "transparent",
+            border: "none",
             color: "var(--color-text-primary)",
-            fontFamily: "var(--font-sans)",
+            flex: 1,
+            fontFamily: "var(--font-ui-sans)",
             fontSize: "14px",
+            height: "24px",
             lineHeight: "20px",
+            marginBottom: "3px",
+            maxHeight: "180px",
+            minWidth: 0,
+            outline: "none",
+            padding: "3px 0",
+            resize: "none",
           }}
+          value={draft}
         />
 
-        <div
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: "6px",
-            flexShrink: 0,
-          }}
-        >
+        <div className="inline-flex shrink-0 items-center gap-1.5">
           <button
-            type="button"
+            aria-label="语音输入"
             className="sl-icon-btn"
             onClick={(e) => e.stopPropagation()}
-            aria-label="语音输入"
+            style={{ borderRadius: "999px", height: "30px", width: "30px" }}
             title="语音输入（预留）"
-            style={{ width: "30px", height: "30px", borderRadius: "999px" }}
+            type="button"
           >
-            <Mic size={15.5} strokeWidth={1.75} />
+            <MicIcon size={15.5} strokeWidth={1.75} />
           </button>
 
           {running ? (
             <button
-              type="button"
+              aria-label="中断当前回合"
               onClick={(e) => {
                 e.stopPropagation();
                 onCancel();
               }}
-              aria-label="中断当前回合"
-              title="停止生成 (session/cancel)"
               style={{
-                width: "32px",
-                height: "32px",
-                borderRadius: "999px",
-                border: "none",
-                background: "var(--color-send-active-bg)",
-                color: "var(--color-send-active-fg)",
-                display: "inline-flex",
                 alignItems: "center",
-                justifyContent: "center",
+                background: "var(--color-send-active-bg)",
+                border: "none",
+                borderRadius: "999px",
+                color: "var(--color-send-active-fg)",
                 cursor: "pointer",
+                display: "inline-flex",
+                height: "32px",
+                justifyContent: "center",
+                width: "32px",
               }}
+              title="停止生成 (session/cancel)"
+              type="button"
             >
-              <Square size={11.5} fill="currentColor" strokeWidth={0} />
+              <SquareIcon fill="currentColor" size={11.5} strokeWidth={0} />
             </button>
           ) : (
             <button
-              type="submit"
+              aria-label="发送消息"
               disabled={!canSend}
               onClick={(e) => e.stopPropagation()}
-              aria-label="发送消息"
-              title="发送 (Enter)"
               style={{
-                width: "32px",
-                height: "32px",
-                borderRadius: "999px",
-                border: "none",
+                alignItems: "center",
                 background: canSend
                   ? "var(--color-send-active-bg)"
                   : "var(--color-send-disabled-bg)",
+                border: "none",
+                borderRadius: "999px",
                 color: canSend
                   ? "var(--color-send-active-fg)"
                   : "var(--color-send-disabled-fg)",
-                display: "inline-flex",
-                alignItems: "center",
-                justifyContent: "center",
                 cursor: canSend ? "pointer" : "default",
+                display: "inline-flex",
+                height: "32px",
+                justifyContent: "center",
                 transition: "background-color 130ms ease-out, color 130ms ease-out",
+                width: "32px",
               }}
+              title="发送 (Enter)"
+              type="submit"
             >
-              <ArrowUp size={16} strokeWidth={2.2} />
+              <ArrowUpIcon size={16} strokeWidth={2.2} />
             </button>
           )}
         </div>
       </form>
 
       {/* External Bottom Control Bar: [CLI Logo] [Model + Effort] [Approval Mode] ... [Context Ring] */}
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          padding: "0 6px",
-          minHeight: "26px",
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
-          {/* 1. CLI Picker Trigger + Popover */}
-          <div style={{ position: "relative" }}>
-            <button
-              type="button"
-              className="sl-footer-trigger"
-              data-open={openMenu === "cli"}
-              onClick={() => setOpenMenu((m) => (m === "cli" ? null : "cli"))}
-              aria-label="切换 Coding CLI"
-              title={`当前 CLI: ${providerDisplayName(provider)}`}
-            >
-              <CliBrandLogo provider={provider} size={16} />
-            </button>
-
-            {openMenu === "cli" ? (
-              <div
-                role="menu"
-                aria-label="选择 Coding CLI"
-                className="sl-menu-popover"
-                style={{ left: 0, minWidth: "256px" }}
+      <div className="flex min-h-[26px] items-center justify-between px-1.5">
+        <div className="flex items-center gap-1">
+          {/* 1. Radix CLI Picker Dropdown */}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                aria-label="切换 Coding CLI"
+                className="sl-footer-trigger"
+                title={`当前 CLI: ${providerDisplayName(provider)}`}
+                type="button"
               >
-                <div
-                  style={{
-                    padding: "4px 10px 3px",
-                    fontSize: "11px",
-                    fontWeight: 600,
-                    color: "var(--color-text-muted)",
-                  }}
-                >
-                  Coding CLI 引擎
-                </div>
-                {(agents.length > 0
-                  ? agents
-                  : ([
-                      {
-                        provider: "agy",
-                        displayName: "Antigravity (agy acp)",
-                        acpReady: true,
-                      },
-                      {
-                        provider: "codex",
-                        displayName: "OpenAI Codex (codex-acp)",
-                        acpReady: true,
-                      },
-                      {
-                        provider: "grok",
-                        displayName: "xAI Grok (grok agent stdio)",
-                        acpReady: true,
-                      },
-                      {
-                        provider: "pi",
-                        displayName: "Pi Agent (pi-acp)",
-                        acpReady: true,
-                      },
-                    ] as AgentHealthStatus[])
-                ).map((ag) => {
-                  const selected = providerKey(ag.provider) === pKey;
+                <CliBrandLogo provider={provider} size={16} />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="min-w-64" side="top">
+              <DropdownMenuLabel>Coding CLI 引擎</DropdownMenuLabel>
+              <DropdownMenuRadioGroup
+                onValueChange={(val) => {
+                  const matched = effectiveAgents.find(
+                    (a) => providerKey(a.provider) === val,
+                  );
+                  if (matched) onSelectProvider(matched.provider);
+                }}
+                value={pKey}
+              >
+                {effectiveAgents.map((ag) => {
+                  const key = providerKey(ag.provider);
                   return (
-                    <button
-                      key={providerKey(ag.provider)}
-                      type="button"
-                      role="menuitemradio"
-                      aria-checked={selected}
-                      className="sl-menu-item"
-                      data-active={selected}
-                      onClick={() => {
-                        onSelectProvider(ag.provider);
-                        setOpenMenu(null);
-                      }}
+                    <DropdownMenuRadioItem
+                      className="py-2 text-[12.5px]"
+                      key={key}
+                      value={key}
                     >
+                      <CliBrandLogo provider={ag.provider} size={16} />
+                      <span className="truncate">{ag.displayName}</span>
                       <span
+                        className="ml-auto size-1.5 shrink-0 rounded-full"
                         style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: "9px",
-                          minWidth: 0,
+                          background: ag.acpReady
+                            ? "var(--color-status-ready)"
+                            : "var(--color-status-warn)",
                         }}
-                      >
-                        <CliBrandLogo provider={ag.provider} size={16} />
-                        <span
-                          style={{
-                            overflow: "hidden",
-                            textOverflow: "ellipsis",
-                            whiteSpace: "nowrap",
-                            fontWeight: selected ? 600 : 400,
-                          }}
-                        >
-                          {ag.displayName}
-                        </span>
-                      </span>
-
-                      <span
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: "6px",
-                          flexShrink: 0,
-                        }}
-                      >
-                        <span
-                          title={ag.acpReady ? "ACP 就绪" : "待配置"}
-                          style={{
-                            width: "6px",
-                            height: "6px",
-                            borderRadius: "999px",
-                            background: ag.acpReady
-                              ? "var(--color-status-ready)"
-                              : "var(--color-status-warn)",
-                          }}
-                        />
-                        {selected ? <Check size={14} strokeWidth={2} /> : null}
-                      </span>
-                    </button>
+                        title={ag.acpReady ? "ACP 就绪" : "待配置"}
+                      />
+                    </DropdownMenuRadioItem>
                   );
                 })}
-              </div>
-            ) : null}
-          </div>
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
 
-          {/* 2. Searchless Model Picker + Cascading Secondary Thinking Effort Submenu */}
-          <div style={{ position: "relative" }}>
-            <button
-              type="button"
-              className="sl-footer-trigger"
-              data-open={openMenu === "model"}
-              onClick={() => {
-                setHoveredModelId(activeModel?.modelId ?? null);
-                setOpenMenu((m) => (m === "model" ? null : "model"));
-              }}
-              aria-label="选择模型与思考强度"
-            >
-              <span style={{ color: "var(--color-text-primary)", fontWeight: 500 }}>
-                {activeModel?.name ?? "默认模型"}
-              </span>
-              <span style={{ color: "var(--color-text-muted)" }}>
-                {EFFORT_LABELS[thinkingEffort].short}
-              </span>
-            </button>
-
-            {openMenu === "model" ? (
-              <div
-                role="menu"
-                aria-label="选择模型"
-                className="sl-menu-popover"
-                style={{ left: 0, minWidth: "286px" }}
+          {/* 2. Radix Searchless Model Picker + Right-Side Cascading Thinking Effort Submenu */}
+          <DropdownMenu onOpenChange={setModelMenuOpen} open={modelMenuOpen}>
+            <DropdownMenuTrigger asChild>
+              <button
+                aria-label="选择模型与思考强度"
+                className="sl-footer-trigger"
+                type="button"
               >
-                <div
-                  style={{
-                    padding: "4px 10px 3px",
-                    fontSize: "11px",
-                    fontWeight: 600,
-                    color: "var(--color-text-muted)",
-                  }}
-                >
-                  Model
-                </div>
-
-                {effectiveModels.map((m) => {
-                  const isCurrent = m.modelId === activeModel?.modelId;
-                  const isSubmenuHost = m.modelId === submenuTargetId;
-
-                  return (
-                    <button
-                      key={m.modelId}
-                      type="button"
-                      role="menuitem"
-                      className="sl-menu-item"
-                      data-active={isSubmenuHost}
-                      onMouseEnter={() => setHoveredModelId(m.modelId)}
-                      onFocus={() => setHoveredModelId(m.modelId)}
+                <span className="font-medium text-foreground">
+                  {activeModel?.name ?? "默认模型"}
+                </span>
+                <span className="text-muted-foreground">
+                  {EFFORT_LABELS[thinkingEffort].short}
+                </span>
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="min-w-72" side="top">
+              <DropdownMenuLabel>Model</DropdownMenuLabel>
+              {effectiveModels.map((m) => {
+                const isCurrent = m.modelId === activeModel?.modelId;
+                return (
+                  <DropdownMenuSub key={m.modelId}>
+                    <DropdownMenuSubTrigger
+                      className="py-2 text-[12.5px]"
                       onClick={() => {
                         onSelectModel(m.modelId);
-                        setOpenMenu(null);
+                        setModelMenuOpen(false);
                       }}
                     >
                       <span
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: "7px",
-                          minWidth: 0,
-                        }}
+                        className={
+                          isCurrent
+                            ? "font-semibold text-foreground"
+                            : "font-normal text-foreground"
+                        }
                       >
-                        <span
-                          style={{
-                            fontWeight: isCurrent ? 600 : 400,
-                            color: "var(--color-text-primary)",
-                          }}
-                        >
-                          {m.name}
-                        </span>
-                        <span
-                          style={{
-                            fontSize: "12px",
-                            color: "var(--color-text-muted)",
-                          }}
-                        >
-                          {EFFORT_LABELS[thinkingEffort].short}
-                        </span>
-                        {m.badge ? (
-                          <span
-                            style={{
-                              padding: "1px 6px",
-                              borderRadius: "999px",
-                              background: "var(--color-bg-subtle)",
-                              border: "1px solid var(--color-border-subtle)",
-                              fontSize: "10.5px",
-                              color: "var(--color-text-secondary)",
-                            }}
-                          >
-                            {m.badge}
-                          </span>
-                        ) : null}
+                        {m.name}
                       </span>
-
-                      <ChevronRight
-                        size={14}
-                        strokeWidth={1.75}
-                        color="var(--color-text-muted)"
-                      />
-                    </button>
-                  );
-                })}
-
-                {/* Secondary Cascading Submenu: Thinking Effort (Low / Medium / High) */}
-                <div
-                  role="menu"
-                  aria-label="Thinking effort"
-                  className="sl-menu-popover"
-                  style={{
-                    left: "calc(100% + 6px)",
-                    bottom: "auto",
-                    top: "12px",
-                    minWidth: "162px",
-                  }}
-                >
-                  <div
-                    style={{
-                      padding: "4px 10px 3px",
-                      fontSize: "11px",
-                      fontWeight: 600,
-                      color: "var(--color-text-muted)",
-                    }}
-                  >
-                    Thinking effort
-                  </div>
-                  {(["low", "medium", "high"] as ThinkingEffortLevel[]).map(
-                    (lvl) => {
-                      const active = thinkingEffort === lvl;
-                      return (
-                        <button
-                          key={lvl}
-                          type="button"
-                          role="menuitemradio"
-                          aria-checked={active}
-                          className="sl-menu-item"
-                          data-active={active}
-                          onClick={() => {
-                            if (submenuTargetId) {
-                              onSelectModel(submenuTargetId);
-                            }
-                            onSelectThinkingEffort(lvl);
-                            setOpenMenu(null);
-                          }}
+                      <span className="text-muted-foreground text-xs">
+                        {EFFORT_LABELS[thinkingEffort].short}
+                      </span>
+                      {m.badge ? (
+                        <Badge
+                          className="rounded-full px-1.5 py-0 text-[10px] font-normal"
+                          variant="secondary"
                         >
-                          <span style={{ fontWeight: active ? 600 : 400 }}>
-                            {EFFORT_LABELS[lvl].menu}
-                          </span>
-                          {active ? <Check size={14} strokeWidth={2} /> : null}
-                        </button>
-                      );
-                    },
-                  )}
-                </div>
-              </div>
-            ) : null}
-          </div>
-
-          {/* 3. Approval Mode Picker */}
-          <div style={{ position: "relative" }}>
-            <button
-              type="button"
-              className="sl-footer-trigger"
-              data-open={openMenu === "mode"}
-              onClick={() => setOpenMenu((m) => (m === "mode" ? null : "mode"))}
-              aria-label="选择默认审批模式"
-            >
-              <span>{activeMode?.name ?? "Default"}</span>
-            </button>
-
-            {openMenu === "mode" ? (
-              <div
-                role="menu"
-                aria-label="审批与运行模式"
-                className="sl-menu-popover"
-                style={{ left: 0, minWidth: "288px" }}
-              >
-                <div
-                  style={{
-                    padding: "4px 10px 3px",
-                    fontSize: "11px",
-                    fontWeight: 600,
-                    color: "var(--color-text-muted)",
-                  }}
-                >
-                  审批与执行模式
-                </div>
-                {effectiveModes.map((mode) => {
-                  const selected = mode.id === activeMode?.id;
-                  return (
-                    <button
-                      key={mode.id}
-                      type="button"
-                      role="menuitemradio"
-                      aria-checked={selected}
-                      className="sl-menu-item"
-                      data-active={selected}
-                      onClick={() => {
-                        onSelectMode(mode.id);
-                        setOpenMenu(null);
-                      }}
-                      style={{ alignItems: "flex-start", padding: "8px 10px" }}
-                    >
-                      <div
-                        style={{
-                          display: "flex",
-                          flexDirection: "column",
-                          gap: "2px",
-                          minWidth: 0,
-                        }}
-                      >
-                        <span
-                          style={{
-                            fontSize: "12.5px",
-                            fontWeight: selected ? 600 : 500,
-                            color: "var(--color-text-primary)",
-                          }}
-                        >
-                          {mode.name}
-                        </span>
-                        {mode.description ? (
-                          <span
-                            style={{
-                              fontSize: "11.5px",
-                              lineHeight: 1.4,
-                              color: "var(--color-text-muted)",
-                            }}
-                          >
-                            {mode.description}
-                          </span>
-                        ) : null}
-                      </div>
-                      {selected ? (
-                        <Check
-                          size={14}
-                          strokeWidth={2}
-                          style={{ marginTop: "2px", flexShrink: 0 }}
-                        />
+                          {m.badge}
+                        </Badge>
                       ) : null}
-                    </button>
-                  );
-                })}
-              </div>
-            ) : null}
-          </div>
+                    </DropdownMenuSubTrigger>
+
+                    <DropdownMenuSubContent className="min-w-40">
+                      <DropdownMenuLabel>Thinking effort</DropdownMenuLabel>
+                      <DropdownMenuRadioGroup
+                        onValueChange={(lvl) => {
+                          onSelectModel(m.modelId);
+                          onSelectThinkingEffort(lvl as ThinkingEffortLevel);
+                          setModelMenuOpen(false);
+                        }}
+                        value={isCurrent ? thinkingEffort : ""}
+                      >
+                        {(
+                          ["low", "medium", "high"] as ThinkingEffortLevel[]
+                        ).map((lvl) => (
+                          <DropdownMenuRadioItem
+                            className="py-1.5 text-[12.5px]"
+                            key={lvl}
+                            value={lvl}
+                          >
+                            <span>{EFFORT_LABELS[lvl].menu}</span>
+                          </DropdownMenuRadioItem>
+                        ))}
+                      </DropdownMenuRadioGroup>
+                    </DropdownMenuSubContent>
+                  </DropdownMenuSub>
+                );
+              })}
+            </DropdownMenuContent>
+          </DropdownMenu>
+
+          {/* 3. Radix Approval Mode Picker */}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                aria-label="选择默认审批模式"
+                className="sl-footer-trigger"
+                type="button"
+              >
+                <span>{activeMode?.name ?? "Default"}</span>
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="w-72" side="top">
+              <DropdownMenuLabel>审批与执行模式</DropdownMenuLabel>
+              <DropdownMenuRadioGroup
+                onValueChange={onSelectMode}
+                value={activeMode?.id ?? "default"}
+              >
+                {effectiveModes.map((mode) => (
+                  <DropdownMenuRadioItem
+                    className="items-start py-2"
+                    key={mode.id}
+                    value={mode.id}
+                  >
+                    <div className="flex min-w-0 flex-col gap-0.5">
+                      <span className="font-medium text-[12.5px] text-foreground">
+                        {mode.name}
+                      </span>
+                      {mode.description ? (
+                        <span className="text-[11.5px] leading-snug text-muted-foreground">
+                          {mode.description}
+                        </span>
+                      ) : null}
+                    </div>
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
 
-        {/* Right: Context Window Occupancy Ring */}
+        {/* Right: Official AI Elements Context Window Occupancy Ring + HoverCard */}
         <ContextUsageRing usage={contextUsage} />
       </div>
     </div>

@@ -1,22 +1,72 @@
+@import "tailwindcss";
+@import "streamdown/styles.css";
+
+@source "../**/*.{ts,tsx}";
+@source "../../../../apps/desktop/src/**/*.{ts,tsx}";
+@source "../../node_modules/streamdown/dist/*.js";
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --font-sans: var(--font-ui-sans);
+  --font-mono: var(--font-ui-mono);
+}
+
 :root {
   color-scheme: light dark;
 
-  /* Typography */
-  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Noto Sans SC", "Helvetica Neue", sans-serif;
-  --font-mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Monaco, Consolas, monospace;
+  --font-ui-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Noto Sans SC", "Helvetica Neue", sans-serif;
+  --font-ui-mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Monaco, Consolas, monospace;
 
   --font-weight-normal: 400;
   --font-weight-medium: 500;
   --font-weight-semibold: 600;
 
-  /* Fixed stacking scale */
   --z-dropdown: 100;
   --z-drawer: 150;
   --z-modal: 200;
   --z-tooltip: 300;
   --z-toast: 400;
 
-  /* Light mode — cool neutral Codex palette */
+  /* shadcn/ui + AI Elements semantic tokens (Light Mode) */
+  --background: #ffffff;
+  --foreground: #17181a;
+  --card: #f8f9fa;
+  --card-foreground: #17181a;
+  --popover: #ffffff;
+  --popover-foreground: #17181a;
+  --primary: #16171a;
+  --primary-foreground: #ffffff;
+  --secondary: #eff2f5;
+  --secondary-foreground: #17181a;
+  --muted: #f1f3f5;
+  --muted-foreground: #6e737e;
+  --accent: rgba(15, 23, 42, 0.06);
+  --accent-foreground: #17181a;
+  --destructive: #cf222e;
+  --border: rgba(15, 23, 42, 0.09);
+  --input: rgba(15, 23, 42, 0.12);
+  --ring: #2563eb;
+
+  /* Sololab workspace tokens (Light Mode) */
   --color-bg-sidebar: #f4f5f6;
   --color-bg-canvas: #ffffff;
   --color-bg-elevated: #ffffff;
@@ -56,20 +106,17 @@
   --color-status-danger-soft: #ffebe9;
   --color-border-danger: rgba(207, 34, 46, 0.35);
 
-  /* Diff colors */
   --color-diff-add-bg: #e6ffec;
   --color-diff-add-fg: #1a7f37;
   --color-diff-del-bg: #ffebe9;
   --color-diff-del-fg: #cf222e;
   --color-diff-hunk-bg: #f0f4f8;
 
-  /* Layered physical shadow */
   --shadow-popover:
     0 1px 2px rgba(15, 23, 42, 0.06),
     0 8px 24px rgba(15, 23, 42, 0.1),
     0 20px 44px rgba(15, 23, 42, 0.08);
 
-  /* Radii scale */
   --radius-xs: 5px;
   --radius-sm: 7px;
   --radius-md: 10px;
@@ -79,6 +126,25 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
+    --background: #171717;
+    --foreground: #ececec;
+    --card: #18191c;
+    --card-foreground: #ececec;
+    --popover: #1e1f23;
+    --popover-foreground: #ececec;
+    --primary: #ffffff;
+    --primary-foreground: #111215;
+    --secondary: #25262a;
+    --secondary-foreground: #ececec;
+    --muted: #202125;
+    --muted-foreground: #9e9ea4;
+    --accent: rgba(255, 255, 255, 0.08);
+    --accent-foreground: #ececec;
+    --destructive: #f87171;
+    --border: #27282d;
+    --input: #34353a;
+    --ring: #93c5fd;
+
     --color-bg-sidebar: #1f1f1f;
     --color-bg-canvas: #171717;
     --color-bg-elevated: #1e1f23;
@@ -131,6 +197,25 @@
 }
 
 :root[data-theme="dark"] {
+  --background: #171717;
+  --foreground: #ececec;
+  --card: #18191c;
+  --card-foreground: #ececec;
+  --popover: #1e1f23;
+  --popover-foreground: #ececec;
+  --primary: #ffffff;
+  --primary-foreground: #111215;
+  --secondary: #25262a;
+  --secondary-foreground: #ececec;
+  --muted: #202125;
+  --muted-foreground: #9e9ea4;
+  --accent: rgba(255, 255, 255, 0.08);
+  --accent-foreground: #ececec;
+  --destructive: #f87171;
+  --border: #27282d;
+  --input: #34353a;
+  --ring: #93c5fd;
+
   --color-bg-sidebar: #1f1f1f;
   --color-bg-canvas: #171717;
   --color-bg-elevated: #1e1f23;
@@ -181,19 +266,13 @@
     0 14px 34px rgba(0, 0, 0, 0.58);
 }
 
-*,
-*::before,
-*::after {
-  box-sizing: border-box;
-}
-
 html,
 body,
 #root {
   height: 100%;
   margin: 0;
   padding: 0;
-  font-family: var(--font-sans);
+  font-family: var(--font-ui-sans);
   background: var(--color-bg-canvas);
   color: var(--color-text-primary);
   -webkit-font-smoothing: antialiased;
@@ -202,6 +281,13 @@ body,
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+/* Streamdown code & prose refinements for Codex aesthetic */
+[data-streamdown="code-block"] {
+  border-radius: 10px !important;
+  border-color: var(--color-border-subtle) !important;
+  background: var(--color-bg-code) !important;
 }
 
 /* Reusable button & control primitives */
@@ -216,7 +302,7 @@ body,
   border: 1px solid var(--color-border-subtle);
   background: var(--color-bg-elevated);
   color: var(--color-text-primary);
-  font-family: var(--font-sans);
+  font-family: var(--font-ui-sans);
   font-size: 12px;
   font-weight: var(--font-weight-medium);
   line-height: 1.2;
@@ -317,7 +403,7 @@ body,
   border: none;
   background: transparent;
   color: var(--color-text-secondary);
-  font-family: var(--font-sans);
+  font-family: var(--font-ui-sans);
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
@@ -328,7 +414,7 @@ body,
 }
 
 .sl-footer-trigger:hover,
-.sl-footer-trigger[data-open="true"] {
+.sl-footer-trigger[data-state="open"] {
   background: var(--color-bg-hover);
   color: var(--color-text-primary);
 }
@@ -355,7 +441,7 @@ body,
   border: none;
   background: transparent;
   color: var(--color-text-primary);
-  font-family: var(--font-sans);
+  font-family: var(--font-ui-sans);
   font-size: 12.5px;
   display: flex;
   align-items: center;
@@ -371,36 +457,10 @@ body,
   background: var(--color-bg-selected);
 }
 
-.sl-compact-row {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 3px 6px;
-  margin-left: -6px;
-  border-radius: 6px;
-  border: none;
-  background: transparent;
-  color: var(--color-text-secondary);
-  font-family: var(--font-sans);
-  font-size: 12.5px;
-  font-weight: 500;
-  cursor: pointer;
-  text-align: left;
-  transition:
-    color 120ms ease-out,
-    background-color 120ms ease-out;
-}
-
-.sl-compact-row:hover {
-  color: var(--color-text-primary);
-  background: var(--color-bg-hover);
-}
-
 .sl-btn:focus-visible,
 .sl-icon-btn:focus-visible,
 .sl-footer-trigger:focus-visible,
 .sl-menu-item:focus-visible,
-.sl-compact-row:focus-visible,
 .sl-select:focus-visible,
 .sl-input:focus-visible {
   outline: 1.5px solid var(--color-border-strong);
@@ -422,7 +482,7 @@ body,
   border: 1px solid var(--color-border-subtle);
   background: var(--color-bg-elevated);
   color: var(--color-text-primary);
-  font-family: var(--font-sans);
+  font-family: var(--font-ui-sans);
   font-size: 12.5px;
   transition: border-color 130ms ease-out;
 }
@@ -432,7 +492,6 @@ body,
   border-color: var(--color-border-strong);
 }
 
-/* Scoped scrollbars for code, terminal & diff blocks */
 .sl-code-scroll::-webkit-scrollbar {
   width: 7px;
   height: 7px;
