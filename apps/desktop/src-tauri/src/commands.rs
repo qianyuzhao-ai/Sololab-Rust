@@ -55,6 +55,37 @@ pub async fn install_acp_adapter(package_name: String) -> Result<AdapterInstallO
 }
 
 #[tauri::command]
+pub async fn pick_workspace_directory() -> Result<Option<String>, String> {
+    #[cfg(target_os = "macos")]
+    {
+        let output = tokio::process::Command::new("osascript")
+            .args([
+                "-e",
+                "POSIX path of (choose folder with prompt \"选择项目工作区文件夹\")",
+            ])
+            .output()
+            .await
+            .map_err(|e| format!("无法打开文件夹选择器: {e}"))?;
+
+        if !output.status.success() {
+            // User pressed Cancel (-128)
+            return Ok(None);
+        }
+        let chosen = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        let trimmed = chosen.trim_end_matches('/').to_string();
+        return Ok(if trimmed.is_empty() {
+            Some("/".to_string())
+        } else {
+            Some(trimmed)
+        });
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Ok(None)
+    }
+}
+
+#[tauri::command]
 pub fn list_workspaces(state: State<'_, DesktopHostState>) -> Result<Vec<WorkspaceProject>, String> {
     Ok(state
         .store
@@ -100,6 +131,56 @@ pub fn list_saved_sessions(
         .lock()
         .map_err(|_| "Store lock poisoned".to_string())?
         .list_sessions(workspace_id.as_deref()))
+}
+
+#[tauri::command]
+pub async fn remove_saved_session(
+    session_id: String,
+    state: State<'_, DesktopHostState>,
+) -> Result<bool, String> {
+    state.session_manager.close_session(&session_id).await;
+    state
+        .store
+        .lock()
+        .map_err(|_| "Store lock poisoned".to_string())?
+        .remove_session(&session_id)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn remove_custom_agent(
+    agent_id: String,
+    state: State<'_, DesktopHostState>,
+) -> Result<bool, String> {
+    state
+        .store
+        .lock()
+        .map_err(|_| "Store lock poisoned".to_string())?
+        .remove_custom_agent(&agent_id)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn get_theme_preference(state: State<'_, DesktopHostState>) -> Result<String, String> {
+    Ok(state
+        .store
+        .lock()
+        .map_err(|_| "Store lock poisoned".to_string())?
+        .theme_preference()
+        .to_string())
+}
+
+#[tauri::command]
+pub fn set_theme_preference(
+    theme: String,
+    state: State<'_, DesktopHostState>,
+) -> Result<(), String> {
+    state
+        .store
+        .lock()
+        .map_err(|_| "Store lock poisoned".to_string())?
+        .set_theme_preference(theme)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]

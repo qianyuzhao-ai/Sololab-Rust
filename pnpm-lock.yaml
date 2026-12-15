@@ -246,6 +246,9 @@ importers:
       '@sololab/shared-types':
         specifier: workspace:*
         version: link:../shared-types
+      lucide-react:
+        specifier: ^0.479.0
+        version: 0.479.0(react@19.3.1)
     devDependencies:
       '@types/react':
         specifier: ^19.0.10

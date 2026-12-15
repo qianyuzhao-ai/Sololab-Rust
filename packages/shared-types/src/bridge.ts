@@ -1,18 +1,62 @@
 import type {
+  ActiveSessionSummary,
+  AdapterInstallOutcome,
   AgentHealthStatus,
+  AgentProviderId,
+  CustomAgentConfig,
+  FileChangeRecord,
+  SavedSessionRecord,
   WorkbenchEvent,
   WorkspaceProject,
 } from "./protocol";
 
 export type UnsubscribeFn = () => void;
+export type ThemePreference = "system" | "light" | "dark";
+
+export interface StartSessionParams {
+  workspaceId: string;
+  workspaceRoot: string;
+  provider: AgentProviderId;
+  title?: string;
+  autoApprove?: boolean;
+}
 
 /**
  * Platform-agnostic host communication contract.
- * `apps/desktop` implements this over Tauri IPC; other future clients can implement
+ * `apps/desktop` implements this over Tauri IPC; other clients can implement
  * this over WebSocket, FFI, or Mock transport without changing `@sololab/ui`.
  */
 export interface HostBridge {
+  // Environment & Doctor
   listAgentPresets(): Promise<AgentHealthStatus[]>;
+  probeAgentHandshake(agent: AgentHealthStatus): Promise<AgentHealthStatus>;
+  installAcpAdapter(packageName: string): Promise<AdapterInstallOutcome>;
+  upsertCustomAgent(agent: CustomAgentConfig): Promise<CustomAgentConfig>;
+  removeCustomAgent(agentId: string): Promise<boolean>;
+
+  // Workspaces & Saved Sessions
+  pickWorkspaceDirectory(): Promise<string | null>;
   listWorkspaces(): Promise<WorkspaceProject[]>;
+  addWorkspace(rootPath: string, customName?: string): Promise<WorkspaceProject>;
+  removeWorkspace(workspaceId: string): Promise<boolean>;
+  listSavedSessions(workspaceId?: string): Promise<SavedSessionRecord[]>;
+  removeSavedSession(sessionId: string): Promise<boolean>;
+
+  // Theme preference
+  getThemePreference(): Promise<ThemePreference>;
+  setThemePreference(theme: ThemePreference): Promise<void>;
+
+  // Live ACP Session Control
+  startSession(params: StartSessionParams): Promise<ActiveSessionSummary>;
+  sendPrompt(sessionId: string, text: string): Promise<{ stopReason: string }>;
+  cancelPrompt(sessionId: string): Promise<void>;
+  setMode(sessionId: string, modeId: string): Promise<void>;
+  setModel(sessionId: string, modelId: string): Promise<void>;
+  setSessionAutoApprove(sessionId: string, enabled: boolean): Promise<void>;
+  resolvePermission(approvalId: string, optionId: string | null): Promise<boolean>;
+  rollbackFileChange(sessionId: string, changeId: string): Promise<FileChangeRecord>;
+  closeSession(sessionId: string): Promise<void>;
+
+  // Event stream
   subscribeEvents(listener: (event: WorkbenchEvent) => void): Promise<UnsubscribeFn>;
 }
