@@ -1,0 +1,111 @@
+:root {
+  color-scheme: light dark;
+
+  /* Typography */
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+  --font-mono: "SF Mono", ui-monospace, Menlo, Monaco, Consolas, monospace;
+
+  --font-weight-normal: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+
+  /* Fixed stacking scale */
+  --z-dropdown: 100;
+  --z-drawer: 150;
+  --z-modal: 200;
+  --z-tooltip: 300;
+  --z-toast: 400;
+
+  /* Light mode — cool neutral OKLCH palette with recessed alpha borders */
+  --color-bg-sidebar: oklch(0.968 0.003 250);
+  --color-bg-canvas: oklch(0.992 0.002 250);
+  --color-bg-elevated: oklch(1 0 0);
+  --color-bg-hover: rgba(15, 23, 42, 0.045);
+  --color-bg-selected: rgba(15, 23, 42, 0.075);
+
+  --color-text-primary: oklch(0.205 0.012 255);
+  --color-text-secondary: oklch(0.46 0.012 255);
+  --color-text-muted: oklch(0.62 0.01 255);
+
+  --color-border-subtle: rgba(0, 0, 0, 0.075);
+  --color-border-strong: rgba(0, 0, 0, 0.14);
+
+  --color-accent: oklch(0.44 0.11 245);
+  --color-accent-fg: oklch(0.99 0 0);
+  --color-status-ready: oklch(0.55 0.14 152);
+  --color-status-warn: oklch(0.64 0.14 72);
+  --color-status-danger: oklch(0.55 0.17 26);
+
+  /* Radii scale */
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    /* Dark mode — topmost canvas slightly brighter than sidebar; solid quiet borders */
+    --color-bg-sidebar: oklch(0.185 0.006 255);
+    --color-bg-canvas: oklch(0.215 0.006 255);
+    --color-bg-elevated: oklch(0.245 0.007 255);
+    --color-bg-hover: rgba(255, 255, 255, 0.05);
+    --color-bg-selected: rgba(255, 255, 255, 0.085);
+
+    --color-text-primary: oklch(0.935 0.006 255);
+    --color-text-secondary: oklch(0.71 0.008 255);
+    --color-text-muted: oklch(0.54 0.008 255);
+
+    --color-border-subtle: #2b2e33;
+    --color-border-strong: #393d44;
+
+    --color-accent: oklch(0.66 0.105 245);
+    --color-accent-fg: oklch(0.16 0.01 255);
+    --color-status-ready: oklch(0.70 0.13 152);
+    --color-status-warn: oklch(0.76 0.13 76);
+    --color-status-danger: oklch(0.68 0.15 26);
+  }
+}
+
+:root[data-theme="dark"] {
+  --color-bg-sidebar: oklch(0.185 0.006 255);
+  --color-bg-canvas: oklch(0.215 0.006 255);
+  --color-bg-elevated: oklch(0.245 0.007 255);
+  --color-bg-hover: rgba(255, 255, 255, 0.05);
+  --color-bg-selected: rgba(255, 255, 255, 0.085);
+
+  --color-text-primary: oklch(0.935 0.006 255);
+  --color-text-secondary: oklch(0.71 0.008 255);
+  --color-text-muted: oklch(0.54 0.008 255);
+
+  --color-border-subtle: #2b2e33;
+  --color-border-strong: #393d44;
+
+  --color-accent: oklch(0.66 0.105 245);
+  --color-accent-fg: oklch(0.16 0.01 255);
+  --color-status-ready: oklch(0.70 0.13 152);
+  --color-status-warn: oklch(0.76 0.13 76);
+  --color-status-danger: oklch(0.68 0.15 26);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  font-family: var(--font-sans);
+  background: var(--color-bg-canvas);
+  color: var(--color-text-primary);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}

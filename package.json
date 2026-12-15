@@ -1,0 +1,18 @@
+{
+  "name": "sololab-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@12.29.0",
+  "scripts": {
+    "dev": "pnpm --filter @sololab/desktop tauri dev",
+    "dev:web": "pnpm --filter @sololab/desktop dev",
+    "build": "pnpm -r build",
+    "build:desktop": "pnpm --filter @sololab/desktop tauri build",
+    "typecheck": "pnpm -r typecheck",
+    "check:rust": "cargo check --workspace",
+    "test:rust": "cargo test --workspace"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.2"
+  }
+}
