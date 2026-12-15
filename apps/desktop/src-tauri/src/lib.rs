@@ -1,6 +1,8 @@
 pub mod commands;
 
-use commands::{list_agent_presets, list_workspaces, DesktopHostState};
+use commands::*;
+use std::sync::Arc;
+use tauri::Emitter;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -11,12 +13,49 @@ pub fn run() {
         )
         .try_init();
 
+    let host_state = DesktopHostState::default();
+    let session_mgr_for_events = Arc::clone(&host_state.session_manager);
+    let session_mgr_for_exit = Arc::clone(&host_state.session_manager);
+
     tauri::Builder::default()
-        .manage(DesktopHostState::default())
+        .manage(host_state)
+        .setup(move |app| {
+            let app_handle = app.handle().clone();
+            let mut rx = session_mgr_for_events.subscribe();
+            tauri::async_runtime::spawn(async move {
+                while let Ok(event) = rx.recv().await {
+                    let _ = app_handle.emit("sololab://acp-event", &event);
+                }
+            });
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             list_agent_presets,
+            probe_agent_handshake,
+            install_acp_adapter,
             list_workspaces,
+            add_workspace,
+            remove_workspace,
+            list_saved_sessions,
+            upsert_custom_agent,
+            start_acp_session,
+            send_acp_prompt,
+            cancel_acp_prompt,
+            set_acp_mode,
+            set_acp_model,
+            set_session_auto_approve,
+            resolve_acp_permission,
+            rollback_acp_file_change,
+            close_acp_session,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Sololab desktop application");
+        .build(tauri::generate_context!())
+        .expect("error while building Sololab desktop application")
+        .run(move |_app_handle, event| {
+            if let tauri::RunEvent::Exit = event {
+                let mgr = Arc::clone(&session_mgr_for_exit);
+                tauri::async_runtime::block_on(async move {
+                    mgr.shutdown_all().await;
+                });
+            }
+        });
 }

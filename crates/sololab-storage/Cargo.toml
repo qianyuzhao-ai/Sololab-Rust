@@ -6,6 +6,9 @@ license.workspace = true
 
 [dependencies]
 sololab-protocol.workspace = true
+anyhow.workspace = true
+chrono.workspace = true
+dirs.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-dirs.workspace = true
+uuid.workspace = true

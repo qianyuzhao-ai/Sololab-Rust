@@ -3,3 +3,385 @@ pub mod permissions;
 pub mod session;
 pub mod terminal;
 pub mod transport;
+
+#[cfg(test)]
+mod tests {
+    use crate::fs_guard::WorkspaceFsGuard;
+    use crate::permissions::PermissionBroker;
+    use crate::session::normalize_session_update;
+    use crate::terminal::ManagedTerminalPool;
+    use crate::transport::AcpRpcChannel;
+    use serde_json::{json, Value};
+    use sololab_protocol::{
+        CreateTerminalParams, InitializeParams, InitializeResult, PermissionOption,
+        PermissionOptionKind, ReadTextFileParams, RequestPermissionOutcome,
+        RequestPermissionParams, RpcError, WorkbenchEvent, WriteTextFileParams,
+    };
+    use std::collections::HashMap;
+    use std::path::PathBuf;
+    use std::sync::{Arc, Mutex};
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    use tokio::sync::broadcast;
+    use uuid::Uuid;
+
+    #[tokio::test]
+    async fn handles_interleaved_notifications_and_bidirectional_callbacks() {
+        let (client_io, agent_io) = tokio::io::duplex(16 * 1024);
+        let (client_read, client_write) = tokio::io::split(client_io);
+        let (agent_read, mut agent_write) = tokio::io::split(agent_io);
+
+        let seen_notifications: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+        let seen_clone = Arc::clone(&seen_notifications);
+
+        let req_handler = Arc::new(|method: String, _params: Option<Value>| async move {
+            if method == "fs/read_text_file" {
+                Ok(json!({ "content": "fn main() {}\n" }))
+            } else {
+                Err(RpcError::method_not_found(&method))
+            }
+        });
+
+        let notif_handler = Arc::new(move |method: String, _params: Option<Value>| {
+            seen_clone.lock().unwrap().push(method);
+        });
+
+        let channel = AcpRpcChannel::from_streams(client_read, client_write, req_handler, notif_handler);
+
+        // Simulated ACP Agent (mimicking `grok agent stdio` emitting `_x.ai/*` before `id: 1` response,
+        // AND calling back `fs/read_text_file` before replying!).
+        let agent_task = tokio::spawn(async move {
+            let mut lines = BufReader::new(agent_read).lines();
+
+            // 1. Read client's `initialize` request
+            let init_line = lines.next_line().await.unwrap().unwrap();
+            let init_json: Value = serde_json::from_str(&init_line).unwrap();
+            assert_eq!(init_json["method"], "initialize");
+            let req_id = init_json["id"].clone();
+
+            // 2. Emit out-of-order vendor notification BEFORE replying to `initialize`
+            let vendor_notif = json!({
+                "jsonrpc": "2.0",
+                "method": "_x.ai/settings/update",
+                "params": { "dock_enabled": true }
+            });
+            agent_write
+                .write_all(format!("{}\n", vendor_notif).as_bytes())
+                .await
+                .unwrap();
+
+            // 3. Issue reverse Agent -> Client callback request (`fs/read_text_file`) while `initialize` is still in flight
+            let callback_req = json!({
+                "jsonrpc": "2.0",
+                "id": "agent-cb-1",
+                "method": "fs/read_text_file",
+                "params": { "sessionId": "s1", "path": "/tmp/main.rs" }
+            });
+            agent_write
+                .write_all(format!("{}\n", callback_req).as_bytes())
+                .await
+                .unwrap();
+            agent_write.flush().await.unwrap();
+
+            // 4. Verify client responded to callback without deadlocking
+            let cb_resp_line = lines.next_line().await.unwrap().unwrap();
+            let cb_resp: Value = serde_json::from_str(&cb_resp_line).unwrap();
+            assert_eq!(cb_resp["id"], "agent-cb-1");
+            assert_eq!(cb_resp["result"]["content"], "fn main() {}\n");
+
+            // 5. Finally send `initialize` response
+            let init_resp = json!({
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "result": {
+                    "protocolVersion": 1,
+                    "agentCapabilities": { "loadSession": true },
+                    "agentInfo": { "name": "Mock ACP Agent", "version": "1.0.0" }
+                }
+            });
+            agent_write
+                .write_all(format!("{}\n", init_resp).as_bytes())
+                .await
+                .unwrap();
+            agent_write.flush().await.unwrap();
+        });
+
+        let res: InitializeResult = channel
+            .request("initialize", &InitializeParams::default())
+            .await
+            .unwrap();
+
+        agent_task.await.unwrap();
+        assert_eq!(res.protocol_version, 1);
+        assert_eq!(res.agent_info.unwrap().name, "Mock ACP Agent");
+        assert_eq!(
+            *seen_notifications.lock().unwrap(),
+            vec!["_x.ai/settings/update".to_string()]
+        );
+    }
+
+    #[tokio::test]
+    async fn permission_broker_suspends_resolves_remembers_always_and_cancels() {
+        let broker = Arc::new(PermissionBroker::new());
+        let (tx, mut rx) = broadcast::channel(32);
+
+        let options = vec![
+            PermissionOption {
+                option_id: "allow-once".into(),
+                name: "Allow Once".into(),
+                kind: PermissionOptionKind::AllowOnce,
+            },
+            PermissionOption {
+                option_id: "allow-always".into(),
+                name: "Allow Always".into(),
+                kind: PermissionOptionKind::AllowAlways,
+            },
+            PermissionOption {
+                option_id: "reject".into(),
+                name: "Reject".into(),
+                kind: PermissionOptionKind::RejectOnce,
+            },
+        ];
+
+        // 1. Async suspension + user selects `allow-always` for kind `execute`
+        let broker_task = Arc::clone(&broker);
+        let tx_task = tx.clone();
+        let opts_clone = options.clone();
+        let pending_handle = tokio::spawn(async move {
+            broker_task
+                .handle_permission_request(
+                    "sess-1",
+                    RequestPermissionParams {
+                        session_id: "acp-1".into(),
+                        tool_call: json!({
+                            "toolCallId": "tc-1",
+                            "title": "Run cargo test",
+                            "kind": "execute"
+                        }),
+                        options: opts_clone,
+                    },
+                    &tx_task,
+                )
+                .await
+        });
+
+        let ev = rx.recv().await.unwrap();
+        let approval_id = match ev {
+            WorkbenchEvent::PermissionRequested { request, .. } => {
+                assert_eq!(request.title, "Run cargo test");
+                request.approval_id
+            }
+            other => panic!("Expected PermissionRequested, got {other:?}"),
+        };
+
+        assert!(broker
+            .resolve(
+                &approval_id,
+                RequestPermissionOutcome::Selected {
+                    option_id: "allow-always".into()
+                }
+            )
+            .is_some());
+
+        let result = pending_handle.await.unwrap();
+        assert_eq!(
+            result.outcome,
+            RequestPermissionOutcome::Selected {
+                option_id: "allow-always".into()
+            }
+        );
+
+        // 2. Subsequent request of same kind `execute` auto-resolves without blocking!
+        let auto_res = broker
+            .handle_permission_request(
+                "sess-1",
+                RequestPermissionParams {
+                    session_id: "acp-1".into(),
+                    tool_call: json!({ "title": "Run cargo check", "kind": "execute" }),
+                    options: options.clone(),
+                },
+                &tx,
+            )
+            .await;
+        assert_eq!(
+            auto_res.outcome,
+            RequestPermissionOutcome::Selected {
+                option_id: "allow-once".into()
+            }
+        );
+
+        // 3. Request of a different kind (`edit`) suspends, and `cancel_session` resolves with `Cancelled`
+        let broker_cancel = Arc::clone(&broker);
+        let tx_cancel = tx.clone();
+        let cancel_handle = tokio::spawn(async move {
+            broker_cancel
+                .handle_permission_request(
+                    "sess-1",
+                    RequestPermissionParams {
+                        session_id: "acp-1".into(),
+                        tool_call: json!({ "title": "Edit Cargo.toml", "kind": "edit" }),
+                        options,
+                    },
+                    &tx_cancel,
+                )
+                .await
+        });
+
+        // Wait until PermissionRequested event arrives
+        loop {
+            if let Ok(WorkbenchEvent::PermissionRequested { .. }) = rx.recv().await {
+                break;
+            }
+        }
+        let cancelled = broker.cancel_session("sess-1");
+        assert_eq!(cancelled.len(), 1);
+        assert_eq!(cancel_handle.await.unwrap().outcome, RequestPermissionOutcome::Cancelled);
+    }
+
+    #[tokio::test]
+    async fn fs_guard_enforces_workspace_boundary_computes_diff_and_rolls_back() {
+        let temp_root = std::env::temp_dir().join(format!("sololab-fs-test-{}", Uuid::new_v4()));
+        tokio::fs::create_dir_all(&temp_root).await.unwrap();
+
+        let guard = WorkspaceFsGuard::new(temp_root.clone());
+
+        // 1. Reject path traversal outside workspace
+        let escape_err = guard
+            .write_text_file(
+                "s1",
+                WriteTextFileParams {
+                    session_id: "acp-1".into(),
+                    path: temp_root.join("../escaped.txt"),
+                    content: "nope".into(),
+                },
+            )
+            .await;
+        assert!(escape_err.is_err());
+
+        // 2. Write initial file & read line slice
+        let target = temp_root.join("src/hello.rs");
+        let first = guard
+            .write_text_file(
+                "s1",
+                WriteTextFileParams {
+                    session_id: "acp-1".into(),
+                    path: target.clone(),
+                    content: "line1\nline2\nline3\nline4\n".into(),
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(first.file_path, "src/hello.rs");
+        assert_eq!(first.additions, 4);
+        assert_eq!(first.deletions, 0);
+
+        let sliced = guard
+            .read_text_file(ReadTextFileParams {
+                session_id: "acp-1".into(),
+                path: target.clone(),
+                line: Some(2),
+                limit: Some(2),
+            })
+            .await
+            .unwrap();
+        assert_eq!(sliced.content, "line2\nline3");
+
+        // 3. Modify file -> check unified diff -> rollback to previous content
+        let second = guard
+            .write_text_file(
+                "s1",
+                WriteTextFileParams {
+                    session_id: "acp-1".into(),
+                    path: target.clone(),
+                    content: "line1\nline2_updated\nline3\nline4\n".into(),
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(second.additions, 1);
+        assert_eq!(second.deletions, 1);
+        assert!(second.unified_diff.contains("-line2"));
+        assert!(second.unified_diff.contains("+line2_updated"));
+
+        guard.rollback_change(&second.id).await.unwrap();
+        let restored = tokio::fs::read_to_string(&target).await.unwrap();
+        assert_eq!(restored, "line1\nline2\nline3\nline4\n");
+
+        let _ = tokio::fs::remove_dir_all(&temp_root).await;
+    }
+
+    #[tokio::test]
+    async fn terminal_pool_captures_output_and_truncates_utf8_safely() {
+        let pool = ManagedTerminalPool::new(HashMap::new());
+        let (tx, _rx) = broadcast::channel(32);
+        let cwd = std::env::temp_dir();
+
+        let created = pool
+            .create_terminal(
+                "s1",
+                &PathBuf::from(&cwd),
+                CreateTerminalParams {
+                    session_id: "acp-1".into(),
+                    command: "/bin/sh".into(),
+                    args: vec!["-c".into(), "printf '你好世界-Sololab-ACP-Terminal'".into()],
+                    env: Vec::new(),
+                    cwd: None,
+                    output_byte_limit: Some(64),
+                },
+                &tx,
+            )
+            .await
+            .unwrap();
+
+        let exit = pool.wait_for_exit(&created.terminal_id).await.unwrap();
+        assert_eq!(exit.exit_code, Some(0));
+
+        let out = pool.terminal_output(&created.terminal_id).unwrap();
+        assert!(out.output.contains("Sololab-ACP-Terminal"));
+        pool.release_terminal(&created.terminal_id).unwrap();
+    }
+
+    #[test]
+    fn normalizes_session_update_chunks_commands_and_tool_diffs() {
+        let msg_events = normalize_session_update(
+            "s1",
+            &json!({
+                "sessionId": "acp-1",
+                "update": {
+                    "sessionUpdate": "agent_message_chunk",
+                    "messageId": "m1",
+                    "content": { "type": "text", "text": "Hello ACP" }
+                }
+            }),
+            None,
+        );
+        assert!(matches!(
+            &msg_events[0],
+            WorkbenchEvent::MessageDelta { text, .. } if text == "Hello ACP"
+        ));
+
+        let tool_events = normalize_session_update(
+            "s1",
+            &json!({
+                "sessionId": "acp-1",
+                "update": {
+                    "sessionUpdate": "tool_call_update",
+                    "toolCallId": "tc-9",
+                    "title": "Apply patch",
+                    "status": "completed",
+                    "content": [
+                        {
+                            "type": "diff",
+                            "path": "src/lib.rs",
+                            "oldText": "pub fn a() {}\n",
+                            "newText": "pub fn b() {}\n"
+                        }
+                    ]
+                }
+            }),
+            None,
+        );
+        assert_eq!(tool_events.len(), 2);
+        assert!(matches!(&tool_events[0], WorkbenchEvent::FileDiffRecorded { .. }));
+        assert!(matches!(&tool_events[1], WorkbenchEvent::ToolCallUpdated { .. }));
+    }
+}
