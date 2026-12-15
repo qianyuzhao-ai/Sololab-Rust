@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { Check, Copy } from "lucide-react";
+import { Check, Copy, FileCode2 } from "lucide-react";
 
 interface ParsedSegment {
   kind: "prose" | "code";
@@ -9,7 +9,7 @@ interface ParsedSegment {
 
 function parseMarkdownSegments(text: string): ParsedSegment[] {
   const segments: ParsedSegment[] = [];
-  const fenceRegex = /```([a-zA-Z0-9_+-]*)\n?([\s\S]*?)```/g;
+  const fenceRegex = /```([a-zA-Z0-9_+.:/-]*)\n?([\s\S]*?)```/g;
   let lastIndex = 0;
   let match: RegExpExecArray | null;
 
@@ -28,20 +28,99 @@ function parseMarkdownSegments(text: string): ParsedSegment[] {
     lastIndex = match.index + match[0].length;
   }
 
-  if (lastIndex < text.length) {
+  // Gracefully render unclosed streaming code fences without flickering
+  const remaining = text.slice(lastIndex);
+  const unclosedIdx = remaining.indexOf("```");
+  if (unclosedIdx >= 0) {
+    if (unclosedIdx > 0) {
+      segments.push({
+        kind: "prose",
+        content: remaining.slice(0, unclosedIdx),
+      });
+    }
+    const afterTicks = remaining.slice(unclosedIdx + 3);
+    const nl = afterTicks.indexOf("\n");
+    const lang = nl >= 0 ? afterTicks.slice(0, nl).trim() : "";
+    const codeBody = nl >= 0 ? afterTicks.slice(nl + 1) : "";
+    segments.push({
+      kind: "code",
+      lang: lang || "code",
+      content: codeBody,
+    });
+  } else if (remaining.length > 0) {
     segments.push({
       kind: "prose",
-      content: text.slice(lastIndex),
+      content: remaining,
     });
   }
 
   return segments;
 }
 
-function renderInlineFormatting(line: string): ReactNode[] {
-  const parts = line.split(/(`[^`]+`|\*\*[^*]+\*\*)/g);
+function renderInlineFormatting(
+  line: string,
+  onClickFileRef?: (filePath: string) => void,
+): ReactNode[] {
+  const parts = line.split(
+    /(`[^`]+`|\*\*[^*]+\*\*|\[[^\]]+\]\([^)]+\))/g,
+  );
   return parts.map((part, idx) => {
+    // Markdown links: [label](href) — highlight file references as clickable pills
+    const linkMatch = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(part);
+    if (linkMatch) {
+      const [, label, href] = linkMatch;
+      const isFileLink =
+        href.startsWith("file://") ||
+        href.startsWith("/") ||
+        /\.[a-z]{1,5}(:\d+|#L\d+)?$/i.test(label);
+
+      if (isFileLink) {
+        return (
+          <button
+            key={idx}
+            type="button"
+            onClick={() => onClickFileRef?.(label)}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "4px",
+              padding: "1px 6px",
+              margin: "0 2px",
+              borderRadius: "5px",
+              border: "1px solid var(--color-border-subtle)",
+              background: "var(--color-bg-code)",
+              color: "var(--color-text-code-accent)",
+              fontFamily: "var(--font-mono)",
+              fontSize: "12px",
+              cursor: onClickFileRef ? "pointer" : "default",
+              verticalAlign: "baseline",
+            }}
+          >
+            <FileCode2 size={11.5} strokeWidth={1.75} />
+            <span>{label}</span>
+          </button>
+        );
+      }
+
+      return (
+        <a
+          key={idx}
+          href={href}
+          target="_blank"
+          rel="noreferrer"
+          style={{
+            color: "var(--color-text-code-accent)",
+            textDecoration: "underline",
+            textUnderlineOffset: "3px",
+          }}
+        >
+          {label}
+        </a>
+      );
+    }
+
     if (part.startsWith("`") && part.endsWith("`") && part.length >= 2) {
+      const inner = part.slice(1, -1);
       return (
         <code
           key={idx}
@@ -49,12 +128,13 @@ function renderInlineFormatting(line: string): ReactNode[] {
             fontFamily: "var(--font-mono)",
             fontSize: "0.9em",
             padding: "1px 5px",
-            borderRadius: "var(--radius-xs)",
+            borderRadius: "5px",
             background: "var(--color-bg-code)",
             border: "1px solid var(--color-border-subtle)",
+            color: "var(--color-text-code-accent)",
           }}
         >
-          {part.slice(1, -1)}
+          {inner}
         </code>
       );
     }
@@ -81,8 +161,8 @@ function CodeBlockCard({ lang, code }: { lang: string; code: string }) {
   return (
     <div
       style={{
-        margin: "8px 0",
-        borderRadius: "var(--radius-md)",
+        margin: "4px 0",
+        borderRadius: "10px",
         border: "1px solid var(--color-border-subtle)",
         background: "var(--color-bg-code)",
         overflow: "hidden",
@@ -90,8 +170,9 @@ function CodeBlockCard({ lang, code }: { lang: string; code: string }) {
     >
       <div
         style={{
-          height: "30px",
-          padding: "0 10px",
+          height: "32px",
+          padding: "0 12px",
+          background: "var(--color-bg-card)",
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
@@ -107,7 +188,7 @@ function CodeBlockCard({ lang, code }: { lang: string; code: string }) {
           className="sl-btn sl-btn-ghost"
           onClick={handleCopy}
           aria-label="复制代码"
-          style={{ minHeight: "22px", padding: "2px 7px", fontSize: "11.5px" }}
+          style={{ minHeight: "22px", padding: "2px 7px", fontSize: "11px" }}
         >
           {copied ? (
             <>
@@ -126,11 +207,11 @@ function CodeBlockCard({ lang, code }: { lang: string; code: string }) {
         className="sl-code-scroll"
         style={{
           margin: 0,
-          padding: "11px 13px",
+          padding: "11px 14px",
           overflowX: "auto",
           fontFamily: "var(--font-mono)",
-          fontSize: "12.5px",
-          lineHeight: 1.55,
+          fontSize: "12px",
+          lineHeight: 1.58,
           color: "var(--color-text-primary)",
         }}
       >
@@ -140,7 +221,17 @@ function CodeBlockCard({ lang, code }: { lang: string; code: string }) {
   );
 }
 
-export function MarkdownContent({ text }: { text: string }) {
+export interface MarkdownContentProps {
+  text: string;
+  streaming?: boolean;
+  onClickFileRef?: (filePath: string) => void;
+}
+
+export function MarkdownContent({
+  text,
+  streaming = false,
+  onClickFileRef,
+}: MarkdownContentProps) {
   const segments = parseMarkdownSegments(text);
 
   return (
@@ -148,17 +239,22 @@ export function MarkdownContent({ text }: { text: string }) {
       style={{
         display: "flex",
         flexDirection: "column",
-        gap: "6px",
+        gap: "8px",
         fontSize: "13.5px",
-        lineHeight: 1.62,
-        maxWidth: "72ch",
+        lineHeight: 1.65,
         color: "var(--color-text-primary)",
         wordBreak: "break-word",
       }}
     >
       {segments.map((seg, idx) => {
         if (seg.kind === "code") {
-          return <CodeBlockCard key={idx} lang={seg.lang || "text"} code={seg.content} />;
+          return (
+            <CodeBlockCard
+              key={idx}
+              lang={seg.lang || "text"}
+              code={seg.content}
+            />
+          );
         }
 
         const paragraphs = seg.content
@@ -168,7 +264,7 @@ export function MarkdownContent({ text }: { text: string }) {
 
         return paragraphs.map((para, pIdx) => {
           const lines = para.split("\n");
-          const isList = lines.every((l) => /^(\s*[-*]|\s*\d+\.)\s+/.test(l));
+          const isList = lines.every((l) => /^(\s*[-*•]|\s*\d+\.)\s+/.test(l));
 
           if (isList) {
             return (
@@ -179,12 +275,16 @@ export function MarkdownContent({ text }: { text: string }) {
                   paddingLeft: "18px",
                   display: "flex",
                   flexDirection: "column",
-                  gap: "3px",
+                  gap: "4px",
+                  color: "var(--color-text-secondary)",
                 }}
               >
                 {lines.map((item, lIdx) => (
                   <li key={lIdx}>
-                    {renderInlineFormatting(item.replace(/^(\s*[-*]|\s*\d+\.)\s+/, ""))}
+                    {renderInlineFormatting(
+                      item.replace(/^(\s*[-*•]|\s*\d+\.)\s+/, ""),
+                      onClickFileRef,
+                    )}
                   </li>
                 ))}
               </ul>
@@ -203,16 +303,19 @@ export function MarkdownContent({ text }: { text: string }) {
                   letterSpacing: "-0.01em",
                 }}
               >
-                {renderInlineFormatting(headingText)}
+                {renderInlineFormatting(headingText, onClickFileRef)}
               </h4>
             );
           }
 
           return (
-            <p key={`${idx}-${pIdx}`} style={{ margin: 0, whiteSpace: "pre-wrap" }}>
+            <p
+              key={`${idx}-${pIdx}`}
+              style={{ margin: 0, whiteSpace: "pre-wrap" }}
+            >
               {lines.map((line, lIdx) => (
                 <span key={lIdx}>
-                  {renderInlineFormatting(line)}
+                  {renderInlineFormatting(line, onClickFileRef)}
                   {lIdx < lines.length - 1 ? "\n" : null}
                 </span>
               ))}
@@ -220,6 +323,13 @@ export function MarkdownContent({ text }: { text: string }) {
           );
         });
       })}
+
+      {streaming ? (
+        <span
+          className="sl-streaming-dot"
+          style={{ display: "inline-block", marginTop: "2px" }}
+        />
+      ) : null}
     </div>
   );
 }

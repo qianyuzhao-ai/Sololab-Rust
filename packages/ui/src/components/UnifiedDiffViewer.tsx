@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronRight, RotateCcw } from "lucide-react";
 import type { FileChangeRecord } from "@sololab/shared-types";
 
 export interface UnifiedDiffViewerProps {
   change: FileChangeRecord;
+  focused?: boolean;
   onRollback?: (sessionId: string, changeId: string) => void;
   rollingBack?: boolean;
   defaultExpanded?: boolean;
@@ -11,11 +12,15 @@ export interface UnifiedDiffViewerProps {
 
 interface DiffLineRow {
   type: "hunk" | "add" | "del" | "ctx";
+  lineNo?: number | null;
+  sign: string;
   text: string;
 }
 
 function parseUnifiedDiff(diff: string): DiffLineRow[] {
   const rows: DiffLineRow[] = [];
+  let newLine = 1;
+
   for (const rawLine of diff.split("\n")) {
     if (
       rawLine.startsWith("--- ") ||
@@ -25,13 +30,30 @@ function parseUnifiedDiff(diff: string): DiffLineRow[] {
       continue;
     }
     if (rawLine.startsWith("@@")) {
-      rows.push({ type: "hunk", text: rawLine });
+      const m = /\+(\d+)/.exec(rawLine);
+      if (m) newLine = parseInt(m[1], 10);
+      rows.push({ type: "hunk", sign: "@@", text: rawLine });
     } else if (rawLine.startsWith("+")) {
-      rows.push({ type: "add", text: rawLine });
+      rows.push({
+        type: "add",
+        lineNo: newLine++,
+        sign: "+",
+        text: rawLine.slice(1),
+      });
     } else if (rawLine.startsWith("-")) {
-      rows.push({ type: "del", text: rawLine });
+      rows.push({
+        type: "del",
+        lineNo: null,
+        sign: "-",
+        text: rawLine.slice(1),
+      });
     } else {
-      rows.push({ type: "ctx", text: rawLine });
+      rows.push({
+        type: "ctx",
+        lineNo: newLine++,
+        sign: " ",
+        text: rawLine.startsWith(" ") ? rawLine.slice(1) : rawLine,
+      });
     }
   }
   return rows;
@@ -39,30 +61,43 @@ function parseUnifiedDiff(diff: string): DiffLineRow[] {
 
 export function UnifiedDiffViewer({
   change,
+  focused = false,
   onRollback,
   rollingBack = false,
   defaultExpanded = true,
 }: UnifiedDiffViewerProps) {
-  const [expanded, setExpanded] = useState(defaultExpanded);
+  const [expanded, setExpanded] = useState(defaultExpanded || focused);
+  const cardRef = useRef<HTMLDivElement | null>(null);
   const rows = parseUnifiedDiff(change.unifiedDiff);
+
+  useEffect(() => {
+    if (focused) {
+      setExpanded(true);
+      cardRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+  }, [focused]);
 
   return (
     <div
+      ref={cardRef}
+      className={focused ? "sl-diff-focused" : undefined}
       style={{
-        borderRadius: "var(--radius-md)",
+        borderRadius: "10px",
         border: "1px solid var(--color-border-subtle)",
-        background: "var(--color-bg-elevated)",
+        background: "var(--color-bg-card)",
         overflow: "hidden",
       }}
     >
       <div
         style={{
-          padding: "8px 10px",
+          padding: "8px 11px",
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
           gap: "8px",
-          borderBottom: expanded ? "1px solid var(--color-border-subtle)" : "none",
+          borderBottom: expanded
+            ? "1px solid var(--color-border-subtle)"
+            : "none",
         }}
       >
         <button
@@ -106,7 +141,7 @@ export function UnifiedDiffViewer({
           style={{
             display: "inline-flex",
             alignItems: "center",
-            gap: "8px",
+            gap: "7px",
             flexShrink: 0,
             fontFamily: "var(--font-mono)",
             fontSize: "11.5px",
@@ -119,6 +154,20 @@ export function UnifiedDiffViewer({
             -{change.deletions}
           </span>
 
+          {change.autoApproved ? (
+            <span
+              style={{
+                padding: "1px 6px",
+                borderRadius: "4px",
+                background: "var(--color-status-ready-soft)",
+                color: "var(--color-status-ready)",
+                fontSize: "10px",
+              }}
+            >
+              Auto
+            </span>
+          ) : null}
+
           {onRollback && change.source === "acp_fs_write" ? (
             <button
               type="button"
@@ -126,9 +175,9 @@ export function UnifiedDiffViewer({
               disabled={rollingBack}
               onClick={() => onRollback(change.sessionId, change.id)}
               title="还原写入前文件快照"
-              style={{ minHeight: "24px", padding: "2px 7px", fontSize: "11.5px" }}
+              style={{ minHeight: "23px", padding: "2px 7px", fontSize: "11px" }}
             >
-              <RotateCcw size={12} strokeWidth={1.75} />
+              <RotateCcw size={11.5} strokeWidth={1.75} />
               <span>{rollingBack ? "回滚中…" : "回滚"}</span>
             </button>
           ) : null}
@@ -139,12 +188,12 @@ export function UnifiedDiffViewer({
         <div
           className="sl-code-scroll"
           style={{
-            maxHeight: "260px",
+            maxHeight: "340px",
             overflow: "auto",
             background: "var(--color-bg-code)",
             fontFamily: "var(--font-mono)",
             fontSize: "11.5px",
-            lineHeight: 1.5,
+            lineHeight: 1.55,
           }}
         >
           {rows.length === 0 ? (
@@ -153,34 +202,70 @@ export function UnifiedDiffViewer({
             </div>
           ) : (
             rows.map((row, idx) => {
+              if (row.type === "hunk") {
+                return (
+                  <div
+                    key={idx}
+                    style={{
+                      padding: "2px 10px",
+                      background: "var(--color-diff-hunk-bg)",
+                      color: "var(--color-text-muted)",
+                      fontSize: "11px",
+                    }}
+                  >
+                    {row.text}
+                  </div>
+                );
+              }
+
               const bg =
                 row.type === "add"
                   ? "var(--color-diff-add-bg)"
                   : row.type === "del"
                     ? "var(--color-diff-del-bg)"
-                    : row.type === "hunk"
-                      ? "var(--color-diff-hunk-bg)"
-                      : "transparent";
+                    : "transparent";
               const fg =
                 row.type === "add"
                   ? "var(--color-diff-add-fg)"
                   : row.type === "del"
                     ? "var(--color-diff-del-fg)"
-                    : row.type === "hunk"
-                      ? "var(--color-text-secondary)"
-                      : "var(--color-text-primary)";
+                    : "var(--color-text-secondary)";
 
               return (
                 <div
                   key={idx}
+                  className="tabular-nums"
                   style={{
+                    display: "flex",
+                    gap: "8px",
                     padding: "1px 10px",
                     background: bg,
                     color: fg,
                     whiteSpace: "pre",
                   }}
                 >
-                  {row.text}
+                  <span
+                    style={{
+                      width: "28px",
+                      textAlign: "right",
+                      color: "var(--color-text-muted)",
+                      userSelect: "none",
+                      flexShrink: 0,
+                    }}
+                  >
+                    {row.lineNo ?? ""}
+                  </span>
+                  <span
+                    style={{
+                      width: "10px",
+                      fontWeight: 600,
+                      userSelect: "none",
+                      flexShrink: 0,
+                    }}
+                  >
+                    {row.sign}
+                  </span>
+                  <span>{row.text}</span>
                 </div>
               );
             })

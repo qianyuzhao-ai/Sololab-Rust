@@ -6,16 +6,18 @@ import {
   Moon,
   Plus,
   ShieldCheck,
+  Sparkles,
   Sun,
   Trash2,
 } from "lucide-react";
-import { ProviderMonogram } from "@sololab/ui";
+import { CliBrandLogo } from "@sololab/ui";
 import type {
   AgentHealthStatus,
   ThemePreference,
   WorkspaceProject,
 } from "@sololab/shared-types";
 import type { SessionViewModel } from "../stores/workbenchStore";
+import { MOCK_SHOWCASE_SESSION_ID } from "../mocks/streamingShowcase";
 
 export interface SidebarProps {
   workspaces: WorkspaceProject[];
@@ -56,6 +58,8 @@ export function Sidebar({
   const [manualPath, setManualPath] = useState("");
 
   const readyCount = agents.filter((a) => a.acpReady).length;
+  const mockSession = sessions.find((s) => s.id === MOCK_SHOWCASE_SESSION_ID);
+  const realSessions = sessions.filter((s) => s.id !== MOCK_SHOWCASE_SESSION_ID);
 
   const handleManualSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -67,14 +71,21 @@ export function Sidebar({
     }
   };
 
-  const ThemeIcon = theme === "dark" ? Moon : theme === "light" ? Sun : Monitor;
+  const ThemeIcon =
+    theme === "dark" ? Moon : theme === "light" ? Sun : Monitor;
   const themeLabel =
-    theme === "dark" ? "深色外观" : theme === "light" ? "浅色外观" : "跟随系统外观";
+    theme === "dark"
+      ? "深色外观"
+      : theme === "light"
+        ? "浅色外观"
+        : "跟随系统外观";
+
+  const isMockActive = activeSessionId === MOCK_SHOWCASE_SESSION_ID;
 
   return (
     <aside
       style={{
-        width: "256px",
+        width: "248px",
         flexShrink: 0,
         display: "flex",
         flexDirection: "column",
@@ -83,31 +94,19 @@ export function Sidebar({
         userSelect: "none",
       }}
     >
-      {/* macOS Overlay Traffic-Light Drag Region */}
+      {/* Clean macOS Overlay Traffic-Light Bar (no redundant brand header per Figma edit) */}
       <div
         data-tauri-drag-region
         style={{
           height: "48px",
-          paddingLeft: "84px",
+          paddingLeft: "82px",
           paddingRight: "10px",
           display: "flex",
           alignItems: "center",
-          justifyContent: "space-between",
-          borderBottom: "1px solid var(--color-border-subtle)",
+          justifyContent: "flex-end",
+          gap: "4px",
         }}
       >
-        <span
-          data-tauri-drag-region
-          style={{
-            fontSize: "13px",
-            fontWeight: 600,
-            letterSpacing: "-0.01em",
-            color: "var(--color-text-primary)",
-          }}
-        >
-          Sololab
-        </span>
-
         <button
           type="button"
           className="sl-icon-btn"
@@ -119,10 +118,80 @@ export function Sidebar({
         </button>
       </div>
 
+      {/* Pinned UI Mock Playground Entry */}
+      <div style={{ padding: "2px 8px 8px" }}>
+        <button
+          type="button"
+          onClick={() => onSelectSession(MOCK_SHOWCASE_SESSION_ID)}
+          style={{
+            width: "100%",
+            padding: "7px 10px",
+            borderRadius: "8px",
+            border: "none",
+            background: isMockActive
+              ? "var(--color-bg-selected)"
+              : "transparent",
+            color: isMockActive
+              ? "var(--color-text-primary)"
+              : "var(--color-text-secondary)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "8px",
+            fontSize: "12.5px",
+            fontWeight: isMockActive ? 600 : 500,
+            cursor: "pointer",
+            textAlign: "left",
+          }}
+        >
+          <span
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "8px",
+              minWidth: 0,
+            }}
+          >
+            <Sparkles
+              size={14}
+              strokeWidth={1.75}
+              color="var(--color-text-code-accent)"
+              style={{ flexShrink: 0 }}
+            />
+            <span
+              style={{
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
+              }}
+            >
+              流式 UI 全场景预览
+            </span>
+          </span>
+
+          {mockSession?.runningTurn ? (
+            <span className="sl-streaming-dot" />
+          ) : (
+            <span
+              style={{
+                padding: "1px 5px",
+                borderRadius: "4px",
+                background: "var(--color-bg-subtle)",
+                fontFamily: "var(--font-mono)",
+                fontSize: "10px",
+                color: "var(--color-text-muted)",
+              }}
+            >
+              Mock
+            </span>
+          )}
+        </button>
+      </div>
+
       {/* Workspaces Header */}
       <div
         style={{
-          padding: "12px 12px 6px",
+          padding: "8px 12px 6px",
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
@@ -132,12 +201,11 @@ export function Sidebar({
           style={{
             fontSize: "11px",
             fontWeight: 600,
-            letterSpacing: "0.06em",
-            textTransform: "uppercase",
+            letterSpacing: "0.04em",
             color: "var(--color-text-muted)",
           }}
         >
-          项目与会话
+          项目聊天
         </span>
 
         <div style={{ display: "inline-flex", alignItems: "center", gap: "2px" }}>
@@ -147,17 +215,19 @@ export function Sidebar({
             onClick={() => setShowPathInput((v) => !v)}
             aria-label="手动输入目录路径"
             title="手动粘贴目录路径"
+            style={{ width: "24px", height: "24px" }}
           >
-            <Plus size={14} strokeWidth={1.75} />
+            <Plus size={13.5} strokeWidth={1.75} />
           </button>
           <button
             type="button"
             className="sl-icon-btn"
             onClick={onPickWorkspace}
             aria-label="通过访达选择工作区文件夹"
-            title="选择项目文件夹"
+            title="打开项目文件夹"
+            style={{ width: "24px", height: "24px" }}
           >
-            <FolderPlus size={14} strokeWidth={1.75} />
+            <FolderPlus size={13.5} strokeWidth={1.75} />
           </button>
         </div>
       </div>
@@ -190,52 +260,55 @@ export function Sidebar({
         </form>
       ) : null}
 
-      {/* Workspace & Session Tree */}
+      {/* Workspace & Real Session Tree */}
       <div
         style={{
           flex: 1,
-          padding: "4px 8px 12px",
+          padding: "2px 8px 12px",
           display: "flex",
           flexDirection: "column",
-          gap: "10px",
+          gap: "8px",
           overflowY: "auto",
         }}
       >
         {workspaces.length === 0 ? (
           <div
             style={{
-              margin: "6px 4px",
-              padding: "14px 12px",
-              borderRadius: "var(--radius-md)",
+              margin: "4px",
+              padding: "12px",
+              borderRadius: "10px",
               border: "1px dashed var(--color-border-strong)",
               display: "flex",
               flexDirection: "column",
-              gap: "10px",
+              gap: "8px",
             }}
           >
             <div
               style={{
-                fontSize: "12.5px",
+                fontSize: "12px",
                 lineHeight: 1.5,
-                color: "var(--color-text-secondary)",
+                color: "var(--color-text-muted)",
               }}
             >
-              你还没有添加项目工作区。选择一个代码目录即可发起 ACP 会话。
+              添加本地仓库后可发起真实 ACP CLI 会话。
             </div>
             <button
               type="button"
-              className="sl-btn sl-btn-primary"
+              className="sl-btn"
               onClick={onPickWorkspace}
               style={{ width: "100%" }}
             >
-              <FolderPlus size={14} strokeWidth={1.75} />
+              <FolderPlus size={13.5} strokeWidth={1.75} />
               <span>打开项目文件夹…</span>
             </button>
           </div>
         ) : (
           workspaces.map((ws) => {
-            const isWsActive = ws.id === activeWorkspaceId;
-            const wsSessions = sessions.filter((s) => s.workspaceId === ws.id);
+            const isWsActive =
+              ws.id === activeWorkspaceId && !isMockActive;
+            const wsSessions = realSessions.filter(
+              (s) => s.workspaceId === ws.id,
+            );
 
             return (
               <div
@@ -253,8 +326,10 @@ export function Sidebar({
                     justifyContent: "space-between",
                     gap: "4px",
                     padding: "4px 6px",
-                    borderRadius: "var(--radius-sm)",
-                    background: isWsActive ? "var(--color-bg-hover)" : "transparent",
+                    borderRadius: "7px",
+                    background: isWsActive
+                      ? "var(--color-bg-hover)"
+                      : "transparent",
                   }}
                 >
                   <button
@@ -279,7 +354,11 @@ export function Sidebar({
                       textAlign: "left",
                     }}
                   >
-                    <FolderGit2 size={14} strokeWidth={1.75} style={{ flexShrink: 0 }} />
+                    <FolderGit2
+                      size={14}
+                      strokeWidth={1.75}
+                      style={{ flexShrink: 0 }}
+                    />
                     <span
                       style={{
                         overflow: "hidden",
@@ -310,7 +389,7 @@ export function Sidebar({
                       title="移除工作区"
                       style={{ width: "24px", height: "24px" }}
                     >
-                      <Trash2 size={12.5} strokeWidth={1.75} />
+                      <Trash2 size={12} strokeWidth={1.75} />
                     </button>
                   </div>
                 </div>
@@ -318,7 +397,7 @@ export function Sidebar({
                 {wsSessions.length > 0 ? (
                   <div
                     style={{
-                      paddingLeft: "10px",
+                      paddingLeft: "12px",
                       display: "flex",
                       flexDirection: "column",
                       gap: "2px",
@@ -326,7 +405,8 @@ export function Sidebar({
                   >
                     {wsSessions.map((sess) => {
                       const selected = sess.id === activeSessionId;
-                      const waitingApproval = sess.pendingPermissions.length > 0;
+                      const waitingApproval =
+                        sess.pendingPermissions.length > 0;
 
                       return (
                         <div
@@ -336,8 +416,8 @@ export function Sidebar({
                             alignItems: "center",
                             justifyContent: "space-between",
                             gap: "4px",
-                            padding: "4px 6px",
-                            borderRadius: "var(--radius-sm)",
+                            padding: "4px 7px",
+                            borderRadius: "7px",
                             background: selected
                               ? "var(--color-bg-selected)"
                               : "transparent",
@@ -359,12 +439,12 @@ export function Sidebar({
                                 ? "var(--color-text-primary)"
                                 : "var(--color-text-secondary)",
                               fontSize: "12.5px",
-                              fontWeight: 500,
+                              fontWeight: selected ? 500 : 400,
                               cursor: "pointer",
                               textAlign: "left",
                             }}
                           >
-                            <ProviderMonogram provider={sess.provider} size={17} />
+                            <CliBrandLogo provider={sess.provider} size={14} />
                             <span
                               style={{
                                 overflow: "hidden",
@@ -412,7 +492,7 @@ export function Sidebar({
                               title="关闭会话"
                               style={{ width: "22px", height: "22px" }}
                             >
-                              <Trash2 size={12} strokeWidth={1.75} />
+                              <Trash2 size={11.5} strokeWidth={1.75} />
                             </button>
                           ) : null}
                         </div>
@@ -439,12 +519,12 @@ export function Sidebar({
           onClick={onOpenDoctor}
           style={{
             width: "100%",
-            minHeight: "34px",
+            minHeight: "33px",
             justifyContent: "space-between",
           }}
         >
           <span style={{ display: "inline-flex", alignItems: "center", gap: "7px" }}>
-            <ShieldCheck size={15} strokeWidth={1.75} />
+            <ShieldCheck size={14.5} strokeWidth={1.75} />
             <span>CLI 与 ACP 环境中心</span>
           </span>
           <span
@@ -458,7 +538,7 @@ export function Sidebar({
                   : "var(--color-text-muted)",
             }}
           >
-            {readyCount}/{agents.length} 就绪
+            {agents.length > 0 ? `${readyCount}/${agents.length} 就绪` : "管理"}
           </span>
         </button>
       </div>

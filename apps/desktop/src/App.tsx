@@ -7,7 +7,7 @@ import { SessionStage } from "./views/SessionStage";
 import { Inspector } from "./views/Inspector";
 import { DoctorModal } from "./views/DoctorModal";
 
-const THEME_CYCLE: ThemePreference[] = ["system", "light", "dark"];
+const THEME_CYCLE: ThemePreference[] = ["dark", "light", "system"];
 
 export function App() {
   const wb = useWorkbenchController(tauriBridge);
@@ -54,31 +54,44 @@ export function App() {
         activeWorkspace={wb.activeWorkspace}
         activeSession={wb.activeSession}
         selectedProvider={wb.selectedProvider}
+        defaultThinkingEffort={wb.defaultThinkingEffort}
         inspectorOpen={wb.inspectorOpen}
         totalPendingPermissions={wb.allPendingPermissions.length}
         bannerError={wb.bannerError}
         onDismissError={wb.clearBannerError}
         onOpenDoctor={() => setDoctorOpen(true)}
         onPickWorkspace={() => void wb.pickAndAddWorkspace()}
+        onReplayMockShowcase={wb.replayMockShowcase}
+        onToggleMockErrorNotice={wb.toggleMockErrorNotice}
         onSelectProvider={wb.setSelectedProvider}
+        onSelectThinkingEffort={wb.setThinkingEffort}
         onNewSession={(prov) => void wb.createNewSession(prov)}
-        onSendPrompt={(text) => void wb.sendPrompt(text)}
+        onSendPrompt={(text, attachments) =>
+          void wb.sendPrompt(text, attachments)
+        }
         onCancelTurn={() => void wb.cancelTurn()}
         onChangeMode={(modeId) => void wb.changeMode(modeId)}
         onChangeModel={(modelId) => void wb.changeModel(modelId)}
-        onToggleAutoApprove={(enabled) => void wb.toggleAutoApprove(enabled)}
         onResolvePermission={(approvalId, optId) =>
           void wb.resolvePermission(approvalId, optId)
         }
+        onAnswerQuestion={wb.answerQuestion}
+        onDismissNotice={wb.dismissNotice}
+        onJumpToDiff={wb.jumpToDiff}
+        onOpenTerminalInInspector={wb.openTerminalInInspector}
         onToggleInspector={() => wb.setInspectorOpen(!wb.inspectorOpen)}
       />
 
       <Inspector
         open={wb.inspectorOpen}
         tab={wb.inspectorTab}
+        focusedDiffChangeId={wb.focusedDiffChangeId}
+        focusedTerminalId={wb.focusedTerminalId}
         onSelectTab={wb.setInspectorTab}
+        onClose={() => wb.setInspectorOpen(false)}
         pendingPermissions={wb.allPendingPermissions}
         fileChanges={wb.activeSession?.fileChanges ?? []}
+        terminals={wb.activeSession?.terminals ?? {}}
         rollingBackIds={wb.rollingBackIds}
         onResolvePermission={(approvalId, optId) =>
           void wb.resolvePermission(approvalId, optId)

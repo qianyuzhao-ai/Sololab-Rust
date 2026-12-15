@@ -26,7 +26,7 @@ export function providerDisplayName(provider: AgentProviderId): string {
   }
   switch (provider) {
     case "agy":
-      return "AGY";
+      return "Antigravity";
     case "grok":
       return "Grok";
     case "codex":
@@ -36,14 +36,137 @@ export function providerDisplayName(provider: AgentProviderId): string {
   }
 }
 
-export function ProviderMonogram({
+export function CliBrandLogo({
   provider,
-  size = 20,
+  size = 16,
 }: {
   provider: AgentProviderId;
   size?: number;
 }) {
-  const code = providerShortCode(provider);
+  if (typeof provider === "string") {
+    switch (provider) {
+      case "agy":
+        return (
+          <svg
+            width={size}
+            height={size}
+            viewBox="0 0 18 18"
+            fill="none"
+            aria-hidden="true"
+            style={{ flexShrink: 0 }}
+          >
+            <path
+              d="M9 2.2L3.4 15.2"
+              stroke="#EA4335"
+              strokeWidth="2.1"
+              strokeLinecap="round"
+            />
+            <path
+              d="M9 2.2L14.6 15.2"
+              stroke="#4285F4"
+              strokeWidth="2.1"
+              strokeLinecap="round"
+            />
+            <path
+              d="M5.6 10.9C7.6 9.3 10.4 9.3 12.4 10.9"
+              stroke="#FBBC04"
+              strokeWidth="1.9"
+              strokeLinecap="round"
+            />
+          </svg>
+        );
+      case "codex":
+        return (
+          <svg
+            width={size}
+            height={size}
+            viewBox="0 0 18 18"
+            fill="none"
+            aria-hidden="true"
+            style={{ flexShrink: 0 }}
+          >
+            <rect
+              x="2.2"
+              y="2.2"
+              width="13.6"
+              height="13.6"
+              rx="4"
+              stroke="currentColor"
+              strokeWidth="1.45"
+            />
+            <path
+              d="M6 6.7L8.5 9L6 11.3"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M9.8 11.3H12.2"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+            />
+          </svg>
+        );
+      case "grok":
+        return (
+          <svg
+            width={size}
+            height={size}
+            viewBox="0 0 18 18"
+            fill="none"
+            aria-hidden="true"
+            style={{ flexShrink: 0 }}
+          >
+            <circle
+              cx="9"
+              cy="9"
+              r="6.3"
+              stroke="currentColor"
+              strokeWidth="1.45"
+            />
+            <path
+              d="M4.2 13.8L13.8 4.2"
+              stroke="currentColor"
+              strokeWidth="1.55"
+              strokeLinecap="round"
+            />
+          </svg>
+        );
+      case "pi":
+        return (
+          <svg
+            width={size}
+            height={size}
+            viewBox="0 0 18 18"
+            fill="none"
+            aria-hidden="true"
+            style={{ flexShrink: 0 }}
+          >
+            <path
+              d="M4 5.5H14"
+              stroke="#34D399"
+              strokeWidth="1.7"
+              strokeLinecap="round"
+            />
+            <path
+              d="M6.8 5.5V13.2"
+              stroke="#34D399"
+              strokeWidth="1.7"
+              strokeLinecap="round"
+            />
+            <path
+              d="M11.3 5.5V11.8C11.3 12.8 11.9 13.3 12.9 13.3"
+              stroke="#34D399"
+              strokeWidth="1.7"
+              strokeLinecap="round"
+            />
+          </svg>
+        );
+    }
+  }
+
   return (
     <span
       aria-hidden="true"
@@ -51,23 +174,30 @@ export function ProviderMonogram({
         display: "inline-flex",
         alignItems: "center",
         justifyContent: "center",
-        minWidth: `${size + 8}px`,
+        width: `${size}px`,
         height: `${size}px`,
-        padding: "0 5px",
-        borderRadius: "var(--radius-xs)",
-        border: "1px solid var(--color-border-subtle)",
+        borderRadius: "4px",
         background: "var(--color-bg-subtle)",
-        color: "var(--color-text-secondary)",
+        border: "1px solid var(--color-border-subtle)",
         fontFamily: "var(--font-mono)",
-        fontSize: "10px",
+        fontSize: "9px",
         fontWeight: 600,
-        letterSpacing: "0.03em",
         flexShrink: 0,
       }}
     >
-      {code}
+      {providerShortCode(provider).slice(0, 2)}
     </span>
   );
+}
+
+export function ProviderMonogram({
+  provider,
+  size = 18,
+}: {
+  provider: AgentProviderId;
+  size?: number;
+}) {
+  return <CliBrandLogo provider={provider} size={Math.max(15, size - 2)} />;
 }
 
 export interface AgentStatusBadgeProps {
@@ -100,12 +230,12 @@ export function AgentStatusBadge({ agent }: AgentStatusBadgeProps) {
         gap: "12px",
         padding: "10px 12px",
         borderRadius: "var(--radius-md)",
-        background: "var(--color-bg-elevated)",
+        background: "var(--color-bg-card)",
         border: "1px solid var(--color-border-subtle)",
       }}
     >
       <div style={{ display: "flex", alignItems: "center", gap: "10px", minWidth: 0 }}>
-        <ProviderMonogram provider={agent.provider} size={22} />
+        <CliBrandLogo provider={agent.provider} size={18} />
         <div style={{ display: "flex", flexDirection: "column", gap: "2px", minWidth: 0 }}>
           <span
             style={{

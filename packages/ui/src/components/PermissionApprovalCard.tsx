@@ -1,4 +1,4 @@
-import { ShieldAlert } from "lucide-react";
+import { AlertTriangle } from "lucide-react";
 import type {
   PendingPermissionRequest,
   PermissionOption,
@@ -16,14 +16,14 @@ export function PermissionApprovalCard({
   compact = false,
 }: PermissionApprovalCardProps) {
   const allowOptions = request.options.filter(
-    (o) => o.kind === "allow_once" || o.kind === "allow_always" || o.kind === "other",
+    (o) =>
+      o.kind === "allow_once" || o.kind === "allow_always" || o.kind === "other",
   );
   const rejectOptions = request.options.filter(
     (o) => o.kind === "reject_once" || o.kind === "reject_always",
   );
 
-  const renderOptionBtn = (opt: PermissionOption, idx: number) => {
-    const isPrimary = opt.kind === "allow_once" || (idx === 0 && allowOptions.length > 0);
+  const renderOptionBtn = (opt: PermissionOption, isPrimary: boolean) => {
     const isDanger = opt.kind === "reject_once" || opt.kind === "reject_always";
     const cls = isPrimary
       ? "sl-btn sl-btn-primary"
@@ -48,39 +48,91 @@ export function PermissionApprovalCard({
       role="region"
       aria-label={`权限请求: ${request.title}`}
       style={{
-        padding: compact ? "11px 12px" : "13px 15px",
-        borderRadius: "var(--radius-md)",
-        border: "1px solid var(--color-border-strong)",
-        background: "var(--color-bg-elevated)",
-        display: "flex",
-        flexDirection: "column",
-        gap: "10px",
-        maxWidth: compact ? "100%" : "72ch",
+        borderRadius: "12px",
+        border: "1px solid var(--color-border-warn)",
+        background: "var(--color-bg-card)",
+        overflow: "hidden",
       }}
     >
-      <div style={{ display: "flex", alignItems: "flex-start", gap: "9px" }}>
-        <ShieldAlert
-          size={16}
-          strokeWidth={1.75}
-          color="var(--color-status-warn)"
-          style={{ marginTop: "1px", flexShrink: 0 }}
-        />
-        <div style={{ display: "flex", flexDirection: "column", gap: "3px", minWidth: 0 }}>
+      {/* Amber Warning Header */}
+      <div
+        style={{
+          padding: compact ? "8px 11px" : "9px 14px",
+          background: "var(--color-status-warn-soft)",
+          borderBottom: "1px solid var(--color-border-warn)",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          flexWrap: "wrap",
+          gap: "8px",
+        }}
+      >
+        <div style={{ display: "inline-flex", alignItems: "center", gap: "7px" }}>
+          <AlertTriangle
+            size={14.5}
+            strokeWidth={1.85}
+            color="var(--color-status-warn)"
+          />
           <span
             style={{
-              fontSize: "13px",
+              fontSize: "12.5px",
               fontWeight: 600,
+              color: "var(--color-status-warn)",
+            }}
+          >
+            需要工具执行授权
+          </span>
+        </div>
+
+        {request.autoReview?.trigger ? (
+          <span
+            style={{
+              fontSize: "11.5px",
+              color: "var(--color-status-warn)",
+            }}
+          >
+            AutoReview 升级：{request.autoReview.trigger}
+          </span>
+        ) : null}
+      </div>
+
+      {/* Body */}
+      <div
+        style={{
+          padding: compact ? "10px 11px" : "12px 14px",
+          display: "flex",
+          flexDirection: "column",
+          gap: "11px",
+        }}
+      >
+        <div
+          style={{
+            padding: "9px 12px",
+            borderRadius: "8px",
+            background: "var(--color-bg-code)",
+            border: "1px solid var(--color-border-subtle)",
+            display: "flex",
+            flexDirection: "column",
+            gap: "4px",
+          }}
+        >
+          <code
+            style={{
+              fontFamily: "var(--font-mono)",
+              fontSize: "12px",
               color: "var(--color-text-primary)",
+              wordBreak: "break-word",
             }}
           >
             {request.title}
-          </span>
+          </code>
+
           {request.locations.length > 0 ? (
             <code
               style={{
                 fontFamily: "var(--font-mono)",
-                fontSize: "11.5px",
-                color: "var(--color-text-secondary)",
+                fontSize: "11px",
+                color: "var(--color-text-muted)",
                 wordBreak: "break-all",
               }}
             >
@@ -89,59 +141,71 @@ export function PermissionApprovalCard({
                 .join(", ")}
             </code>
           ) : null}
-        </div>
-      </div>
 
-      {request.rawInput !== undefined && request.rawInput !== null ? (
-        <pre
-          className="sl-code-scroll"
+          {request.rawInput !== undefined && request.rawInput !== null ? (
+            <pre
+              className="sl-code-scroll"
+              style={{
+                margin: "3px 0 0",
+                maxHeight: "100px",
+                overflow: "auto",
+                fontFamily: "var(--font-mono)",
+                fontSize: "11px",
+                lineHeight: 1.45,
+                color: "var(--color-text-secondary)",
+                whiteSpace: "pre-wrap",
+              }}
+            >
+              {typeof request.rawInput === "string"
+                ? request.rawInput
+                : JSON.stringify(request.rawInput, null, 2)}
+            </pre>
+          ) : null}
+        </div>
+
+        <div
           style={{
-            margin: 0,
-            padding: "8px 10px",
-            maxHeight: "120px",
-            overflow: "auto",
-            borderRadius: "var(--radius-sm)",
-            background: "var(--color-bg-code)",
-            border: "1px solid var(--color-border-subtle)",
-            fontFamily: "var(--font-mono)",
-            fontSize: "11.5px",
-            lineHeight: 1.45,
-            color: "var(--color-text-secondary)",
-            whiteSpace: "pre-wrap",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+            gap: "8px",
           }}
         >
-          {typeof request.rawInput === "string"
-            ? request.rawInput
-            : JSON.stringify(request.rawInput, null, 2)}
-        </pre>
-      ) : null}
+          {!compact ? (
+            <span style={{ fontSize: "11.5px", color: "var(--color-text-muted)" }}>
+              选择操作后继续当前回合：
+            </span>
+          ) : null}
 
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          flexWrap: "wrap",
-          gap: "8px",
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "6px" }}>
-          {allowOptions.map((opt, idx) => renderOptionBtn(opt, idx))}
-        </div>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: "7px",
+              marginLeft: "auto",
+            }}
+          >
+            {rejectOptions.length > 0 ? (
+              rejectOptions.map((opt) => renderOptionBtn(opt, false))
+            ) : (
+              <button
+                type="button"
+                className="sl-btn sl-btn-danger"
+                onClick={() => onSelectOption(request.approvalId, null)}
+              >
+                拒绝 (Esc)
+              </button>
+            )}
 
-        {/* Separate destructive / reject actions visually per design foundations */}
-        <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-          {rejectOptions.length > 0 ? (
-            rejectOptions.map((opt) => renderOptionBtn(opt, 99))
-          ) : (
-            <button
-              type="button"
-              className="sl-btn sl-btn-danger"
-              onClick={() => onSelectOption(request.approvalId, null)}
-            >
-              拒绝
-            </button>
-          )}
+            {allowOptions
+              .slice()
+              .reverse()
+              .map((opt) =>
+                renderOptionBtn(opt, opt.kind === "allow_once"),
+              )}
+          </div>
         </div>
       </div>
     </div>

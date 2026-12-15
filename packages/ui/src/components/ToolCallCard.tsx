@@ -4,43 +4,94 @@ import {
   ChevronDown,
   ChevronRight,
   FileCode2,
-  TerminalSquare,
   Wrench,
   XCircle,
 } from "lucide-react";
-import type { TerminalExitStatus, ToolCallSnapshot } from "@sololab/shared-types";
+import type { ToolCallSnapshot } from "@sololab/shared-types";
+import { FileEditJumpCard } from "./FileEditJumpCard";
+import {
+  TerminalStreamCard,
+  type TerminalLiveOutput,
+} from "./TerminalStreamCard";
 
-export interface TerminalLiveOutput {
-  terminalId: string;
-  command: string;
-  output: string;
-  exitStatus?: TerminalExitStatus | null;
-}
+export type { TerminalLiveOutput };
 
 export interface ToolCallCardProps {
   toolCall: ToolCallSnapshot;
   terminal?: TerminalLiveOutput;
+  onJumpToDiff?: (filePath: string, changeId?: string | null) => void;
+  onOpenTerminalInRightPanel?: (terminalId: string) => void;
 }
 
-export function ToolCallCard({ toolCall, terminal }: ToolCallCardProps) {
-  const [open, setOpen] = useState(Boolean(terminal));
+export function ToolCallCard({
+  toolCall,
+  terminal,
+  onJumpToDiff,
+  onOpenTerminalInRightPanel,
+}: ToolCallCardProps) {
+  const [open, setOpen] = useState(false);
 
+  // 1. File Edit / Write / Delete -> Compact File Edit Jump Card (NO inline Diff in chat!)
+  if (
+    toolCall.kind === "edit" ||
+    toolCall.kind === "delete" ||
+    toolCall.kind === "move"
+  ) {
+    const path =
+      toolCall.locations[0]?.path || toolCall.title || "已修改工作区文件";
+    return (
+      <FileEditJumpCard
+        filePath={path}
+        additions={toolCall.additions}
+        deletions={toolCall.deletions}
+        status={toolCall.status}
+        autoApproved={Boolean(toolCall.autoReview?.approved)}
+        changeId={toolCall.fileChangeId}
+        onJumpToDiff={onJumpToDiff}
+      />
+    );
+  }
+
+  // 2. Shell Command / Terminal Execution -> TerminalStreamCard
+  if (terminal || toolCall.kind === "execute") {
+    const resolvedTerminal: TerminalLiveOutput = terminal ?? {
+      terminalId: toolCall.terminalId || toolCall.toolCallId,
+      command: toolCall.title || "执行命令",
+      cwd: toolCall.cwd,
+      output: toolCall.textOutput || "",
+      durationLabel:
+        typeof toolCall.durationMs === "number"
+          ? `${(toolCall.durationMs / 1000).toFixed(1)}s`
+          : null,
+      exitStatus:
+        toolCall.status === "completed"
+          ? { exitCode: 0 }
+          : toolCall.status === "failed"
+            ? { exitCode: 1 }
+            : undefined,
+    };
+    return (
+      <TerminalStreamCard
+        terminal={resolvedTerminal}
+        status={toolCall.status}
+        onOpenInRightPanel={onOpenTerminalInRightPanel}
+      />
+    );
+  }
+
+  // 3. Generic / MCP Tool Call
   const status = toolCall.status || "in_progress";
   const isDone = status === "completed";
   const isFailed = status === "failed" || status === "error";
-
   const hasDetail =
-    Boolean(toolCall.textOutput) ||
-    Boolean(terminal?.output) ||
-    toolCall.rawInput !== undefined;
+    Boolean(toolCall.textOutput) || toolCall.rawInput !== undefined;
 
   return (
     <div
       style={{
         borderRadius: "var(--radius-md)",
         border: "1px solid var(--color-border-subtle)",
-        background: "var(--color-bg-elevated)",
-        maxWidth: "72ch",
+        background: "var(--color-bg-card)",
         overflow: "hidden",
       }}
     >
@@ -51,7 +102,7 @@ export function ToolCallCard({ toolCall, terminal }: ToolCallCardProps) {
         style={{
           width: "100%",
           minHeight: "34px",
-          padding: "7px 11px",
+          padding: "7px 12px",
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
@@ -72,19 +123,11 @@ export function ToolCallCard({ toolCall, terminal }: ToolCallCardProps) {
             flex: 1,
           }}
         >
-          {terminal ? (
-            <TerminalSquare
-              size={14}
-              strokeWidth={1.75}
-              color="var(--color-text-secondary)"
-            />
-          ) : (
-            <Wrench
-              size={14}
-              strokeWidth={1.75}
-              color="var(--color-text-secondary)"
-            />
-          )}
+          <Wrench
+            size={13.5}
+            strokeWidth={1.75}
+            color="var(--color-text-secondary)"
+          />
           <span
             style={{
               fontSize: "12.5px",
@@ -128,13 +171,13 @@ export function ToolCallCard({ toolCall, terminal }: ToolCallCardProps) {
         >
           {isDone ? (
             <CheckCircle2
-              size={13}
+              size={13.5}
               strokeWidth={1.75}
               color="var(--color-status-ready)"
             />
           ) : isFailed ? (
             <XCircle
-              size={13}
+              size={13.5}
               strokeWidth={1.75}
               color="var(--color-status-danger)"
             />
@@ -157,81 +200,26 @@ export function ToolCallCard({ toolCall, terminal }: ToolCallCardProps) {
           style={{
             borderTop: "1px solid var(--color-border-subtle)",
             background: "var(--color-bg-code)",
-            padding: "9px 11px",
-            display: "flex",
-            flexDirection: "column",
-            gap: "8px",
+            padding: "9px 12px",
           }}
         >
-          {terminal ? (
-            <div>
-              <div
-                style={{
-                  fontFamily: "var(--font-mono)",
-                  fontSize: "11.5px",
-                  color: "var(--color-text-secondary)",
-                  marginBottom: "4px",
-                }}
-              >
-                $ {terminal.command}
-                {terminal.exitStatus?.exitCode !== undefined &&
-                terminal.exitStatus?.exitCode !== null
-                  ? ` (exit ${terminal.exitStatus.exitCode})`
-                  : ""}
-              </div>
-              <pre
-                className="sl-code-scroll"
-                style={{
-                  margin: 0,
-                  maxHeight: "200px",
-                  overflow: "auto",
-                  fontFamily: "var(--font-mono)",
-                  fontSize: "11.5px",
-                  lineHeight: 1.5,
-                  color: "var(--color-text-primary)",
-                  whiteSpace: "pre-wrap",
-                }}
-              >
-                {terminal.output || "等待命令输出…"}
-              </pre>
-            </div>
-          ) : null}
-
-          {toolCall.textOutput ? (
-            <pre
-              className="sl-code-scroll"
-              style={{
-                margin: 0,
-                maxHeight: "180px",
-                overflow: "auto",
-                fontFamily: "var(--font-mono)",
-                fontSize: "11.5px",
-                lineHeight: 1.5,
-                color: "var(--color-text-primary)",
-                whiteSpace: "pre-wrap",
-              }}
-            >
-              {toolCall.textOutput}
-            </pre>
-          ) : null}
-
-          {!terminal && !toolCall.textOutput && toolCall.rawInput !== undefined ? (
-            <pre
-              className="sl-code-scroll"
-              style={{
-                margin: 0,
-                maxHeight: "160px",
-                overflow: "auto",
-                fontFamily: "var(--font-mono)",
-                fontSize: "11.5px",
-                lineHeight: 1.45,
-                color: "var(--color-text-secondary)",
-                whiteSpace: "pre-wrap",
-              }}
-            >
-              {JSON.stringify(toolCall.rawInput, null, 2)}
-            </pre>
-          ) : null}
+          <pre
+            className="sl-code-scroll"
+            style={{
+              margin: 0,
+              maxHeight: "170px",
+              overflow: "auto",
+              fontFamily: "var(--font-mono)",
+              fontSize: "11.5px",
+              lineHeight: 1.5,
+              color: "var(--color-text-secondary)",
+              whiteSpace: "pre-wrap",
+            }}
+          >
+            {toolCall.textOutput
+              ? toolCall.textOutput
+              : JSON.stringify(toolCall.rawInput, null, 2)}
+          </pre>
         </div>
       ) : null}
     </div>

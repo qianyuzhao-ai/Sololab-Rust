@@ -1,6 +1,8 @@
 export type BuiltinAgentId = "agy" | "grok" | "codex" | "pi";
 export type AgentProviderId = BuiltinAgentId | { custom: string };
 
+export type ThinkingEffortLevel = "low" | "medium" | "high";
+
 export interface CustomAgentConfig {
   id: string;
   displayName: string;
@@ -62,6 +64,8 @@ export interface SessionModelInfo {
   modelId: string;
   name: string;
   description?: string | null;
+  badge?: string | null;
+  supportsThinkingEffort?: boolean;
 }
 
 export interface SessionModelsState {
@@ -97,6 +101,11 @@ export interface ToolCallLocation {
   line?: number | null;
 }
 
+export interface AutoReviewBadgeInfo {
+  approved: boolean;
+  trigger?: string | null;
+}
+
 export interface ToolCallSnapshot {
   toolCallId: string;
   title?: string | null;
@@ -106,6 +115,12 @@ export interface ToolCallSnapshot {
   textOutput?: string | null;
   terminalId?: string | null;
   rawInput?: unknown;
+  cwd?: string | null;
+  durationMs?: number | null;
+  fileChangeId?: string | null;
+  additions?: number | null;
+  deletions?: number | null;
+  autoReview?: AutoReviewBadgeInfo | null;
 }
 
 export interface PlanEntry {
@@ -129,6 +144,7 @@ export interface PendingPermissionRequest {
   locations: ToolCallLocation[];
   rawInput?: unknown;
   options: PermissionOption[];
+  autoReview?: AutoReviewBadgeInfo | null;
   createdAt: string;
 }
 
@@ -146,12 +162,86 @@ export interface FileChangeRecord {
   additions: number;
   deletions: number;
   source: "acp_fs_write" | "agent_tool_diff";
+  autoApproved?: boolean;
   createdAt: string;
 }
 
 export interface TerminalExitStatus {
   exitCode?: number | null;
   signal?: string | null;
+}
+
+export interface ContextUsageSnapshot {
+  used: number;
+  size: number;
+  costUsd?: number | null;
+  turnTokens?: {
+    inputTokens?: number;
+    outputTokens?: number;
+    thoughtTokens?: number;
+    cachedReadTokens?: number;
+  } | null;
+}
+
+export type MultimodalStreamItem =
+  | {
+      id: string;
+      type: "image";
+      title: string;
+      mimeType: string;
+      sourceLabel?: string;
+      dataUrl?: string;
+      diagramNodes?: { title: string; subtitle: string; active?: boolean }[];
+    }
+  | {
+      id: string;
+      type: "resource_link";
+      name: string;
+      uri: string;
+      meta?: string;
+    }
+  | {
+      id: string;
+      type: "audio";
+      name: string;
+      durationLabel: string;
+    };
+
+export interface SubagentProgressInfo {
+  subagentId: string;
+  role: string;
+  status: "in_progress" | "completed" | "failed";
+  turns: number;
+  toolCalls: number;
+  contextPct?: number | null;
+  summary: string;
+  detailSteps?: string[];
+}
+
+export interface ElicitationOptionItem {
+  id: string;
+  label: string;
+  description?: string;
+  recommended?: boolean;
+}
+
+export interface ElicitationQuestionRequest {
+  questionId: string;
+  sessionId: string;
+  header?: string;
+  question: string;
+  options: ElicitationOptionItem[];
+  selectedOptionId?: string | null;
+  customNote?: string | null;
+}
+
+export interface StreamNoticeInfo {
+  id: string;
+  severity: "info" | "warning" | "error";
+  title: string;
+  description?: string | null;
+  actionLabel?: string | null;
+  actionKind?: "doctor" | "retry" | "dismiss";
 }
 
 export interface AdapterInstallOutcome {
@@ -231,6 +321,16 @@ export type WorkbenchEvent =
       command: string;
       output: string;
       exitStatus?: TerminalExitStatus | null;
+    }
+  | {
+      type: "usage_updated";
+      sessionId: string;
+      usage: ContextUsageSnapshot;
+    }
+  | {
+      type: "session_title_updated";
+      sessionId: string;
+      title: string;
     }
   | {
       type: "turn_completed";
