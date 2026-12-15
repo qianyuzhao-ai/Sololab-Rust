@@ -31,6 +31,7 @@ export interface HostBridge {
   listAgentPresets(): Promise<AgentHealthStatus[]>;
   probeAgentHandshake(agent: AgentHealthStatus): Promise<AgentHealthStatus>;
   installAcpAdapter(packageName: string): Promise<AdapterInstallOutcome>;
+  launchCliLoginInTerminal(loginCommand: string): Promise<void>;
   upsertCustomAgent(agent: CustomAgentConfig): Promise<CustomAgentConfig>;
   removeCustomAgent(agentId: string): Promise<boolean>;
 

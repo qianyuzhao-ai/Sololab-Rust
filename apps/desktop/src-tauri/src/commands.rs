@@ -55,6 +55,38 @@ pub async fn install_acp_adapter(package_name: String) -> Result<AdapterInstallO
 }
 
 #[tauri::command]
+pub async fn launch_cli_login_in_terminal(login_command: String) -> Result<(), String> {
+    let allowed = matches!(
+        login_command.as_str(),
+        "agy login" | "grok login" | "codex login" | "pi auth login"
+    );
+    if !allowed {
+        return Err(format!("不允许在终端自动执行非白名单登录命令: {login_command}"));
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        let script = format!(
+            "tell application \"Terminal\"\nactivate\ndo script \"{}\"\nend tell",
+            login_command
+        );
+        let status = tokio::process::Command::new("osascript")
+            .args(["-e", &script])
+            .status()
+            .await
+            .map_err(|e| format!("无法唤起 macOS 终端: {e}"))?;
+        if !status.success() {
+            return Err("唤起 macOS Terminal.app 失败".to_string());
+        }
+        return Ok(());
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Err("当前仅支持在 macOS 上自动唤起 Terminal.app".to_string())
+    }
+}
+
+#[tauri::command]
 pub async fn pick_workspace_directory() -> Result<Option<String>, String> {
     #[cfg(target_os = "macos")]
     {

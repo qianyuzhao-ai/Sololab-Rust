@@ -4,10 +4,14 @@ pub mod shell_path;
 
 #[cfg(test)]
 mod tests {
-    use crate::detector::{detect_all_agents, verify_agent_handshake};
+    use crate::detector::{build_transport_for_agent, detect_all_agents, verify_agent_handshake};
     use crate::installer::is_allowed_adapter_package;
-    use crate::shell_path::{extract_between_markers, resolve_login_shell_path, which_in_path};
+    use crate::shell_path::{
+        build_acp_child_env, extract_between_markers, resolve_login_shell_path, which_in_path,
+    };
+    use sololab_acp::session::{AcpSessionManager, StartSessionRequest};
     use sololab_protocol::AgentProviderId;
+    use std::collections::HashMap;
 
     #[test]
     fn extracts_login_shell_path_ignoring_banner_noise() {
@@ -65,5 +69,56 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[tokio::test]
+    async fn e2e_real_acp_initialize_and_session_new_lifecycle() {
+        let agents = detect_all_agents(&[]).await;
+        let temp_ws = std::env::temp_dir().join(format!(
+            "sololab-e2e-ws-{}",
+            std::process::id()
+        ));
+        tokio::fs::create_dir_all(&temp_ws).await.unwrap();
+
+        let mgr = AcpSessionManager::new(build_acp_child_env());
+
+        for provider in [AgentProviderId::Agy, AgentProviderId::Grok] {
+            let Some(agent) = agents.iter().find(|a| a.provider == provider && a.acp_ready) else {
+                continue;
+            };
+
+            let transport = build_transport_for_agent(
+                agent,
+                Some(temp_ws.to_string_lossy().to_string()),
+                HashMap::new(),
+            )
+            .expect("transport config built");
+
+            let summary = mgr
+                .start_session(StartSessionRequest {
+                    workbench_session_id: None,
+                    provider: provider.clone(),
+                    transport,
+                    workspace_root: temp_ws.clone(),
+                    auto_approve: false,
+                })
+                .await
+                .unwrap_or_else(|e| {
+                    panic!(
+                        "Real ACP `initialize -> session/new` failed for {:?}: {e}",
+                        provider
+                    )
+                });
+
+            assert!(
+                !summary.acp_session_id.is_empty(),
+                "Expected non-empty acp_session_id from {:?}",
+                provider
+            );
+
+            mgr.close_session(&summary.session_id).await;
+        }
+
+        let _ = tokio::fs::remove_dir_all(&temp_ws).await;
     }
 }

@@ -33,6 +33,7 @@ pub fn run() {
             list_agent_presets,
             probe_agent_handshake,
             install_acp_adapter,
+            launch_cli_login_in_terminal,
             pick_workspace_directory,
             list_workspaces,
             add_workspace,

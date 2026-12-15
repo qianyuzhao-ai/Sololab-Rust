@@ -91,6 +91,9 @@ export function App() {
       <DoctorModal
         open={doctorOpen}
         agents={wb.agents}
+        bridge={tauriBridge}
+        onRefreshAgents={wb.refreshAgents}
+        onAgentUpdated={wb.updateOneAgent}
         onClose={() => setDoctorOpen(false)}
       />
     </div>

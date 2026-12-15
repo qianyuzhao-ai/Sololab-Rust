@@ -94,6 +94,13 @@ export const tauriBridge: HostBridge = {
     return invoke<AdapterInstallOutcome>("install_acp_adapter", { packageName });
   },
 
+  async launchCliLoginInTerminal(loginCommand: string): Promise<void> {
+    if (!isTauriRuntime()) {
+      throw new Error("请在 macOS Tauri 桌面客户端中唤起终端登录");
+    }
+    await invoke("launch_cli_login_in_terminal", { loginCommand });
+  },
+
   async upsertCustomAgent(agent: CustomAgentConfig): Promise<CustomAgentConfig> {
     if (!isTauriRuntime()) return agent;
     return invoke<CustomAgentConfig>("upsert_custom_agent", { agent });
