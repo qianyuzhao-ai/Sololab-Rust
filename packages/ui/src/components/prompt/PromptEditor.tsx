@@ -19,6 +19,7 @@ import {
   serializePrompt,
 } from "./promptMarkdown";
 import { cn } from "../../lib/utils";
+import { ScrollShadow } from "../../ui/scroll-shadow";
 
 type EditorProps = {
   children: ReactNode;
@@ -292,8 +293,8 @@ export function PromptEditor({
             {placeholder}
           </span>
         )}
-        <div
-          ref={host}
+        <ScrollShadow
+          size={20}
           onKeyDownCapture={handleKey}
           onPointerDown={() => setToken(undefined)}
           onClick={(event) => {
@@ -301,10 +302,12 @@ export function PromptEditor({
               editor.current?.commands.focus("end");
           }}
           className={cn(
-            "overflow-auto overscroll-contain",
+            "overscroll-contain",
             expanded ? "h-[min(44vh,480px)]" : "max-h-[180px]",
           )}
-        />
+        >
+          <div ref={host} />
+        </ScrollShadow>
       </div>
     </>
   );

@@ -15,6 +15,7 @@ export * from "./ui/input";
 export * from "./ui/kbd";
 export * from "./ui/loading";
 export * from "./ui/progress";
+export * from "./ui/scroll-shadow";
 export * from "./ui/select";
 export * from "./ui/separator";
 export * from "./ui/tabs";

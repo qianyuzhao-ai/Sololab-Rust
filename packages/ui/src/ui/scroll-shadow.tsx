@@ -1,0 +1,118 @@
+"use client"
+
+import * as React from "react"
+import { cn } from "../lib/utils"
+
+export interface ScrollShadowProps extends React.ComponentProps<"div"> {
+  orientation?: "horizontal" | "vertical"
+  /** Fade length in pixels, capped at half the visible area. */
+  size?: number
+  /** Layout classes for the measured content inside the scroll viewport. */
+  contentClassName?: string
+  /** Let a vertical mouse wheel scroll a horizontal row. */
+  horizontalWheel?: boolean
+}
+
+function scrollHorizontally(event: WheelEvent) {
+  const el = event.currentTarget
+  if (
+    !(el instanceof HTMLElement) ||
+    event.defaultPrevented ||
+    event.ctrlKey ||
+    event.shiftKey ||
+    event.deltaX ||
+    !event.deltaY
+  )
+    return
+
+  const unit =
+    event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? el.clientWidth : 1
+  const previous = el.scrollLeft
+  el.scrollLeft += event.deltaY * unit
+  // Let the parent scroll when this row has reached its limit.
+  if (el.scrollLeft !== previous) event.preventDefault()
+}
+
+export function ScrollShadow({
+  orientation = "vertical",
+  size = 28,
+  horizontalWheel = false,
+  contentClassName,
+  className,
+  children,
+  ref,
+  ...props
+}: ScrollShadowProps) {
+  const viewport = React.useRef<HTMLDivElement>(null)
+  const content = React.useRef<HTMLDivElement>(null)
+  const horizontal = orientation === "horizontal"
+  React.useImperativeHandle(ref, () => viewport.current!, [])
+
+  React.useLayoutEffect(() => {
+    const el = viewport.current
+    const track = content.current
+    if (!el || !track) return
+
+    const rtl = horizontal && getComputedStyle(el).direction === "rtl"
+    const direction = horizontal ? (rtl ? "left" : "right") : "bottom"
+    let lastMask = ""
+    const update = () => {
+      const length = horizontal ? el.clientWidth : el.clientHeight
+      const extent = horizontal ? el.scrollWidth : el.scrollHeight
+      const offset = horizontal
+        ? rtl
+          ? -el.scrollLeft
+          : el.scrollLeft
+        : el.scrollTop
+      const fade = Math.min(size, length / 2)
+      const start = offset > 0.5
+      const end = extent - length - offset > 0.5
+      const mask =
+        extent <= length || fade <= 0
+          ? "none"
+          : `linear-gradient(to ${direction}, ${start ? "transparent" : "black"}, black ${fade}px, black calc(100% - ${fade}px), ${end ? "transparent" : "black"})`
+      if (mask !== lastMask) {
+        el.style.maskImage = mask
+        lastMask = mask
+      }
+    }
+
+    const observer = new ResizeObserver(update)
+    observer.observe(el)
+    observer.observe(track)
+    el.addEventListener("scroll", update, { passive: true })
+    if (horizontal && horizontalWheel) {
+      el.addEventListener("wheel", scrollHorizontally, { passive: false })
+    }
+    update()
+    return () => {
+      observer.disconnect()
+      el.removeEventListener("scroll", update)
+      el.removeEventListener("wheel", scrollHorizontally)
+    }
+  }, [horizontal, horizontalWheel, size, props.dir])
+
+  return (
+    <div
+      ref={viewport}
+      data-slot="scroll-shadow"
+      data-orientation={orientation}
+      className={cn(
+        horizontal ? "min-w-0 overflow-x-auto" : "min-h-0 overflow-y-auto",
+        className,
+      )}
+      {...props}
+    >
+      <div
+        ref={content}
+        data-slot="scroll-shadow-content"
+        className={cn(
+          horizontal ? "flex w-max" : "flow-root",
+          contentClassName,
+        )}
+      >
+        {children}
+      </div>
+    </div>
+  )
+}
