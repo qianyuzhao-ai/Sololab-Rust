@@ -83,10 +83,7 @@ function readPins(): Set<string> {
   return new Set();
 }
 
-const sessionPlaceholders = [
-  { label: "置顶", Icon: PinIcon },
-  { label: "归档", Icon: ArchiveIcon },
-];
+const archiveSessionItem = { label: "归档", icon: ArchiveIcon };
 
 const WIDTH_KEY = "sololab-sidebar-width";
 const DEFAULT_WIDTH = 248;
@@ -267,7 +264,7 @@ export function Sidebar({
     }
   }
 
-  function pinMenuItem(key: string): SidebarMenuEntry {
+  function pinMenuItem(key: string) {
     const pinned = pins.has(key);
     return {
       label: pinned ? "取消置顶" : "置顶",
@@ -326,7 +323,7 @@ export function Sidebar({
         ),
       },
       null,
-      { label: "归档", icon: ArchiveIcon },
+      archiveSessionItem,
       { label: "永久删除", icon: Trash2Icon, destructive: true },
     ];
   }
@@ -357,6 +354,11 @@ export function Sidebar({
   }
 
   function renderSession(session: SessionViewModel) {
+    const pinKey = sessionPinKey(session);
+    const actions: NonNullable<SidebarMenuEntry>[] = [
+      pinMenuItem(pinKey),
+      archiveSessionItem,
+    ];
     const selected = session.id === activeSessionId;
     const waiting = session.pendingPermissions.length > 0;
     return (
@@ -376,9 +378,7 @@ export function Sidebar({
           onClick={() => onSelectSession(session.id)}
           className={cn(
             "flex h-[31px] w-full cursor-pointer items-center gap-[9px] pr-8 text-left text-[12.5px] group-hover/session:pr-14 group-focus-within/session:pr-14",
-            session.workspaceId && !pins.has(sessionPinKey(session))
-              ? "pl-[33px]"
-              : "pl-3",
+            session.workspaceId && !pins.has(pinKey) ? "pl-[33px]" : "pl-3",
             selected
               ? "font-medium text-foreground"
               : "text-oreo-secondary hover:text-foreground",
@@ -407,7 +407,7 @@ export function Sidebar({
           )}
         </button>
         <div className="pointer-events-none absolute inset-y-0 right-1 flex items-center gap-0.5 opacity-0 group-hover/session:pointer-events-auto group-hover/session:opacity-100 group-focus-within/session:pointer-events-auto group-focus-within/session:opacity-100">
-          {sessionPlaceholders.map(({ label, Icon }) => (
+          {actions.map(({ label, icon: Icon, action }) => (
             <Button
               key={label}
               type="button"
@@ -416,7 +416,8 @@ export function Sidebar({
               className="size-[22px]"
               aria-label={`${label} ${session.title}`}
               title={label}
-              disabled
+              disabled={!action}
+              onClick={action}
             >
               <Icon className="size-[14px]" strokeWidth={1.75} />
             </Button>
