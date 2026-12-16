@@ -1,138 +1,122 @@
-import { useState } from "react";
-import { CheckIcon, HelpCircleIcon } from "lucide-react";
+import { useId, useState } from "react";
+import { CheckCheck, CircleCheck, CircleHelp } from "lucide-react";
 import type { ElicitationQuestionRequest } from "@sololab/shared-types";
-import {
-  Question,
-  QuestionActions,
-  QuestionInput,
-  QuestionOption,
-  QuestionOptions,
-  QuestionPrompt,
-  QuestionSubmit,
-  type QuestionValue,
-} from "../ai-elements/question";
+import { Button } from "../ui/button";
+import { Input } from "../ui/input";
+import { cn } from "../lib/utils";
 
 export interface QuestionFormCardProps {
   request: ElicitationQuestionRequest;
-  onSubmit?: (questionId: string, optionId: string, customNote?: string) => void;
+  onSubmit?: (
+    questionId: string,
+    optionId: string,
+    customNote?: string,
+  ) => void;
 }
 
-export function QuestionFormCard({ request, onSubmit }: QuestionFormCardProps) {
-  const defaultOpt =
-    request.selectedOptionId ??
-    request.options.find((o) => o.recommended)?.id ??
-    request.options[0]?.id ??
-    "";
+export function QuestionFormCard(props: QuestionFormCardProps) {
+  const { request } = props;
+  if (request.selectedOptionId) {
+    const selected = request.options.find(
+      (o) => o.id === request.selectedOptionId,
+    );
+    return (
+      <div
+        role="status"
+        className="flex min-h-8 items-center gap-2 text-sm font-medium wrap-anywhere"
+      >
+        <CheckCheck className="size-4 shrink-0 text-status-success" />
+        已选择{selected?.label ?? request.selectedOptionId}
+        {request.customNote && (
+          <span className="text-xs font-normal text-oreo-secondary">
+            {request.customNote}
+          </span>
+        )}
+      </div>
+    );
+  }
+  return <QuestionForm key={request.questionId} {...props} />;
+}
 
-  const [value, setValue] = useState<QuestionValue>({
-    selectedValues: defaultOpt ? [defaultOpt] : [],
-    text: request.customNote ?? "",
-  });
-
-  const isAnswered = Boolean(request.selectedOptionId);
-  const currentSelectedId =
-    request.selectedOptionId ?? value.selectedValues[0] ?? "";
-
+function QuestionForm({ request, onSubmit }: QuestionFormCardProps) {
+  const title = useId();
+  const [choice, select] = useState(
+    request.options.find((o) => o.recommended)?.id,
+  );
+  const [note, edit] = useState(request.customNote ?? "");
+  const valid = request.options.length ? !!choice : !!note.trim();
   return (
-    <Question
-      className="border-[var(--color-border-strong)]"
-      disabled={isAnswered}
-      onSubmit={(response) => {
-        const chosen = response.selectedValues[0] ?? defaultOpt;
-        onSubmit?.(request.questionId, chosen, response.text);
-      }}
-      onValueChange={(next) => {
-        // Keep radio selection non-empty when clicking an option
-        if (next.selectedValues.length === 0 && value.selectedValues.length > 0) {
-          setValue({ ...next, selectedValues: value.selectedValues });
-          return;
-        }
-        setValue(next);
-      }}
-      selectionMode="single"
-      value={{
-        selectedValues: currentSelectedId ? [currentSelectedId] : [],
-        text: isAnswered ? (request.customNote ?? "") : value.text,
+    <form
+      aria-labelledby={title}
+      aria-description={request.header}
+      className="flex min-w-0 flex-col gap-2 rounded-[14px] border border-oreo-border bg-oreo-base px-[15px] py-[13px]"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (valid)
+          onSubmit?.(
+            request.questionId,
+            choice ?? "",
+            note.trim() || undefined,
+          );
       }}
     >
-      <div className="flex items-center justify-between gap-2">
-        <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--color-text-code-accent)] text-xs">
-          <HelpCircleIcon className="size-3.5 shrink-0" />
-          <span>{request.header || "需要确认实现偏好"}</span>
-        </span>
-        <span
-          className={
-            isAnswered
-              ? "font-mono text-[11px] text-[var(--color-status-ready)]"
-              : "font-mono text-[11px] text-muted-foreground"
-          }
+      <strong
+        id={title}
+        className="text-[15px] leading-5 font-semibold wrap-anywhere"
+      >
+        {request.question}
+      </strong>
+      {request.options.map((option) => {
+        const checked = choice === option.id;
+        const Icon = checked ? CircleCheck : CircleHelp;
+        return (
+          <label
+            key={option.id}
+            className={cn(
+              "flex min-h-[38px] cursor-pointer items-center gap-2.5 rounded-[9px] border px-[11px] py-2 text-sm has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-status-progress",
+              checked
+                ? "border-oreo-border-focus bg-oreo-elevated"
+                : "border-oreo-border hover:bg-oreo-hover",
+            )}
+          >
+            <input
+              type="radio"
+              name="option"
+              className="sr-only"
+              checked={checked}
+              value={option.id}
+              onChange={() => select(option.id)}
+            />
+            <Icon
+              className={cn(
+                "size-4 shrink-0",
+                !checked && "text-oreo-secondary",
+              )}
+            />
+            <span className="min-w-0 flex-1 wrap-anywhere">{option.label}</span>
+            {option.recommended && (
+              <span className="text-xs text-oreo-secondary">推荐</span>
+            )}
+          </label>
+        );
+      })}
+      <Input
+        aria-label="补充说明"
+        placeholder={request.options.length ? "补充说明（可选）" : "请输入回答"}
+        className="h-10 rounded-[9px] px-[11px]"
+        value={note}
+        onChange={(e) => edit(e.target.value)}
+      />
+      <div className="flex h-8 items-center justify-end">
+        <Button
+          size="sm"
+          className="h-[26px] rounded-lg shadow-none"
+          type="submit"
+          disabled={!valid || !onSubmit}
         >
-          {isAnswered ? "已提交答复" : "elicitation/create"}
-        </span>
+          确认选择
+        </Button>
       </div>
-
-      <QuestionPrompt>{request.question}</QuestionPrompt>
-
-      <QuestionOptions className="flex-col gap-1.5">
-        {request.options.map((opt) => {
-          const active = currentSelectedId === opt.id;
-          return (
-            <QuestionOption
-              className={
-                active
-                  ? "w-full justify-start gap-2.5 border border-[var(--color-border-strong)] bg-[var(--color-bg-selected)] px-3 py-2 text-foreground hover:bg-[var(--color-bg-selected)]"
-                  : "w-full justify-start gap-2.5 border border-border bg-[var(--color-bg-code)] px-3 py-2 text-foreground hover:bg-accent"
-              }
-              key={opt.id}
-              value={opt.id}
-              variant="outline"
-            >
-              <span
-                aria-hidden="true"
-                className={
-                  active
-                    ? "inline-flex size-3.5 shrink-0 items-center justify-center rounded-full border-[1.5px] border-[var(--color-text-code-accent)]"
-                    : "inline-flex size-3.5 shrink-0 items-center justify-center rounded-full border-[1.5px] border-muted-foreground"
-                }
-              >
-                {active ? (
-                  <span className="size-1.5 rounded-full bg-[var(--color-text-code-accent)]" />
-                ) : null}
-              </span>
-
-              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span className={active ? "font-semibold text-[12.5px]" : "font-normal text-[12.5px]"}>
-                  {opt.label}
-                  {opt.recommended ? "（推荐）" : ""}
-                </span>
-                {opt.description ? (
-                  <span className="font-normal text-[11.5px] text-muted-foreground">
-                    {opt.description}
-                  </span>
-                ) : null}
-              </div>
-
-              {isAnswered && active ? (
-                <CheckIcon className="size-3.5 shrink-0 text-[var(--color-status-ready)]" />
-              ) : null}
-            </QuestionOption>
-          );
-        })}
-      </QuestionOptions>
-
-      {!isAnswered ? (
-        <div className="space-y-2 pt-0.5">
-          <QuestionInput
-            aria-label="补充说明"
-            className="min-h-14 bg-[var(--color-bg-code)] py-1.5"
-            placeholder="可选：输入补充说明…"
-            rows={2}
-          />
-          <QuestionActions>
-            <QuestionSubmit size="sm">确认提交</QuestionSubmit>
-          </QuestionActions>
-        </div>
-      ) : null}
-    </Question>
+    </form>
   );
 }

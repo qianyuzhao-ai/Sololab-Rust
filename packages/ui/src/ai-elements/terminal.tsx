@@ -37,8 +37,8 @@ export const TerminalHeader = ({
 }: TerminalHeaderProps) => (
   <div
     className={cn(
-      "flex items-center justify-between border-border border-b bg-card px-3.5 py-2",
-      className,
+      "flex items-center justify-between border-zinc-800 border-b px-4 py-2",
+      className
     )}
     {...props}
   >
@@ -54,13 +54,10 @@ export const TerminalTitle = ({
   ...props
 }: TerminalTitleProps) => (
   <div
-    className={cn(
-      "flex min-w-0 items-center gap-2 text-xs text-muted-foreground",
-      className,
-    )}
+    className={cn("flex items-center gap-2 text-sm text-zinc-400", className)}
     {...props}
   >
-    <TerminalIcon className="size-3.5 shrink-0" />
+    <TerminalIcon className="size-4" />
     {children ?? "Terminal"}
   </div>
 );
@@ -80,10 +77,7 @@ export const TerminalStatus = ({
 
   return (
     <div
-      className={cn(
-        "flex items-center gap-1.5 text-xs text-muted-foreground",
-        className,
-      )}
+      className={cn("flex items-center gap-2 text-xs text-zinc-400", className)}
       {...props}
     >
       {children}
@@ -98,7 +92,7 @@ export const TerminalActions = ({
   children,
   ...props
 }: TerminalActionsProps) => (
-  <div className={cn("flex items-center gap-1.5", className)} {...props}>
+  <div className={cn("flex items-center gap-1", className)} {...props}>
     {children}
   </div>
 );
@@ -141,25 +135,23 @@ export const TerminalCopyButton = ({
     () => () => {
       window.clearTimeout(timeoutRef.current);
     },
-    [],
+    []
   );
 
   const Icon = isCopied ? CheckIcon : CopyIcon;
 
   return (
     <Button
-      aria-label="复制终端输出"
       className={cn(
-        "size-6 shrink-0 text-muted-foreground hover:bg-accent hover:text-foreground",
-        className,
+        "size-7 shrink-0 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100",
+        className
       )}
       onClick={copyToClipboard}
-      size="icon-sm"
-      type="button"
+      size="icon"
       variant="ghost"
       {...props}
     >
-      {children ?? <Icon size={13} />}
+      {children ?? <Icon size={14} />}
     </Button>
   );
 };
@@ -179,18 +171,16 @@ export const TerminalClearButton = ({
 
   return (
     <Button
-      aria-label="清空终端输出"
       className={cn(
-        "size-6 shrink-0 text-muted-foreground hover:bg-accent hover:text-foreground",
-        className,
+        "size-7 shrink-0 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100",
+        className
       )}
       onClick={onClear}
-      size="icon-sm"
-      type="button"
+      size="icon"
       variant="ghost"
       {...props}
     >
-      {children ?? <Trash2Icon size={13} />}
+      {children ?? <Trash2Icon size={14} />}
     </Button>
   );
 };
@@ -214,17 +204,17 @@ export const TerminalContent = ({
   return (
     <div
       className={cn(
-        "sl-code-scroll max-h-64 overflow-auto px-3.5 py-2.5 font-mono text-xs leading-relaxed",
-        className,
+        "max-h-96 overflow-auto p-4 font-mono text-sm leading-relaxed",
+        className
       )}
       ref={containerRef}
       {...props}
     >
       {children ?? (
-        <pre className="m-0 whitespace-pre-wrap break-words font-mono text-xs">
+        <pre className="whitespace-pre-wrap break-words">
           <Ansi>{output}</Ansi>
           {isStreaming && (
-            <span className="ml-0.5 inline-block h-3.5 w-1.5 animate-pulse bg-foreground align-middle" />
+            <span className="ml-0.5 inline-block h-4 w-2 animate-pulse bg-zinc-100" />
           )}
         </pre>
       )}
@@ -250,15 +240,15 @@ export const Terminal = ({
 }: TerminalProps) => {
   const contextValue = useMemo(
     () => ({ autoScroll, isStreaming, onClear, output }),
-    [autoScroll, isStreaming, onClear, output],
+    [autoScroll, isStreaming, onClear, output]
   );
 
   return (
     <TerminalContext.Provider value={contextValue}>
       <div
         className={cn(
-          "flex flex-col overflow-hidden rounded-[10px] border border-border bg-[var(--color-bg-code)] text-foreground",
-          className,
+          "flex flex-col overflow-hidden rounded-lg border bg-zinc-950 text-zinc-100",
+          className
         )}
         {...props}
       >

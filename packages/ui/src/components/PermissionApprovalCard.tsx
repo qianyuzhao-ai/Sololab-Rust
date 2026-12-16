@@ -1,138 +1,107 @@
-import { AlertTriangleIcon } from "lucide-react";
-import type {
-  PendingPermissionRequest,
-  PermissionOption,
-} from "@sololab/shared-types";
-import {
-  Confirmation,
-  ConfirmationAction,
-  ConfirmationActions,
-  ConfirmationRequest,
-  ConfirmationTitle,
-} from "../ai-elements/confirmation";
-import { CodeBlock } from "../ai-elements/code-block";
+import { useState } from "react";
+import { ExternalLink, FileCode2, Shield } from "lucide-react";
+import type { PendingPermissionRequest } from "@sololab/shared-types";
+import { Button } from "../ui/button";
 
 export interface PermissionApprovalCardProps {
   request: PendingPermissionRequest;
-  onSelectOption: (approvalId: string, optionId: string | null) => void;
+  onSelectOption: (id: string, optionId: string | null) => void | Promise<void>;
+  onPreviewChanges?: () => void;
   compact?: boolean;
 }
-
 export function PermissionApprovalCard({
   request,
   onSelectOption,
-  compact = false,
+  onPreviewChanges,
 }: PermissionApprovalCardProps) {
-  const allowOptions = request.options.filter(
-    (o) =>
-      o.kind === "allow_once" || o.kind === "allow_always" || o.kind === "other",
+  const [sending, lock] = useState(false);
+  const [error, setError] = useState("");
+  async function submit(option: string | null) {
+    if (sending) return;
+    lock(true);
+    try {
+      await onSelectOption(request.approvalId, option);
+    } catch (e) {
+      setError(String(e));
+      lock(false);
+    }
+  }
+  const choices = [...request.options].sort(
+    (a, b) => Number(a.kind === "allow_once") - Number(b.kind === "allow_once"),
   );
-  const rejectOptions = request.options.filter(
-    (o) => o.kind === "reject_once" || o.kind === "reject_always",
-  );
-
-  const renderOptionBtn = (opt: PermissionOption, isPrimary: boolean) => {
-    const isDanger = opt.kind === "reject_once" || opt.kind === "reject_always";
-    return (
-      <ConfirmationAction
-        className={
-          isDanger
-            ? "border-[var(--color-border-danger)] bg-[var(--color-status-danger-soft)] text-[var(--color-status-danger)] hover:opacity-90"
-            : undefined
-        }
-        key={opt.optionId}
-        onClick={() => onSelectOption(request.approvalId, opt.optionId)}
-        variant={isPrimary ? "default" : isDanger ? "outline" : "secondary"}
-      >
-        {opt.name}
-      </ConfirmationAction>
-    );
-  };
-
   return (
-    <Confirmation
-      approval={{ id: request.approvalId }}
-      aria-label={`权限请求: ${request.title}`}
-      className="overflow-hidden rounded-xl border-[var(--color-border-warn)] bg-card p-0"
-      state="approval-requested"
-    >
-      <div
-        className={
-          compact
-            ? "flex flex-wrap items-center justify-between gap-2 border-[var(--color-border-warn)] border-b bg-[var(--color-status-warn-soft)] px-3 py-2"
-            : "flex flex-wrap items-center justify-between gap-2 border-[var(--color-border-warn)] border-b bg-[var(--color-status-warn-soft)] px-3.5 py-2.5"
-        }
-      >
-        <div className="inline-flex items-center gap-2">
-          <AlertTriangleIcon className="size-3.5 shrink-0 text-[var(--color-status-warn)]" />
-          <ConfirmationTitle className="font-semibold text-[12.5px] text-[var(--color-status-warn)]">
-            需要工具执行授权
-          </ConfirmationTitle>
-        </div>
-
-        {request.autoReview?.trigger ? (
-          <span className="text-[11.5px] text-[var(--color-status-warn)]">
-            AutoReview 升级：{request.autoReview.trigger}
-          </span>
-        ) : null}
+    <div className="flex min-w-0 flex-col gap-2 rounded-[14px] border border-oreo-border bg-oreo-base px-[15px] py-[13px]">
+      <div className="flex min-h-7 items-center gap-[9px]">
+        <Shield className="size-4 shrink-0 text-status-warning" />
+        <strong className="min-w-0 flex-1 text-[15px] font-semibold wrap-anywhere">
+          {request.title}
+        </strong>
+        <span className="text-xs text-status-warning">
+          {sending ? "正在提交" : "等待你确认"}
+        </span>
       </div>
-
-      <ConfirmationRequest>
-        <div className={compact ? "space-y-2.5 p-3" : "space-y-3 p-3.5"}>
-          <div className="space-y-1.5 rounded-lg border border-border bg-[var(--color-bg-code)] p-2.5">
-            <code className="block break-words font-mono text-xs text-foreground">
-              {request.title}
-            </code>
-
-            {request.locations.length > 0 ? (
-              <code className="block break-all font-mono text-[11px] text-muted-foreground">
-                {request.locations
-                  .map((l) => (l.line ? `${l.path}:${l.line}` : l.path))
-                  .join(", ")}
-              </code>
-            ) : null}
-
-            {request.rawInput !== undefined && request.rawInput !== null ? (
-              <CodeBlock
-                className="mt-1.5 border-border/60"
-                code={
-                  typeof request.rawInput === "string"
-                    ? request.rawInput
-                    : JSON.stringify(request.rawInput, null, 2)
-                }
-                language="json"
-              />
-            ) : null}
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            {!compact ? (
-              <span className="text-[11.5px] text-muted-foreground">
-                选择操作后继续当前回合：
-              </span>
-            ) : null}
-
-            <ConfirmationActions className="ml-auto flex-wrap">
-              {rejectOptions.length > 0 ? (
-                rejectOptions.map((opt) => renderOptionBtn(opt, false))
-              ) : (
-                <ConfirmationAction
-                  className="border-[var(--color-border-danger)] bg-[var(--color-status-danger-soft)] text-[var(--color-status-danger)]"
-                  onClick={() => onSelectOption(request.approvalId, null)}
-                  variant="outline"
-                >
-                  拒绝 (Esc)
-                </ConfirmationAction>
-              )}
-
-              {allowOptions
-                .slice()
-                .reverse()
-                .map((opt) => renderOptionBtn(opt, opt.kind === "allow_once"))}
-            </ConfirmationActions>
-          </div>
+      {request.autoReview?.trigger && (
+        <p className="min-h-[26px] text-[13px] leading-6 text-oreo-secondary wrap-anywhere">
+          {request.autoReview.trigger}
+        </p>
+      )}
+      {request.locations.length > 0 && (
+        <div className="flex min-h-8 flex-wrap items-center gap-[9px]">
+          {request.locations.map((loc, i) => (
+            <span
+              key={i}
+              className="inline-flex h-7 min-w-0 items-center gap-1.5 rounded-lg border bg-oreo-elevated px-2 py-1 text-xs"
+              title={loc.path}
+            >
+              <FileCode2 size={14} />
+              <span className="truncate">{loc.path}</span>
+            </span>
+          ))}
         </div>
-      </ConfirmationRequest>
-    </Confirmation>
+      )}
+      {error && (
+        <span role="alert" className="text-xs text-status-error">
+          {error}
+        </span>
+      )}
+      <div className="flex min-h-[43px] flex-wrap items-center justify-end gap-[9px] border-t border-oreo-border-subtle pt-2">
+        {onPreviewChanges && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            className="mr-auto px-0 has-[>svg]:px-0"
+            onClick={onPreviewChanges}
+          >
+            预览变更
+            <ExternalLink className="size-3.5" />
+          </Button>
+        )}
+        {!choices.some((o) => o.kind.startsWith("reject")) && (
+          <Button
+            size="sm"
+            className="h-[26px] rounded-lg shadow-none"
+            disabled={sending}
+            variant="outline"
+            onClick={() => submit(null)}
+          >
+            取消
+          </Button>
+        )}
+        {choices.map((opt) => (
+          <Button
+            type="button"
+            key={opt.optionId}
+            disabled={sending}
+            size="sm"
+            className="h-[26px] rounded-lg shadow-none"
+            variant={opt.kind === "allow_once" ? "default" : "outline"}
+            onClick={() => submit(opt.optionId)}
+          >
+            {opt.name.replace(/\s*(↵|\(Esc\))\s*$/i, "")}
+          </Button>
+        ))}
+      </div>
+    </div>
   );
 }

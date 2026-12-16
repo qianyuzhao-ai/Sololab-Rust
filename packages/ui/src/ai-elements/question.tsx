@@ -61,7 +61,7 @@ export type QuestionProps = Omit<
   disabled?: boolean;
   onSubmit?: (
     response: QuestionResponse,
-    event: FormEvent<HTMLFormElement>,
+    event: FormEvent<HTMLFormElement>
   ) => void | Promise<void>;
   onValueChange?: (value: QuestionValue) => void;
   selectionMode?: SelectionMode;
@@ -73,7 +73,7 @@ const EMPTY_VALUE: QuestionValue = { selectedValues: [], text: "" };
 const getSelectedValues = (
   currentValues: readonly string[],
   optionValue: string,
-  selectionMode: SelectionMode,
+  selectionMode: SelectionMode
 ): readonly string[] => {
   const isSelected = currentValues.includes(optionValue);
 
@@ -109,14 +109,14 @@ export const Question = ({
       }
       onValueChange?.(nextValue);
     },
-    [controlledValue, onValueChange],
+    [controlledValue, onValueChange]
   );
 
   const setText = useCallback(
     (text: string) => {
       setValue({ ...value, text });
     },
-    [setValue, value],
+    [setValue, value]
   );
 
   const toggleValue = useCallback(
@@ -124,11 +124,11 @@ export const Question = ({
       const selectedValues = getSelectedValues(
         value.selectedValues,
         optionValue,
-        selectionMode,
+        selectionMode
       );
       setValue({ ...value, selectedValues });
     },
-    [selectionMode, setValue, value],
+    [selectionMode, setValue, value]
   );
 
   const contextValue = useMemo(
@@ -140,7 +140,7 @@ export const Question = ({
       text: value.text,
       toggleValue,
     }),
-    [disabled, selectionMode, setText, toggleValue, value],
+    [disabled, selectionMode, setText, toggleValue, value]
   );
 
   const handleSubmit = useCallback(
@@ -160,18 +160,18 @@ export const Question = ({
           selectedValues: value.selectedValues,
           text: text.length > 0 ? text : undefined,
         },
-        event,
+        event
       );
     },
-    [disabled, onSubmit, value],
+    [disabled, onSubmit, value]
   );
 
   return (
     <QuestionContext.Provider value={contextValue}>
       <form
         className={cn(
-          "space-y-3 rounded-[10px] border border-border bg-card p-3.5",
-          className,
+          "space-y-4 rounded-lg border bg-background p-4",
+          className
         )}
         onSubmit={handleSubmit}
         {...props}
@@ -188,7 +188,7 @@ export const QuestionPrompt = ({
   className,
   ...props
 }: QuestionPromptProps) => (
-  <p className={cn("font-semibold text-[13px] leading-snug", className)} {...props} />
+  <p className={cn("font-medium text-sm", className)} {...props} />
 );
 
 export type QuestionDescriptionProps = HTMLAttributes<HTMLParagraphElement>;
@@ -197,7 +197,7 @@ export const QuestionDescription = ({
   className,
   ...props
 }: QuestionDescriptionProps) => (
-  <p className={cn("text-muted-foreground text-xs", className)} {...props} />
+  <p className={cn("text-muted-foreground text-sm", className)} {...props} />
 );
 
 export type QuestionOptionsProps = HTMLAttributes<HTMLDivElement>;
@@ -241,14 +241,13 @@ export const QuestionOption = ({
       question.toggleValue(value);
       onClick?.(event);
     },
-    [onClick, question, value],
+    [onClick, question, value]
   );
 
   return (
     <Button
       aria-checked={isSelected}
-      className={cn("h-auto whitespace-normal text-left", className)}
-      data-selected={isSelected ? "true" : undefined}
+      className={cn("h-auto whitespace-normal", className)}
       disabled={question.disabled || disabled}
       onClick={handleClick}
       role={role}
@@ -278,12 +277,12 @@ export const QuestionInput = ({
       question.setText(event.currentTarget.value);
       onChange?.(event);
     },
-    [onChange, question],
+    [onChange, question]
   );
 
   return (
     <Textarea
-      className={cn("min-h-16 text-xs", className)}
+      className={cn("min-h-20", className)}
       disabled={question.disabled || disabled}
       onChange={handleChange}
       value={question.text}

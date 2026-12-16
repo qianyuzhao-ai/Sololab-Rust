@@ -17,8 +17,9 @@ import {
 } from "../ui/collapsible";
 import { cn } from "../lib/utils";
 import { ChevronsUpDownIcon } from "lucide-react";
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps } from "react";
 import { createContext, useContext, useMemo } from "react";
+
 import { Shimmer } from "./shimmer";
 
 interface PlanContextValue {
@@ -42,7 +43,6 @@ export type PlanProps = ComponentProps<typeof Collapsible> & {
 export const Plan = ({
   className,
   isStreaming = false,
-  defaultOpen = true,
   children,
   ...props
 }: PlanProps) => {
@@ -50,10 +50,8 @@ export const Plan = ({
 
   return (
     <PlanContext.Provider value={contextValue}>
-      <Collapsible asChild data-slot="plan" defaultOpen={defaultOpen} {...props}>
-        <Card className={cn("shadow-none py-3 gap-2.5", className)}>
-          {children}
-        </Card>
+      <Collapsible asChild data-slot="plan" {...props}>
+        <Card className={cn("shadow-none", className)}>{children}</Card>
       </Collapsible>
     </PlanContext.Provider>
   );
@@ -63,7 +61,7 @@ export type PlanHeaderProps = ComponentProps<typeof CardHeader>;
 
 export const PlanHeader = ({ className, ...props }: PlanHeaderProps) => (
   <CardHeader
-    className={cn("flex items-center justify-between px-3.5", className)}
+    className={cn("flex items-start justify-between", className)}
     data-slot="plan-header"
     {...props}
   />
@@ -73,7 +71,7 @@ export type PlanTitleProps = Omit<
   ComponentProps<typeof CardTitle>,
   "children"
 > & {
-  children: ReactNode;
+  children: string;
 };
 
 export const PlanTitle = ({ children, ...props }: PlanTitleProps) => {
@@ -81,11 +79,7 @@ export const PlanTitle = ({ children, ...props }: PlanTitleProps) => {
 
   return (
     <CardTitle data-slot="plan-title" {...props}>
-      {isStreaming && typeof children === "string" ? (
-        <Shimmer>{children}</Shimmer>
-      ) : (
-        children
-      )}
+      {isStreaming ? <Shimmer>{children}</Shimmer> : children}
     </CardTitle>
   );
 };
@@ -123,13 +117,9 @@ export const PlanAction = (props: PlanActionProps) => (
 
 export type PlanContentProps = ComponentProps<typeof CardContent>;
 
-export const PlanContent = ({ className, ...props }: PlanContentProps) => (
+export const PlanContent = (props: PlanContentProps) => (
   <CollapsibleContent asChild>
-    <CardContent
-      className={cn("px-3.5", className)}
-      data-slot="plan-content"
-      {...props}
-    />
+    <CardContent data-slot="plan-content" {...props} />
   </CollapsibleContent>
 );
 
@@ -144,13 +134,13 @@ export type PlanTriggerProps = ComponentProps<typeof CollapsibleTrigger>;
 export const PlanTrigger = ({ className, ...props }: PlanTriggerProps) => (
   <CollapsibleTrigger asChild>
     <Button
-      className={cn("size-6", className)}
+      className={cn("size-8", className)}
       data-slot="plan-trigger"
-      size="icon-sm"
+      size="icon"
       variant="ghost"
       {...props}
     >
-      <ChevronsUpDownIcon className="size-3.5" />
+      <ChevronsUpDownIcon className="size-4" />
       <span className="sr-only">Toggle plan</span>
     </Button>
   </CollapsibleTrigger>

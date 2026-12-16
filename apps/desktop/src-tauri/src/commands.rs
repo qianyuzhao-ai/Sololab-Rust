@@ -299,11 +299,20 @@ pub async fn start_acp_session(
 pub async fn send_acp_prompt(
     session_id: String,
     text: String,
+    attachments: Option<Vec<PromptContentBlock>>,
     state: State<'_, DesktopHostState>,
 ) -> Result<PromptResult, String> {
+    let mut blocks = Vec::new();
+    if !text.trim().is_empty() {
+        blocks.push(PromptContentBlock::Text { text });
+    }
+    blocks.extend(attachments.unwrap_or_default());
+    if blocks.is_empty() {
+        return Err("消息不能为空".into());
+    }
     state
         .session_manager
-        .send_prompt(&session_id, vec![PromptContentBlock::Text { text }])
+        .send_prompt(&session_id, blocks)
         .await
         .map_err(|e| e.to_string())
 }

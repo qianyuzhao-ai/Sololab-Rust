@@ -1,9 +1,5 @@
 import { useState } from "react";
-import {
-  ArrowUpRightIcon,
-  ChevronDownIcon,
-  ChevronRightIcon,
-} from "lucide-react";
+import { Maximize2, Minimize2 } from "lucide-react";
 import type { TerminalExitStatus } from "@sololab/shared-types";
 import {
   Terminal,
@@ -11,15 +7,11 @@ import {
   TerminalContent,
   TerminalCopyButton,
   TerminalHeader,
+  TerminalStatus,
   TerminalTitle,
 } from "../ai-elements/terminal";
-import { Badge } from "../ui/badge";
+
 import { Button } from "../ui/button";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "../ui/collapsible";
 
 export interface TerminalLiveOutput {
   terminalId: string;
@@ -39,91 +31,78 @@ export interface TerminalStreamCardProps {
 
 export function TerminalStreamCard({
   terminal,
+  defaultExpanded,
   status,
-  defaultExpanded = true,
   onOpenInRightPanel,
 }: TerminalStreamCardProps) {
-  const [expanded, setExpanded] = useState(defaultExpanded);
-
+  const [expanded, setExpanded] = useState(!!defaultExpanded);
   const exitCode = terminal.exitStatus?.exitCode;
   const isRunning =
     exitCode === undefined && status !== "completed" && status !== "failed";
-  const isFailed =
-    (typeof exitCode === "number" && exitCode !== 0) || status === "failed";
 
   return (
-    <Collapsible onOpenChange={setExpanded} open={expanded}>
-      <Terminal
-        autoScroll={true}
-        isStreaming={isRunning}
-        output={terminal.output || "等待命令流输出…"}
-      >
-        <TerminalHeader className={!expanded ? "border-b-0" : undefined}>
-          <CollapsibleTrigger asChild>
-            <button
-              type="button"
-              className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left"
-            >
-              <TerminalTitle className="min-w-0 flex-1 text-foreground">
-                <code className="truncate font-mono text-xs font-medium">
-                  {terminal.command}
-                </code>
-              </TerminalTitle>
-              {expanded ? (
-                <ChevronDownIcon className="size-3.5 shrink-0 text-muted-foreground" />
-              ) : (
-                <ChevronRightIcon className="size-3.5 shrink-0 text-muted-foreground" />
-              )}
-            </button>
-          </CollapsibleTrigger>
-
-          <TerminalActions className="shrink-0 tabular-nums">
-            {isRunning ? (
-              <Badge
-                className="gap-1.5 rounded-[5px] bg-[var(--color-accent-soft)] px-2 py-0.5 font-mono text-[10.5px] text-[var(--color-text-code-accent)]"
-                variant="secondary"
-              >
-                <span className="sl-streaming-dot" />
-                <span>
-                  运行中
-                  {terminal.durationLabel ? ` · ${terminal.durationLabel}` : ""}
-                </span>
-              </Badge>
+    <Terminal
+      className="group/terminal gap-[7px] rounded-[14px] border-0 bg-oreo-inverse p-4 text-oreo-on-inverse"
+      isStreaming={isRunning}
+      output={terminal.output}
+    >
+      <TerminalHeader className="h-7 gap-2 border-none p-0">
+        <TerminalTitle className="min-w-0 gap-[9px] font-mono text-[13px] text-oreo-on-inverse">
+          <span title={terminal.command} className="truncate">
+            $ {terminal.command}
+          </span>
+        </TerminalTitle>
+        <TerminalActions>
+          <TerminalStatus className="text-xs text-oreo-on-inverse">
+            运行中…
+          </TerminalStatus>
+          <TerminalCopyButton
+            aria-label="复制终端输出"
+            className="size-6 text-oreo-on-inverse opacity-0 group-hover/terminal:opacity-100 hover:bg-oreo-on-inverse/10 hover:text-oreo-on-inverse focus-visible:opacity-100"
+          />
+          <Button
+            aria-label={
+              onOpenInRightPanel
+                ? "在右栏打开终端"
+                : expanded
+                  ? "收起终端"
+                  : "展开终端"
+            }
+            className="text-oreo-on-inverse hover:bg-oreo-on-inverse/10 hover:text-oreo-on-inverse"
+            onClick={() =>
+              onOpenInRightPanel
+                ? onOpenInRightPanel(terminal.terminalId)
+                : setExpanded(!expanded)
+            }
+            size="icon-xs"
+            type="button"
+            variant="ghost"
+          >
+            {expanded && !onOpenInRightPanel ? (
+              <Minimize2 className="size-4" />
             ) : (
-              <Badge
-                className={
-                  isFailed
-                    ? "rounded-[5px] bg-[var(--color-status-danger-soft)] px-2 py-0.5 font-mono text-[10.5px] text-[var(--color-status-danger)]"
-                    : "rounded-[5px] bg-[var(--color-status-ready-soft)] px-2 py-0.5 font-mono text-[10.5px] text-[var(--color-status-ready)]"
-                }
-                variant="secondary"
-              >
-                exit {exitCode ?? 0}
-                {terminal.durationLabel ? ` · ${terminal.durationLabel}` : ""}
-              </Badge>
+              <Maximize2 className="size-4" />
             )}
-
-            <TerminalCopyButton />
-
-            {onOpenInRightPanel ? (
-              <Button
-                className="h-6 gap-1 px-2 text-[11.5px] text-muted-foreground hover:text-foreground"
-                onClick={() => onOpenInRightPanel(terminal.terminalId)}
-                size="sm"
-                type="button"
-                variant="ghost"
-              >
-                <span>镜像到终端</span>
-                <ArrowUpRightIcon className="size-3" />
-              </Button>
-            ) : null}
-          </TerminalActions>
-        </TerminalHeader>
-
-        <CollapsibleContent>
-          <TerminalContent className="max-h-48 text-muted-foreground" />
-        </CollapsibleContent>
-      </Terminal>
-    </Collapsible>
+          </Button>
+        </TerminalActions>
+      </TerminalHeader>
+      <TerminalContent
+        className={
+          expanded
+            ? "sl-code-scroll max-h-none p-0 text-xs"
+            : "sl-code-scroll max-h-64 p-0 text-xs"
+        }
+      />
+      {(typeof exitCode === "number" || terminal.durationLabel) && (
+        <div className="font-mono text-[11px] leading-[14px] whitespace-pre-wrap text-oreo-on-inverse/70">
+          {[
+            typeof exitCode === "number" ? "exit " + exitCode : null,
+            terminal.durationLabel,
+          ]
+            .filter(Boolean)
+            .join("    ·    ")}
+        </div>
+      )}
+    </Terminal>
   );
 }

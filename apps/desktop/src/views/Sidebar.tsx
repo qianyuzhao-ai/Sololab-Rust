@@ -1,25 +1,46 @@
 import { useState, type FormEvent } from "react";
 import {
-  FolderGit2,
-  FolderPlus,
-  Monitor,
-  Moon,
-  Plus,
-  ShieldCheck,
-  Sparkles,
-  Sun,
-  Trash2,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  FolderIcon,
+  FolderPlusIcon,
+  MonitorIcon,
+  MoonIcon,
+  MoreHorizontalIcon,
+  PanelLeftCloseIcon,
+  PlusIcon,
+  ShieldCheckIcon,
+  SquarePenIcon,
+  SunIcon,
+  Trash2Icon,
 } from "lucide-react";
-import { CliBrandLogo } from "@sololab/ui";
+import {
+  Avatar,
+  AvatarFallback,
+  Button,
+  CliBrandLogo,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+  Input,
+  cn,
+} from "@sololab/ui";
 import type {
   AgentHealthStatus,
   ThemePreference,
   WorkspaceProject,
 } from "@sololab/shared-types";
 import type { SessionViewModel } from "../stores/workbenchStore";
-import { MOCK_SHOWCASE_SESSION_ID } from "../mocks/streamingShowcase";
 
 export interface SidebarProps {
+  open: boolean;
+  onToggleOpen: () => void;
+  canGoBack: boolean;
+  canGoForward: boolean;
+  onGoBack: () => void;
+  onGoForward: () => void;
   workspaces: WorkspaceProject[];
   activeWorkspaceId: string | null;
   sessions: SessionViewModel[];
@@ -27,17 +48,27 @@ export interface SidebarProps {
   agents: AgentHealthStatus[];
   theme: ThemePreference;
   onCycleTheme: () => void;
+  onStartNewChat: () => void;
   onPickWorkspace: () => void;
   onAddWorkspacePath: (path: string) => Promise<unknown>;
   onSelectWorkspace: (workspaceId: string) => void;
   onRemoveWorkspace: (workspaceId: string) => void;
   onCreateSession: (workspaceId: string) => void;
-  onSelectSession: (sessionId: string) => void;
+  onSelectSession: (sessionId: string | null) => void;
   onDeleteSession: (sessionId: string) => void;
   onOpenDoctor: () => void;
 }
 
+const isTauriRuntime =
+  typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+
 export function Sidebar({
+  open,
+  onToggleOpen,
+  canGoBack,
+  canGoForward,
+  onGoBack,
+  onGoForward,
   workspaces,
   activeWorkspaceId,
   sessions,
@@ -45,6 +76,7 @@ export function Sidebar({
   agents,
   theme,
   onCycleTheme,
+  onStartNewChat,
   onPickWorkspace,
   onAddWorkspacePath,
   onSelectWorkspace,
@@ -57,9 +89,23 @@ export function Sidebar({
   const [showPathInput, setShowPathInput] = useState(false);
   const [manualPath, setManualPath] = useState("");
 
+  if (!open) return null;
+
   const readyCount = agents.filter((a) => a.acpReady).length;
-  const mockSession = sessions.find((s) => s.id === MOCK_SHOWCASE_SESSION_ID);
-  const realSessions = sessions.filter((s) => s.id !== MOCK_SHOWCASE_SESSION_ID);
+  const cliCountLabel = agents.length
+    ? `${readyCount}/${agents.length} CLI`
+    : "未检测";
+
+  const isNewChatActive = activeSessionId === null;
+
+  const ThemeIcon =
+    theme === "dark" ? MoonIcon : theme === "light" ? SunIcon : MonitorIcon;
+  const themeLabel =
+    theme === "dark"
+      ? "当前：Dark Oreo 深色（点击切换）"
+      : theme === "light"
+        ? "当前：Oreo 浅色（点击切换）"
+        : "当前：跟随系统外观（点击切换）";
 
   const handleManualSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -71,476 +117,334 @@ export function Sidebar({
     }
   };
 
-  const ThemeIcon =
-    theme === "dark" ? Moon : theme === "light" ? Sun : Monitor;
-  const themeLabel =
-    theme === "dark"
-      ? "深色外观"
-      : theme === "light"
-        ? "浅色外观"
-        : "跟随系统外观";
-
-  const isMockActive = activeSessionId === MOCK_SHOWCASE_SESSION_ID;
-
   return (
-    <aside
-      style={{
-        width: "248px",
-        flexShrink: 0,
-        display: "flex",
-        flexDirection: "column",
-        background: "var(--color-bg-sidebar)",
-        borderRight: "1px solid var(--color-border-subtle)",
-        userSelect: "none",
-      }}
-    >
-      {/* Clean macOS Overlay Traffic-Light Bar (no redundant brand header per Figma edit) */}
-      <div
-        data-tauri-drag-region
-        style={{
-          height: "48px",
-          paddingLeft: "82px",
-          paddingRight: "10px",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "flex-end",
-          gap: "4px",
-        }}
-      >
-        <button
-          type="button"
-          className="sl-icon-btn"
-          onClick={onCycleTheme}
-          aria-label={themeLabel}
-          title={themeLabel}
-        >
-          <ThemeIcon size={14} strokeWidth={1.75} />
-        </button>
-      </div>
-
-      {/* Pinned UI Mock Playground Entry */}
-      <div style={{ padding: "2px 8px 8px" }}>
-        <button
-          type="button"
-          onClick={() => onSelectSession(MOCK_SHOWCASE_SESSION_ID)}
-          style={{
-            width: "100%",
-            padding: "7px 10px",
-            borderRadius: "8px",
-            border: "none",
-            background: isMockActive
-              ? "var(--color-bg-selected)"
-              : "transparent",
-            color: isMockActive
-              ? "var(--color-text-primary)"
-              : "var(--color-text-secondary)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: "8px",
-            fontSize: "12.5px",
-            fontWeight: isMockActive ? 600 : 500,
-            cursor: "pointer",
-            textAlign: "left",
-          }}
-        >
-          <span
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: "8px",
-              minWidth: 0,
-            }}
-          >
-            <Sparkles
-              size={14}
-              strokeWidth={1.75}
-              color="var(--color-text-code-accent)"
-              style={{ flexShrink: 0 }}
-            />
-            <span
-              style={{
-                overflow: "hidden",
-                textOverflow: "ellipsis",
-                whiteSpace: "nowrap",
-              }}
-            >
-              流式 UI 全场景预览
-            </span>
-          </span>
-
-          {mockSession?.runningTurn ? (
-            <span className="sl-streaming-dot" />
-          ) : (
-            <span
-              style={{
-                padding: "1px 5px",
-                borderRadius: "4px",
-                background: "var(--color-bg-subtle)",
-                fontFamily: "var(--font-mono)",
-                fontSize: "10px",
-                color: "var(--color-text-muted)",
-              }}
-            >
-              Mock
-            </span>
+    <aside className="flex h-full w-[248px] shrink-0 flex-col justify-between border-r border-oreo-border-subtle bg-oreo-elevated p-3 select-none">
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden">
+        {/* Window Traffic-Light Safe Bar + Sidebar Toggle + History Nav */}
+        <div
+          className={cn(
+            "flex h-7 shrink-0 items-center justify-between",
+            isTauriRuntime ? "pl-[68px]" : "pl-1",
           )}
-        </button>
-      </div>
-
-      {/* Workspaces Header */}
-      <div
-        style={{
-          padding: "8px 12px 6px",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-        }}
-      >
-        <span
-          style={{
-            fontSize: "11px",
-            fontWeight: 600,
-            letterSpacing: "0.04em",
-            color: "var(--color-text-muted)",
-          }}
+          data-tauri-drag-region
         >
-          项目聊天
-        </span>
+          <Button
+            aria-label="收起左侧栏"
+            className="size-7 rounded-[7px] text-oreo-secondary hover:bg-oreo-subtle hover:text-foreground"
+            onClick={onToggleOpen}
+            size="icon-sm"
+            title="收起侧栏"
+            type="button"
+            variant="ghost"
+          >
+            <PanelLeftCloseIcon className="size-[15px]" strokeWidth={1.75} />
+          </Button>
 
-        <div style={{ display: "inline-flex", alignItems: "center", gap: "2px" }}>
+          <div className="flex items-center gap-0.5">
+            <Button
+              aria-label="后退"
+              className="size-6 rounded-[6px] text-oreo-tertiary hover:bg-oreo-subtle hover:text-foreground disabled:opacity-35"
+              disabled={!canGoBack}
+              onClick={onGoBack}
+              size="icon-xs"
+              title="上一个视图"
+              type="button"
+              variant="ghost"
+            >
+              <ChevronLeftIcon className="size-3.5" strokeWidth={1.75} />
+            </Button>
+            <Button
+              aria-label="前进"
+              className="size-6 rounded-[6px] text-oreo-tertiary hover:bg-oreo-subtle hover:text-foreground disabled:opacity-35"
+              disabled={!canGoForward}
+              onClick={onGoForward}
+              size="icon-xs"
+              title="下一个视图"
+              type="button"
+              variant="ghost"
+            >
+              <ChevronRightIcon className="size-3.5" strokeWidth={1.75} />
+            </Button>
+          </div>
+        </div>
+
+        {/* Primary Navigation (Figma: 新聊天 / 环境健康) */}
+        <nav aria-label="主导航" className="flex shrink-0 flex-col gap-[3px]">
           <button
+            className={cn(
+              "flex h-[30px] w-full cursor-pointer items-center justify-between rounded-oreo-control px-2.5 text-[13px] transition-colors",
+              isNewChatActive
+                ? "bg-oreo-subtle font-medium text-foreground"
+                : "font-normal text-oreo-secondary hover:bg-oreo-hover hover:text-foreground",
+            )}
+            onClick={onStartNewChat}
             type="button"
-            className="sl-icon-btn"
-            onClick={() => setShowPathInput((v) => !v)}
-            aria-label="手动输入目录路径"
-            title="手动粘贴目录路径"
-            style={{ width: "24px", height: "24px" }}
           >
-            <Plus size={13.5} strokeWidth={1.75} />
+            <span className="inline-flex items-center gap-[9px]">
+              <SquarePenIcon className="size-[15px]" strokeWidth={1.75} />
+              <span>新聊天</span>
+            </span>
           </button>
+
           <button
+            className="flex h-[30px] w-full cursor-pointer items-center justify-between rounded-oreo-control px-2.5 text-[13px] font-normal text-oreo-secondary transition-colors hover:bg-oreo-hover hover:text-foreground"
+            onClick={onOpenDoctor}
             type="button"
-            className="sl-icon-btn"
-            onClick={onPickWorkspace}
-            aria-label="通过访达选择工作区文件夹"
-            title="打开项目文件夹"
-            style={{ width: "24px", height: "24px" }}
           >
-            <FolderPlus size={13.5} strokeWidth={1.75} />
+            <span className="inline-flex items-center gap-[9px]">
+              <ShieldCheckIcon className="size-[15px]" strokeWidth={1.75} />
+              <span>环境健康</span>
+            </span>
+            <span className="tabular-nums font-mono text-[11px] text-oreo-tertiary">
+              {cliCountLabel}
+            </span>
           </button>
+        </nav>
+
+        {/* Scrollable Projects & Recent Sections */}
+        <div className="sl-code-scroll flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pr-0.5">
+          {/* Projects Section (Figma: 项目 +) */}
+          <section className="flex flex-col gap-1.5 px-1">
+            <div className="flex items-center justify-between px-1">
+              <span className="text-xs font-medium text-oreo-tertiary">
+                项目
+              </span>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    aria-label="添加本地项目"
+                    className="size-5 rounded-[5px] text-oreo-tertiary hover:bg-oreo-subtle hover:text-foreground"
+                    size="icon-xs"
+                    title="添加本地项目"
+                    type="button"
+                    variant="ghost"
+                  >
+                    <PlusIcon className="size-[13px]" strokeWidth={1.75} />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start" className="w-48">
+                  <DropdownMenuItem onClick={onPickWorkspace}>
+                    <FolderPlusIcon className="size-4" />
+                    <span>打开项目文件夹…</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => setShowPathInput((v) => !v)}>
+                    <PlusIcon className="size-4" />
+                    <span>手动输入路径</span>
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+
+            {showPathInput ? (
+              <form
+                className="flex items-center gap-1.5 py-1"
+                onSubmit={handleManualSubmit}
+              >
+                <Input
+                  aria-label="本地仓库绝对路径"
+                  className="h-7 flex-1 text-xs"
+                  onChange={(e) => setManualPath(e.target.value)}
+                  placeholder="/Users/.../repo"
+                  value={manualPath}
+                />
+                <Button className="h-7 px-2.5 text-xs" size="sm" type="submit">
+                  添加
+                </Button>
+              </form>
+            ) : null}
+
+            {workspaces.length === 0 ? (
+              <span className="px-1.5 text-xs text-oreo-tertiary">
+                暂无项目
+              </span>
+            ) : (
+              <div className="flex flex-col gap-1.5">
+                {workspaces.map((ws) => {
+                  const isWsActive = ws.id === activeWorkspaceId;
+                  const wsSessions = sessions.filter(
+                    (s) => s.workspaceId === ws.id,
+                  );
+
+                  return (
+                    <div className="flex flex-col gap-0.5" key={ws.id}>
+                      <div
+                        className={cn(
+                          "group flex h-[28px] items-center justify-between gap-1 rounded-[6px] px-1.5 transition-colors",
+                          isWsActive ? "bg-oreo-hover" : "hover:bg-oreo-hover",
+                        )}
+                      >
+                        <button
+                          className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 border-none bg-transparent p-0 text-left text-[13px] text-foreground outline-none"
+                          onClick={() => onSelectWorkspace(ws.id)}
+                          title={ws.rootPath}
+                          type="button"
+                        >
+                          <FolderIcon
+                            className="size-3.5 shrink-0 text-oreo-secondary"
+                            strokeWidth={1.75}
+                          />
+                          <span className="truncate">{ws.name}</span>
+                        </button>
+
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button
+                              aria-label={`项目 ${ws.name} 操作`}
+                              className="size-5 rounded-[5px] text-oreo-tertiary opacity-0 transition-opacity group-hover:opacity-100 hover:bg-oreo-subtle hover:text-foreground data-[state=open]:opacity-100"
+                              size="icon-xs"
+                              type="button"
+                              variant="ghost"
+                            >
+                              <MoreHorizontalIcon className="size-3.5" />
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end" className="w-44">
+                            <DropdownMenuItem
+                              onClick={() => onCreateSession(ws.id)}
+                            >
+                              <PlusIcon className="size-4" />
+                              <span>新建 ACP 会话</span>
+                            </DropdownMenuItem>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem
+                              onClick={() => onRemoveWorkspace(ws.id)}
+                              variant="destructive"
+                            >
+                              <Trash2Icon className="size-4" />
+                              <span>移除工作区</span>
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </div>
+
+                      {wsSessions.length > 0 ? (
+                        <div className="flex flex-col gap-0.5 pl-3">
+                          {wsSessions.map((sess) => {
+                            const selected = sess.id === activeSessionId;
+                            const waitingApproval =
+                              sess.pendingPermissions.length > 0;
+
+                            return (
+                              <div
+                                className={cn(
+                                  "group/sess flex h-[28px] items-center justify-between gap-1 rounded-[7px] px-2 transition-colors",
+                                  selected
+                                    ? "bg-oreo-subtle"
+                                    : "hover:bg-oreo-hover",
+                                )}
+                                key={sess.id}
+                              >
+                                <button
+                                  className={cn(
+                                    "flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 border-none bg-transparent p-0 text-left text-[12.5px] outline-none",
+                                    selected
+                                      ? "font-medium text-foreground"
+                                      : "text-oreo-secondary hover:text-foreground",
+                                  )}
+                                  onClick={() => onSelectSession(sess.id)}
+                                  type="button"
+                                >
+                                  <CliBrandLogo
+                                    provider={sess.provider}
+                                    size={13}
+                                  />
+                                  <span className="flex-1 truncate">
+                                    {sess.title}
+                                  </span>
+                                  {waitingApproval ? (
+                                    <span
+                                      className="size-1.5 shrink-0 rounded-full bg-status-warning"
+                                      title="等待权限审批"
+                                    />
+                                  ) : sess.runningTurn ? (
+                                    <span className="sl-streaming-dot" />
+                                  ) : sess.live ? (
+                                    <span
+                                      className="size-1.5 shrink-0 rounded-full bg-status-success"
+                                      title="ACP 进程在线"
+                                    />
+                                  ) : null}
+                                </button>
+
+                                <Button
+                                  aria-label="关闭会话"
+                                  className="size-5 rounded-[5px] text-oreo-tertiary opacity-0 transition-opacity group-hover/sess:opacity-100 hover:bg-oreo-subtle hover:text-status-error"
+                                  onClick={() => onDeleteSession(sess.id)}
+                                  size="icon-xs"
+                                  title="关闭并移除会话"
+                                  type="button"
+                                  variant="ghost"
+                                >
+                                  <Trash2Icon className="size-3" />
+                                </Button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          {/* Recent Section (Figma: 最近) */}
+          <section className="flex flex-col gap-1 px-1">
+            <span className="px-1 text-xs font-medium text-oreo-tertiary">
+              最近
+            </span>
+            {sessions.length > 0 ? (
+              sessions.slice(0, 5).map((sess) => {
+                const selected = sess.id === activeSessionId;
+                return (
+                  <button
+                    className={cn(
+                      "flex h-[26px] w-full cursor-pointer items-center rounded-[6px] px-1.5 text-left text-[12.5px] transition-colors",
+                      selected
+                        ? "bg-oreo-subtle font-medium text-foreground"
+                        : "text-oreo-secondary hover:bg-oreo-hover hover:text-foreground",
+                    )}
+                    key={`recent-${sess.id}`}
+                    onClick={() => onSelectSession(sess.id)}
+                    type="button"
+                  >
+                    <span className="truncate">{sess.title}</span>
+                  </button>
+                );
+              })
+            ) : (
+              <span className="px-1.5 text-xs text-oreo-tertiary">
+                暂无会话
+              </span>
+            )}
+          </section>
         </div>
       </div>
 
-      {showPathInput ? (
-        <form
-          onSubmit={handleManualSubmit}
-          style={{
-            padding: "4px 10px 8px",
-            display: "flex",
-            gap: "6px",
-          }}
-        >
-          <input
-            type="text"
-            className="sl-input"
-            aria-label="本地仓库绝对路径"
-            placeholder="/Users/.../repo"
-            value={manualPath}
-            onChange={(e) => setManualPath(e.target.value)}
-            style={{ flex: 1, minWidth: 0, height: "28px", fontSize: "12px" }}
-          />
-          <button
-            type="submit"
-            className="sl-btn sl-btn-primary"
-            style={{ minHeight: "28px", padding: "0 9px", fontSize: "12px" }}
-          >
-            添加
-          </button>
-        </form>
-      ) : null}
+      <div className="mt-2 flex shrink-0 items-center justify-between gap-2 px-1.5 pt-1">
+        <div className="flex min-w-0 items-center gap-[9px]">
+          <Avatar className="size-[22px] shrink-0">
+            <AvatarFallback className="bg-[#2b3b4e] text-[10px] font-bold text-white">
+              SL
+            </AvatarFallback>
+          </Avatar>
+          <span className="truncate text-[12.5px] text-oreo-secondary">
+            SoloLab · ACP 本地
+          </span>
+        </div>
 
-      {/* Workspace & Real Session Tree */}
-      <div
-        style={{
-          flex: 1,
-          padding: "2px 8px 12px",
-          display: "flex",
-          flexDirection: "column",
-          gap: "8px",
-          overflowY: "auto",
-        }}
-      >
-        {workspaces.length === 0 ? (
-          <div
-            style={{
-              margin: "4px",
-              padding: "12px",
-              borderRadius: "10px",
-              border: "1px dashed var(--color-border-strong)",
-              display: "flex",
-              flexDirection: "column",
-              gap: "8px",
-            }}
-          >
-            <div
-              style={{
-                fontSize: "12px",
-                lineHeight: 1.5,
-                color: "var(--color-text-muted)",
-              }}
-            >
-              添加本地仓库后可发起真实 ACP CLI 会话。
-            </div>
-            <button
-              type="button"
-              className="sl-btn"
-              onClick={onPickWorkspace}
-              style={{ width: "100%" }}
-            >
-              <FolderPlus size={13.5} strokeWidth={1.75} />
-              <span>打开项目文件夹…</span>
-            </button>
-          </div>
-        ) : (
-          workspaces.map((ws) => {
-            const isWsActive =
-              ws.id === activeWorkspaceId && !isMockActive;
-            const wsSessions = realSessions.filter(
-              (s) => s.workspaceId === ws.id,
-            );
-
-            return (
-              <div
-                key={ws.id}
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "2px",
-                }}
-              >
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: "4px",
-                    padding: "4px 6px",
-                    borderRadius: "7px",
-                    background: isWsActive
-                      ? "var(--color-bg-hover)"
-                      : "transparent",
-                  }}
-                >
-                  <button
-                    type="button"
-                    onClick={() => onSelectWorkspace(ws.id)}
-                    title={ws.rootPath}
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: "7px",
-                      minWidth: 0,
-                      flex: 1,
-                      padding: "2px 0",
-                      border: "none",
-                      background: "transparent",
-                      color: isWsActive
-                        ? "var(--color-text-primary)"
-                        : "var(--color-text-secondary)",
-                      fontSize: "12.5px",
-                      fontWeight: 500,
-                      cursor: "pointer",
-                      textAlign: "left",
-                    }}
-                  >
-                    <FolderGit2
-                      size={14}
-                      strokeWidth={1.75}
-                      style={{ flexShrink: 0 }}
-                    />
-                    <span
-                      style={{
-                        overflow: "hidden",
-                        textOverflow: "ellipsis",
-                        whiteSpace: "nowrap",
-                      }}
-                    >
-                      {ws.name}
-                    </span>
-                  </button>
-
-                  <div style={{ display: "inline-flex", alignItems: "center" }}>
-                    <button
-                      type="button"
-                      className="sl-icon-btn"
-                      onClick={() => onCreateSession(ws.id)}
-                      aria-label={`在 ${ws.name} 中新建会话`}
-                      title="新建 ACP 会话"
-                      style={{ width: "24px", height: "24px" }}
-                    >
-                      <Plus size={13} strokeWidth={1.75} />
-                    </button>
-                    <button
-                      type="button"
-                      className="sl-icon-btn"
-                      onClick={() => onRemoveWorkspace(ws.id)}
-                      aria-label={`移除工作区 ${ws.name}`}
-                      title="移除工作区"
-                      style={{ width: "24px", height: "24px" }}
-                    >
-                      <Trash2 size={12} strokeWidth={1.75} />
-                    </button>
-                  </div>
-                </div>
-
-                {wsSessions.length > 0 ? (
-                  <div
-                    style={{
-                      paddingLeft: "12px",
-                      display: "flex",
-                      flexDirection: "column",
-                      gap: "2px",
-                    }}
-                  >
-                    {wsSessions.map((sess) => {
-                      const selected = sess.id === activeSessionId;
-                      const waitingApproval =
-                        sess.pendingPermissions.length > 0;
-
-                      return (
-                        <div
-                          key={sess.id}
-                          style={{
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "space-between",
-                            gap: "4px",
-                            padding: "4px 7px",
-                            borderRadius: "7px",
-                            background: selected
-                              ? "var(--color-bg-selected)"
-                              : "transparent",
-                          }}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => onSelectSession(sess.id)}
-                            style={{
-                              display: "flex",
-                              alignItems: "center",
-                              gap: "7px",
-                              minWidth: 0,
-                              flex: 1,
-                              padding: "2px 0",
-                              border: "none",
-                              background: "transparent",
-                              color: selected
-                                ? "var(--color-text-primary)"
-                                : "var(--color-text-secondary)",
-                              fontSize: "12.5px",
-                              fontWeight: selected ? 500 : 400,
-                              cursor: "pointer",
-                              textAlign: "left",
-                            }}
-                          >
-                            <CliBrandLogo provider={sess.provider} size={14} />
-                            <span
-                              style={{
-                                overflow: "hidden",
-                                textOverflow: "ellipsis",
-                                whiteSpace: "nowrap",
-                                flex: 1,
-                              }}
-                            >
-                              {sess.title}
-                            </span>
-
-                            {waitingApproval ? (
-                              <span
-                                title="等待权限审批"
-                                style={{
-                                  width: "6px",
-                                  height: "6px",
-                                  borderRadius: "999px",
-                                  background: "var(--color-status-warn)",
-                                  flexShrink: 0,
-                                }}
-                              />
-                            ) : sess.runningTurn ? (
-                              <span className="sl-streaming-dot" />
-                            ) : sess.live ? (
-                              <span
-                                title="ACP 进程在线"
-                                style={{
-                                  width: "6px",
-                                  height: "6px",
-                                  borderRadius: "999px",
-                                  background: "var(--color-status-ready)",
-                                  flexShrink: 0,
-                                }}
-                              />
-                            ) : null}
-                          </button>
-
-                          {selected ? (
-                            <button
-                              type="button"
-                              className="sl-icon-btn"
-                              onClick={() => onDeleteSession(sess.id)}
-                              aria-label="关闭并移除会话"
-                              title="关闭会话"
-                              style={{ width: "22px", height: "22px" }}
-                            >
-                              <Trash2 size={11.5} strokeWidth={1.75} />
-                            </button>
-                          ) : null}
-                        </div>
-                      );
-                    })}
-                  </div>
-                ) : null}
-              </div>
-            );
-          })
-        )}
-      </div>
-
-      {/* Footer: CLI & ACP Health Center */}
-      <div
-        style={{
-          padding: "10px",
-          borderTop: "1px solid var(--color-border-subtle)",
-        }}
-      >
-        <button
+        <Button
+          aria-label={themeLabel}
+          className="size-7 shrink-0 rounded-[7px] text-oreo-secondary hover:bg-oreo-subtle hover:text-foreground"
+          onClick={onCycleTheme}
+          size="icon-sm"
+          title={themeLabel}
           type="button"
-          className="sl-btn"
-          onClick={onOpenDoctor}
-          style={{
-            width: "100%",
-            minHeight: "33px",
-            justifyContent: "space-between",
-          }}
+          variant="ghost"
         >
-          <span style={{ display: "inline-flex", alignItems: "center", gap: "7px" }}>
-            <ShieldCheck size={14.5} strokeWidth={1.75} />
-            <span>CLI 与 ACP 环境中心</span>
-          </span>
-          <span
-            className="tabular-nums"
-            style={{
-              fontFamily: "var(--font-mono)",
-              fontSize: "11px",
-              color:
-                readyCount > 0
-                  ? "var(--color-status-ready)"
-                  : "var(--color-text-muted)",
-            }}
-          >
-            {agents.length > 0 ? `${readyCount}/${agents.length} 就绪` : "管理"}
-          </span>
-        </button>
+          <ThemeIcon className="size-3.5" strokeWidth={1.75} />
+        </Button>
       </div>
     </aside>
   );

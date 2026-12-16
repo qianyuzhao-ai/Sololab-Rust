@@ -7,6 +7,8 @@ import type {
   CustomAgentConfig,
   FileChangeRecord,
   HostBridge,
+  PromptAttachment,
+  ProjectContext,
   SavedSessionRecord,
   StartSessionParams,
   ThemePreference,
@@ -19,71 +21,16 @@ export function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
-const WEB_FALLBACK_PRESETS: AgentHealthStatus[] = [
-  {
-    provider: "agy",
-    displayName: "Antigravity (agy)",
-    cliInstalled: true,
-    cliPath: "~/.local/bin/agy",
-    cliVersion: "1.5.31",
-    acpReady: true,
-    acpCommand: "agy",
-    acpArgs: ["acp"],
-    requiresAdapterPkg: null,
-    loginCommandHint: "agy login",
-    diagnosticMessage: "Web 预览模式（启动 Tauri 桌面端以连接真实子进程）",
-  },
-  {
-    provider: "grok",
-    displayName: "Grok Build (grok)",
-    cliInstalled: true,
-    cliPath: "~/.local/bin/grok",
-    cliVersion: "latest",
-    acpReady: true,
-    acpCommand: "grok",
-    acpArgs: ["agent", "stdio"],
-    requiresAdapterPkg: null,
-    loginCommandHint: "grok login",
-    diagnosticMessage: "Web 预览模式（启动 Tauri 桌面端以连接真实子进程）",
-  },
-  {
-    provider: "codex",
-    displayName: "OpenAI Codex (codex)",
-    cliInstalled: true,
-    cliPath: "~/.local/bin/codex",
-    cliVersion: null,
-    acpReady: false,
-    acpCommand: "codex-acp",
-    acpArgs: [],
-    requiresAdapterPkg: "@agentclientprotocol/codex-acp",
-    loginCommandHint: "codex login",
-    diagnosticMessage: "需安装标准 ACP 桥接器 @agentclientprotocol/codex-acp",
-  },
-  {
-    provider: "pi",
-    displayName: "Pi Agent (pi)",
-    cliInstalled: true,
-    cliPath: "/opt/homebrew/bin/pi",
-    cliVersion: null,
-    acpReady: false,
-    acpCommand: "pi-acp",
-    acpArgs: [],
-    requiresAdapterPkg: "pi-acp",
-    loginCommandHint: "pi auth login",
-    diagnosticMessage: "需安装标准 ACP 桥接器 pi-acp",
-  },
-];
-
 export const tauriBridge: HostBridge = {
   async listAgentPresets(): Promise<AgentHealthStatus[]> {
-    if (!isTauriRuntime()) return WEB_FALLBACK_PRESETS;
+    if (!isTauriRuntime()) return [];
     return invoke<AgentHealthStatus[]>("list_agent_presets");
   },
 
-  async probeAgentHandshake(agent: AgentHealthStatus): Promise<AgentHealthStatus> {
-    if (!isTauriRuntime()) {
-      return { ...agent, handshakeOk: agent.acpReady, diagnosticMessage: "Web 模拟握手" };
-    }
+  async probeAgentHandshake(
+    agent: AgentHealthStatus,
+  ): Promise<AgentHealthStatus> {
+    if (!isTauriRuntime()) throw new Error("请在桌面端检查 CLI 连接");
     return invoke<AgentHealthStatus>("probe_agent_handshake", { agent });
   },
 
@@ -91,7 +38,9 @@ export const tauriBridge: HostBridge = {
     if (!isTauriRuntime()) {
       throw new Error("请在 macOS Tauri 桌面客户端中安装 ACP 适配器");
     }
-    return invoke<AdapterInstallOutcome>("install_acp_adapter", { packageName });
+    return invoke<AdapterInstallOutcome>("install_acp_adapter", {
+      packageName,
+    });
   },
 
   async launchCliLoginInTerminal(loginCommand: string): Promise<void> {
@@ -101,18 +50,20 @@ export const tauriBridge: HostBridge = {
     await invoke("launch_cli_login_in_terminal", { loginCommand });
   },
 
-  async upsertCustomAgent(agent: CustomAgentConfig): Promise<CustomAgentConfig> {
-    if (!isTauriRuntime()) return agent;
+  async upsertCustomAgent(
+    agent: CustomAgentConfig,
+  ): Promise<CustomAgentConfig> {
+    if (!isTauriRuntime()) throw new Error("请在桌面端配置 CLI");
     return invoke<CustomAgentConfig>("upsert_custom_agent", { agent });
   },
 
   async removeCustomAgent(agentId: string): Promise<boolean> {
-    if (!isTauriRuntime()) return true;
+    if (!isTauriRuntime()) return false;
     return invoke<boolean>("remove_custom_agent", { agentId });
   },
 
   async pickWorkspaceDirectory(): Promise<string | null> {
-    if (!isTauriRuntime()) return null;
+    if (!isTauriRuntime()) throw new Error("请在桌面端打开项目文件夹");
     return invoke<string | null>("pick_workspace_directory");
   },
 
@@ -121,15 +72,12 @@ export const tauriBridge: HostBridge = {
     return invoke<WorkspaceProject[]>("list_workspaces");
   },
 
-  async addWorkspace(rootPath: string, customName?: string): Promise<WorkspaceProject> {
-    if (!isTauriRuntime()) {
-      const parts = rootPath.split("/").filter(Boolean);
-      return {
-        id: crypto.randomUUID(),
-        name: customName || parts[parts.length - 1] || "Workspace",
-        rootPath,
-      };
-    }
+  async addWorkspace(
+    rootPath: string,
+    customName?: string,
+  ): Promise<WorkspaceProject> {
+    if (!isTauriRuntime()) throw new Error("请在桌面端添加项目");
+
     return invoke<WorkspaceProject>("add_workspace", {
       rootPath,
       customName: customName ?? null,
@@ -137,7 +85,7 @@ export const tauriBridge: HostBridge = {
   },
 
   async removeWorkspace(workspaceId: string): Promise<boolean> {
-    if (!isTauriRuntime()) return true;
+    if (!isTauriRuntime()) return false;
     return invoke<boolean>("remove_workspace", { workspaceId });
   },
 
@@ -149,13 +97,15 @@ export const tauriBridge: HostBridge = {
   },
 
   async removeSavedSession(sessionId: string): Promise<boolean> {
-    if (!isTauriRuntime()) return true;
+    if (!isTauriRuntime()) return false;
     return invoke<boolean>("remove_saved_session", { sessionId });
   },
 
   async getThemePreference(): Promise<ThemePreference> {
     if (!isTauriRuntime()) {
-      return (localStorage.getItem("sololab-theme") as ThemePreference) || "system";
+      return (
+        (localStorage.getItem("sololab-theme") as ThemePreference) || "system"
+      );
     }
     const pref = await invoke<string>("get_theme_preference");
     if (pref === "light" || pref === "dark" || pref === "system") return pref;
@@ -168,7 +118,9 @@ export const tauriBridge: HostBridge = {
     await invoke("set_theme_preference", { theme });
   },
 
-  async startSession(params: StartSessionParams): Promise<ActiveSessionSummary> {
+  async startSession(
+    params: StartSessionParams,
+  ): Promise<ActiveSessionSummary> {
     if (!isTauriRuntime()) {
       throw new Error("请在 macOS Tauri 桌面客户端中启动真实 ACP 会话");
     }
@@ -181,8 +133,16 @@ export const tauriBridge: HostBridge = {
     });
   },
 
-  async sendPrompt(sessionId: string, text: string): Promise<{ stopReason: string }> {
-    return invoke<{ stopReason: string }>("send_acp_prompt", { sessionId, text });
+  async sendPrompt(
+    sessionId: string,
+    text: string,
+    attachments: PromptAttachment[] = [],
+  ): Promise<{ stopReason: string }> {
+    return invoke<{ stopReason: string }>("send_acp_prompt", {
+      sessionId,
+      text,
+      attachments: attachments.map((a) => a.content),
+    });
   },
 
   async cancelPrompt(sessionId: string): Promise<void> {
@@ -197,15 +157,24 @@ export const tauriBridge: HostBridge = {
     return invoke("set_acp_model", { sessionId, modelId });
   },
 
-  async setSessionAutoApprove(sessionId: string, enabled: boolean): Promise<void> {
+  async setSessionAutoApprove(
+    sessionId: string,
+    enabled: boolean,
+  ): Promise<void> {
     return invoke("set_session_auto_approve", { sessionId, enabled });
   },
 
-  async resolvePermission(approvalId: string, optionId: string | null): Promise<boolean> {
+  async resolvePermission(
+    approvalId: string,
+    optionId: string | null,
+  ): Promise<boolean> {
     return invoke<boolean>("resolve_acp_permission", { approvalId, optionId });
   },
 
-  async rollbackFileChange(sessionId: string, changeId: string): Promise<FileChangeRecord> {
+  async rollbackFileChange(
+    sessionId: string,
+    changeId: string,
+  ): Promise<FileChangeRecord> {
     return invoke<FileChangeRecord>("rollback_acp_file_change", {
       sessionId,
       changeId,
@@ -220,9 +189,22 @@ export const tauriBridge: HostBridge = {
     listener: (event: WorkbenchEvent) => void,
   ): Promise<UnsubscribeFn> {
     if (!isTauriRuntime()) return () => {};
-    const unlisten = await listen<WorkbenchEvent>("sololab://acp-event", (ev) => {
-      listener(ev.payload);
-    });
+    const unlisten = await listen<WorkbenchEvent>(
+      "sololab://acp-event",
+      (ev) => {
+        listener(ev.payload);
+      },
+    );
     return unlisten;
   },
 };
+
+export function projectContext(workspaceId: string, branch?: string) {
+  return invoke<ProjectContext>(
+    branch ? "switch_project_branch" : "project_context",
+    {
+      workspaceId,
+      branch,
+    },
+  );
+}

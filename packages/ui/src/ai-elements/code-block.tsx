@@ -29,11 +29,16 @@ import type {
 } from "shiki";
 import { createHighlighter } from "shiki";
 
-const isItalic = (fontStyle: number | undefined) => Boolean(fontStyle && fontStyle & 1);
-const isBold = (fontStyle: number | undefined) => Boolean(fontStyle && fontStyle & 2);
+// Shiki uses bitflags for font styles: 1=italic, 2=bold, 4=underline
+// oxlint-disable-next-line eslint(no-bitwise)
+const isItalic = (fontStyle: number | undefined) => fontStyle && fontStyle & 1;
+// oxlint-disable-next-line eslint(no-bitwise)
+const isBold = (fontStyle: number | undefined) => fontStyle && fontStyle & 2;
 const isUnderline = (fontStyle: number | undefined) =>
-  Boolean(fontStyle && fontStyle & 4);
+  // oxlint-disable-next-line eslint(no-bitwise)
+  fontStyle && fontStyle & 4;
 
+// Transform tokens to include pre-computed keys to avoid noArrayIndexKey lint
 interface KeyedToken {
   token: ThemedToken;
   key: string;
@@ -52,6 +57,7 @@ const addKeysToTokens = (lines: ThemedToken[][]): KeyedLine[] =>
     })),
   }));
 
+// Token rendering component
 const TokenSpan = ({ token }: { token: ThemedToken }) => (
   <span
     className="dark:!bg-[var(--shiki-dark-bg)] dark:!text-[var(--shiki-dark)]"
@@ -70,6 +76,7 @@ const TokenSpan = ({ token }: { token: ThemedToken }) => (
   </span>
 );
 
+// Line number styles using CSS counters
 const LINE_NUMBER_CLASSES = cn(
   "block",
   "before:content-[counter(line)]",
@@ -80,9 +87,10 @@ const LINE_NUMBER_CLASSES = cn(
   "before:text-right",
   "before:text-muted-foreground/50",
   "before:font-mono",
-  "before:select-none",
+  "before:select-none"
 );
 
+// Line rendering component
 const LineSpan = ({
   keyedLine,
   showLineNumbers,
@@ -99,11 +107,10 @@ const LineSpan = ({
   </span>
 );
 
-export type CodeBlockLanguage = BundledLanguage | (string & {});
-
-export type CodeBlockProps = HTMLAttributes<HTMLDivElement> & {
+// Types
+type CodeBlockProps = HTMLAttributes<HTMLDivElement> & {
   code: string;
-  language: CodeBlockLanguage;
+  language: BundledLanguage;
   showLineNumbers?: boolean;
 };
 
@@ -117,27 +124,31 @@ interface CodeBlockContextType {
   code: string;
 }
 
+// Context
 const CodeBlockContext = createContext<CodeBlockContextType>({
   code: "",
 });
 
+// Highlighter cache (singleton per language)
 const highlighterCache = new Map<
   string,
   Promise<HighlighterGeneric<BundledLanguage, BundledTheme>>
 >();
 
+// Token cache
 const tokensCache = new Map<string, TokenizedCode>();
 
+// Subscribers for async token updates
 const subscribers = new Map<string, Set<(result: TokenizedCode) => void>>();
 
-const getTokensCacheKey = (code: string, language: string) => {
+const getTokensCacheKey = (code: string, language: BundledLanguage) => {
   const start = code.slice(0, 100);
   const end = code.length > 100 ? code.slice(-100) : "";
   return `${language}:${code.length}:${start}:${end}`;
 };
 
 const getHighlighter = (
-  language: string,
+  language: BundledLanguage
 ): Promise<HighlighterGeneric<BundledLanguage, BundledTheme>> => {
   const cached = highlighterCache.get(language);
   if (cached) {
@@ -145,19 +156,15 @@ const getHighlighter = (
   }
 
   const highlighterPromise = createHighlighter({
-    langs: [language as BundledLanguage],
+    langs: [language],
     themes: ["github-light", "github-dark"],
-  }).catch(() =>
-    createHighlighter({
-      langs: [],
-      themes: ["github-light", "github-dark"],
-    }),
-  );
+  });
 
   highlighterCache.set(language, highlighterPromise);
   return highlighterPromise;
 };
 
+// Create raw tokens for immediate display while highlighting loads
 const createRawTokens = (code: string): TokenizedCode => ({
   bg: "transparent",
   fg: "inherit",
@@ -169,22 +176,26 @@ const createRawTokens = (code: string): TokenizedCode => ({
             color: "inherit",
             content: line,
           } as ThemedToken,
-        ],
+        ]
   ),
 });
 
+// Synchronous highlight with callback for async results
 export const highlightCode = (
   code: string,
-  language: CodeBlockLanguage,
-  callback?: (result: TokenizedCode) => void,
+  language: BundledLanguage,
+  // oxlint-disable-next-line eslint-plugin-promise(prefer-await-to-callbacks)
+  callback?: (result: TokenizedCode) => void
 ): TokenizedCode | null => {
   const tokensCacheKey = getTokensCacheKey(code, language);
 
+  // Return cached result if available
   const cached = tokensCache.get(tokensCacheKey);
   if (cached) {
     return cached;
   }
 
+  // Subscribe callback if provided
   if (callback) {
     if (!subscribers.has(tokensCacheKey)) {
       subscribers.set(tokensCacheKey, new Set());
@@ -192,12 +203,12 @@ export const highlightCode = (
     subscribers.get(tokensCacheKey)?.add(callback);
   }
 
+  // Start highlighting in background - fire-and-forget async pattern
   getHighlighter(language)
+    // oxlint-disable-next-line eslint-plugin-promise(prefer-await-to-then)
     .then((highlighter) => {
       const availableLangs = highlighter.getLoadedLanguages();
-      const langToUse = availableLangs.includes(language)
-        ? (language as BundledLanguage)
-        : "text";
+      const langToUse = availableLangs.includes(language) ? language : "text";
 
       const result = highlighter.codeToTokens(code, {
         lang: langToUse,
@@ -213,8 +224,10 @@ export const highlightCode = (
         tokens: result.tokens,
       };
 
+      // Cache the result
       tokensCache.set(tokensCacheKey, tokenized);
 
+      // Notify all subscribers
       const subs = subscribers.get(tokensCacheKey);
       if (subs) {
         for (const sub of subs) {
@@ -223,6 +236,7 @@ export const highlightCode = (
         subscribers.delete(tokensCacheKey);
       }
     })
+    // oxlint-disable-next-line eslint-plugin-promise(prefer-await-to-then), eslint-plugin-promise(prefer-await-to-callbacks)
     .catch((error) => {
       console.error("Failed to highlight code:", error);
       subscribers.delete(tokensCacheKey);
@@ -246,26 +260,26 @@ const CodeBlockBody = memo(
         backgroundColor: tokenized.bg,
         color: tokenized.fg,
       }),
-      [tokenized.bg, tokenized.fg],
+      [tokenized.bg, tokenized.fg]
     );
 
     const keyedLines = useMemo(
       () => addKeysToTokens(tokenized.tokens),
-      [tokenized.tokens],
+      [tokenized.tokens]
     );
 
     return (
       <pre
         className={cn(
-          "dark:!bg-[var(--shiki-dark-bg)] dark:!text-[var(--shiki-dark)] m-0 p-3 text-xs leading-relaxed",
-          className,
+          "dark:!bg-[var(--shiki-dark-bg)] dark:!text-[var(--shiki-dark)] m-0 p-4 text-sm",
+          className
         )}
         style={preStyle}
       >
         <code
           className={cn(
-            "font-mono text-xs",
-            showLineNumbers && "[counter-increment:line_0] [counter-reset:line]",
+            "font-mono text-sm",
+            showLineNumbers && "[counter-increment:line_0] [counter-reset:line]"
           )}
         >
           {keyedLines.map((keyedLine) => (
@@ -282,7 +296,7 @@ const CodeBlockBody = memo(
   (prevProps, nextProps) =>
     prevProps.tokenized === nextProps.tokenized &&
     prevProps.showLineNumbers === nextProps.showLineNumbers &&
-    prevProps.className === nextProps.className,
+    prevProps.className === nextProps.className
 );
 
 CodeBlockBody.displayName = "CodeBlockBody";
@@ -295,8 +309,8 @@ export const CodeBlockContainer = ({
 }: HTMLAttributes<HTMLDivElement> & { language: string }) => (
   <div
     className={cn(
-      "group relative w-full overflow-hidden rounded-lg border bg-background text-foreground",
-      className,
+      "group relative w-full overflow-hidden rounded-oreo-card-md border border-oreo-border-subtle bg-oreo-elevated p-1 text-foreground",
+      className
     )}
     data-language={language}
     style={{
@@ -315,8 +329,8 @@ export const CodeBlockHeader = ({
 }: HTMLAttributes<HTMLDivElement>) => (
   <div
     className={cn(
-      "flex items-center justify-between border-b bg-muted/80 px-3 py-1.5 text-muted-foreground text-xs",
-      className,
+      "flex items-center justify-between px-3 pt-1.5 pb-2 font-mono text-[11px] leading-4 text-oreo-tertiary",
+      className
     )}
     {...props}
   >
@@ -350,7 +364,7 @@ export const CodeBlockActions = ({
   ...props
 }: HTMLAttributes<HTMLDivElement>) => (
   <div
-    className={cn("-my-1 -mr-1 flex items-center gap-1.5", className)}
+    className={cn("-my-1 -mr-1 flex items-center gap-2", className)}
     {...props}
   >
     {children}
@@ -363,19 +377,23 @@ export const CodeBlockContent = ({
   showLineNumbers = false,
 }: {
   code: string;
-  language: CodeBlockLanguage;
+  language: BundledLanguage;
   showLineNumbers?: boolean;
 }) => {
+  // Memoized raw tokens for immediate display
   const rawTokens = useMemo(() => createRawTokens(code), [code]);
 
+  // Synchronous cache lookup — avoids setState in effect for cached results
   const syncTokens = useMemo(
     () => highlightCode(code, language) ?? rawTokens,
-    [code, language, rawTokens],
+    [code, language, rawTokens]
   );
 
+  // Async highlighting result (populated after shiki loads)
   const [asyncTokens, setAsyncTokens] = useState<TokenizedCode | null>(null);
   const asyncKeyRef = useRef({ code, language });
 
+  // Invalidate stale async tokens synchronously during render
   if (
     asyncKeyRef.current.code !== code ||
     asyncKeyRef.current.language !== language
@@ -401,7 +419,7 @@ export const CodeBlockContent = ({
   const tokenized = asyncTokens ?? syncTokens;
 
   return (
-    <div className="relative overflow-auto sl-code-scroll">
+    <div className="relative overflow-auto rounded-oreo-card-sm border border-oreo-border-subtle bg-oreo-surface">
       <CodeBlockBody showLineNumbers={showLineNumbers} tokenized={tokenized} />
     </div>
   );
@@ -462,7 +480,7 @@ export const CodeBlockCopyButton = ({
         onCopy?.();
         timeoutRef.current = window.setTimeout(
           () => setIsCopied(false),
-          timeout,
+          timeout
         );
       }
     } catch (error) {
@@ -474,7 +492,7 @@ export const CodeBlockCopyButton = ({
     () => () => {
       window.clearTimeout(timeoutRef.current);
     },
-    [],
+    []
   );
 
   const Icon = isCopied ? CheckIcon : CopyIcon;
@@ -483,12 +501,11 @@ export const CodeBlockCopyButton = ({
     <Button
       className={cn("shrink-0", className)}
       onClick={copyToClipboard}
-      size="icon-sm"
-      type="button"
+      size="icon"
       variant="ghost"
       {...props}
     >
-      {children ?? <Icon size={13} />}
+      {children ?? <Icon size={14} />}
     </Button>
   );
 };
@@ -496,7 +513,7 @@ export const CodeBlockCopyButton = ({
 export type CodeBlockLanguageSelectorProps = ComponentProps<typeof Select>;
 
 export const CodeBlockLanguageSelector = (
-  props: CodeBlockLanguageSelectorProps,
+  props: CodeBlockLanguageSelectorProps
 ) => <Select {...props} />;
 
 export type CodeBlockLanguageSelectorTriggerProps = ComponentProps<
@@ -510,7 +527,7 @@ export const CodeBlockLanguageSelectorTrigger = ({
   <SelectTrigger
     className={cn(
       "h-7 border-none bg-transparent px-2 text-xs shadow-none",
-      className,
+      className
     )}
     size="sm"
     {...props}
@@ -522,7 +539,7 @@ export type CodeBlockLanguageSelectorValueProps = ComponentProps<
 >;
 
 export const CodeBlockLanguageSelectorValue = (
-  props: CodeBlockLanguageSelectorValueProps,
+  props: CodeBlockLanguageSelectorValueProps
 ) => <SelectValue {...props} />;
 
 export type CodeBlockLanguageSelectorContentProps = ComponentProps<
@@ -541,5 +558,5 @@ export type CodeBlockLanguageSelectorItemProps = ComponentProps<
 >;
 
 export const CodeBlockLanguageSelectorItem = (
-  props: CodeBlockLanguageSelectorItemProps,
+  props: CodeBlockLanguageSelectorItemProps
 ) => <SelectItem {...props} />;

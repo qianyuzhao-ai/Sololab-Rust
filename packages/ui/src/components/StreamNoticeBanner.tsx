@@ -1,5 +1,7 @@
-import { AlertCircle, Info, RefreshCw } from "lucide-react";
+import { AlertCircleIcon, InfoIcon, TriangleAlertIcon } from "lucide-react";
 import type { StreamNoticeInfo } from "@sololab/shared-types";
+import { cn } from "../lib/utils";
+import { Button } from "../ui/button";
 
 export interface StreamNoticeBannerProps {
   notice: StreamNoticeInfo;
@@ -13,94 +15,55 @@ export function StreamNoticeBanner({
   const isError = notice.severity === "error";
   const isWarn = notice.severity === "warning";
 
-  const bg = isError
-    ? "var(--color-status-danger-soft)"
-    : isWarn
-      ? "var(--color-status-warn-soft)"
-      : "var(--color-bg-card)";
-
-  const border = isError
-    ? "var(--color-border-danger)"
-    : isWarn
-      ? "var(--color-border-warn)"
-      : "var(--color-border-subtle)";
-
-  const accent = isError
-    ? "var(--color-status-danger)"
-    : isWarn
-      ? "var(--color-status-warn)"
-      : "var(--color-text-code-accent)";
-
+  if (isError)
+    return (
+      <div
+        role="alert"
+        className="flex min-w-0 flex-col gap-2 rounded-[14px] border border-oreo-border bg-oreo-base px-[15px] py-[13px] wrap-anywhere"
+      >
+        <strong className="flex min-h-7 items-center gap-[9px] text-sm font-medium">
+          <AlertCircleIcon className="size-4 shrink-0 text-status-error" />
+          {notice.title}
+        </strong>
+        {notice.description && (
+          <p className="min-h-[26px] text-[13px] leading-6 text-oreo-secondary">
+            {notice.description}
+          </p>
+        )}
+        {notice.actionLabel && onAction && (
+          <div className="flex h-8 items-center justify-end">
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-[26px] rounded-lg shadow-none"
+              onClick={() => onAction(notice)}
+            >
+              {notice.actionLabel}
+            </Button>
+          </div>
+        )}
+      </div>
+    );
   return (
     <div
-      role={isError ? "alert" : "status"}
-      style={{
-        padding: "10px 13px",
-        borderRadius: "10px",
-        border: `1px solid ${border}`,
-        background: bg,
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "space-between",
-        gap: "12px",
-      }}
+      className={cn(
+        "flex w-full items-center justify-between gap-3 rounded-oreo-card-sm px-3 py-2.5 text-xs",
+        isWarn
+          ? "bg-status-warning-subtle text-status-warning"
+          : "border border-oreo-border-subtle bg-oreo-elevated text-foreground",
+      )}
+      role="status"
     >
-      <div
-        style={{
-          display: "flex",
-          alignItems: "flex-start",
-          gap: "9px",
-          minWidth: 0,
-        }}
-      >
+      <div className="flex min-w-0 items-start gap-2">
         {isWarn ? (
-          <RefreshCw
-            size={14.5}
-            strokeWidth={1.8}
-            color={accent}
-            style={{ marginTop: "2px", flexShrink: 0 }}
-          />
-        ) : isError ? (
-          <AlertCircle
-            size={15}
-            strokeWidth={1.8}
-            color={accent}
-            style={{ marginTop: "2px", flexShrink: 0 }}
-          />
+          <TriangleAlertIcon className="mt-0.5 size-[15px] shrink-0" />
         ) : (
-          <Info
-            size={14.5}
-            strokeWidth={1.8}
-            color={accent}
-            style={{ marginTop: "2px", flexShrink: 0 }}
-          />
+          <InfoIcon className="mt-0.5 size-[15px] shrink-0 text-oreo-secondary" />
         )}
-
-        <div
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            gap: "2px",
-            minWidth: 0,
-          }}
-        >
-          <span
-            style={{
-              fontSize: "12.5px",
-              fontWeight: 500,
-              color: accent,
-            }}
-          >
-            {notice.title}
-          </span>
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <span className="leading-[18px] font-medium">{notice.title}</span>
           {notice.description ? (
-            <span
-              style={{
-                fontSize: "11.5px",
-                lineHeight: 1.45,
-                color: "var(--color-text-secondary)",
-              }}
-            >
+            <span className="leading-[18px] text-oreo-secondary">
               {notice.description}
             </span>
           ) : null}
@@ -108,18 +71,15 @@ export function StreamNoticeBanner({
       </div>
 
       {notice.actionLabel && onAction ? (
-        <button
-          type="button"
-          className="sl-btn"
+        <Button
+          className="h-6 shrink-0 rounded-oreo-control border-oreo-border-subtle bg-oreo-surface px-2.5 text-xs font-medium text-foreground shadow-none hover:bg-oreo-hover"
           onClick={() => onAction(notice)}
-          style={{
-            borderColor: border,
-            color: isError ? accent : "var(--color-text-primary)",
-            flexShrink: 0,
-          }}
+          size="xs"
+          type="button"
+          variant="outline"
         >
           {notice.actionLabel}
-        </button>
+        </Button>
       ) : null}
     </div>
   );

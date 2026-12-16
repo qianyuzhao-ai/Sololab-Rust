@@ -9,7 +9,7 @@ import {
 } from "../ui/collapsible";
 import { cn } from "../lib/utils";
 import type { LucideIcon } from "lucide-react";
-import { ChevronRightIcon, DotIcon, SearchIcon } from "lucide-react";
+import { BrainIcon, ChevronDownIcon, DotIcon } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { createContext, memo, useContext, useMemo } from "react";
 
@@ -19,14 +19,14 @@ interface ChainOfThoughtContextValue {
 }
 
 const ChainOfThoughtContext = createContext<ChainOfThoughtContextValue | null>(
-  null,
+  null
 );
 
 const useChainOfThought = () => {
   const context = useContext(ChainOfThoughtContext);
   if (!context) {
     throw new Error(
-      "ChainOfThought components must be used within ChainOfThought",
+      "ChainOfThought components must be used within ChainOfThought"
     );
   }
   return context;
@@ -55,55 +55,50 @@ export const ChainOfThought = memo(
 
     const chainOfThoughtContext = useMemo(
       () => ({ isOpen, setIsOpen }),
-      [isOpen, setIsOpen],
+      [isOpen, setIsOpen]
     );
 
     return (
       <ChainOfThoughtContext.Provider value={chainOfThoughtContext}>
-        <div className={cn("not-prose w-full", className)} {...props}>
+        <div className={cn("not-prose w-full space-y-4", className)} {...props}>
           {children}
         </div>
       </ChainOfThoughtContext.Provider>
     );
-  },
+  }
 );
 
 export type ChainOfThoughtHeaderProps = ComponentProps<
   typeof CollapsibleTrigger
-> & {
-  icon?: LucideIcon;
-};
+>;
 
 export const ChainOfThoughtHeader = memo(
-  ({
-    className,
-    icon: Icon = SearchIcon,
-    children,
-    ...props
-  }: ChainOfThoughtHeaderProps) => {
+  ({ className, children, ...props }: ChainOfThoughtHeaderProps) => {
     const { isOpen, setIsOpen } = useChainOfThought();
 
     return (
       <Collapsible onOpenChange={setIsOpen} open={isOpen}>
         <CollapsibleTrigger
           className={cn(
-            "inline-flex w-fit cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-0.5 -ml-1.5 text-muted-foreground text-[12.5px] font-medium transition-colors hover:bg-accent hover:text-foreground",
-            className,
+            "flex w-full items-center gap-2 text-muted-foreground text-sm transition-colors hover:text-foreground",
+            className
           )}
           {...props}
         >
-          <Icon className="size-3.5 shrink-0" />
-          <span className="text-left">{children ?? "Chain of Thought"}</span>
-          <ChevronRightIcon
+          <BrainIcon className="size-4" />
+          <span className="flex-1 text-left">
+            {children ?? "Chain of Thought"}
+          </span>
+          <ChevronDownIcon
             className={cn(
-              "size-3.5 shrink-0 transition-transform duration-150",
-              isOpen ? "rotate-90" : "rotate-0",
+              "size-4 transition-transform",
+              isOpen ? "rotate-180" : "rotate-0"
             )}
           />
         </CollapsibleTrigger>
       </Collapsible>
     );
-  },
+  }
 );
 
 export type ChainOfThoughtStepProps = ComponentProps<"div"> & {
@@ -131,22 +126,26 @@ export const ChainOfThoughtStep = memo(
   }: ChainOfThoughtStepProps) => (
     <div
       className={cn(
-        "flex items-center gap-2 text-xs",
+        "flex gap-2 text-sm",
         stepStatusStyles[status],
-        className,
+        "fade-in-0 slide-in-from-top-2 animate-in",
+        className
       )}
       {...props}
     >
-      <Icon className="size-3.5 shrink-0" />
-      <div className="min-w-0 flex-1 truncate">{label}</div>
-      {description && (
-        <div className="text-muted-foreground text-[11px] shrink-0">
-          {description}
-        </div>
-      )}
-      {children}
+      <div className="relative mt-0.5">
+        <Icon className="size-4" />
+        <div className="absolute top-7 bottom-0 left-1/2 -mx-px w-px bg-border" />
+      </div>
+      <div className="flex-1 space-y-2 overflow-hidden">
+        <div>{label}</div>
+        {description && (
+          <div className="text-muted-foreground text-xs">{description}</div>
+        )}
+        {children}
+      </div>
     </div>
-  ),
+  )
 );
 
 export type ChainOfThoughtSearchResultsProps = ComponentProps<"div">;
@@ -154,10 +153,10 @@ export type ChainOfThoughtSearchResultsProps = ComponentProps<"div">;
 export const ChainOfThoughtSearchResults = memo(
   ({ className, ...props }: ChainOfThoughtSearchResultsProps) => (
     <div
-      className={cn("flex flex-wrap items-center gap-1.5", className)}
+      className={cn("flex flex-wrap items-center gap-2", className)}
       {...props}
     />
-  ),
+  )
 );
 
 export type ChainOfThoughtSearchResultProps = ComponentProps<typeof Badge>;
@@ -165,13 +164,13 @@ export type ChainOfThoughtSearchResultProps = ComponentProps<typeof Badge>;
 export const ChainOfThoughtSearchResult = memo(
   ({ className, children, ...props }: ChainOfThoughtSearchResultProps) => (
     <Badge
-      className={cn("gap-1 px-2 py-0.5 font-mono font-normal text-[11px]", className)}
+      className={cn("gap-1 px-2 py-0.5 font-normal text-xs", className)}
       variant="secondary"
       {...props}
     >
       {children}
     </Badge>
-  ),
+  )
 );
 
 export type ChainOfThoughtContentProps = ComponentProps<
@@ -186,8 +185,9 @@ export const ChainOfThoughtContent = memo(
       <Collapsible open={isOpen}>
         <CollapsibleContent
           className={cn(
-            "mt-2 space-y-1.5 border-l-2 border-border pl-3.5 outline-none",
-            className,
+            "mt-2 space-y-3",
+            "data-[state=closed]:fade-out-0 data-[state=closed]:slide-out-to-top-2 data-[state=open]:slide-in-from-top-2 text-popover-foreground outline-none data-[state=closed]:animate-out data-[state=open]:animate-in",
+            className
           )}
           {...props}
         >
@@ -195,7 +195,22 @@ export const ChainOfThoughtContent = memo(
         </CollapsibleContent>
       </Collapsible>
     );
-  },
+  }
+);
+
+export type ChainOfThoughtImageProps = ComponentProps<"div"> & {
+  caption?: string;
+};
+
+export const ChainOfThoughtImage = memo(
+  ({ className, children, caption, ...props }: ChainOfThoughtImageProps) => (
+    <div className={cn("mt-2 space-y-2", className)} {...props}>
+      <div className="relative flex max-h-[22rem] items-center justify-center overflow-hidden rounded-lg bg-muted p-3">
+        {children}
+      </div>
+      {caption && <p className="text-muted-foreground text-xs">{caption}</p>}
+    </div>
+  )
 );
 
 ChainOfThought.displayName = "ChainOfThought";
@@ -204,3 +219,4 @@ ChainOfThoughtStep.displayName = "ChainOfThoughtStep";
 ChainOfThoughtSearchResults.displayName = "ChainOfThoughtSearchResults";
 ChainOfThoughtSearchResult.displayName = "ChainOfThoughtSearchResult";
 ChainOfThoughtContent.displayName = "ChainOfThoughtContent";
+ChainOfThoughtImage.displayName = "ChainOfThoughtImage";

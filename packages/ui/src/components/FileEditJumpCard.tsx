@@ -1,4 +1,6 @@
-import { ArrowUpRight, FilePenLine } from "lucide-react";
+import { ChevronRightIcon, FileCode2Icon } from "lucide-react";
+import { CommitFile, CommitFileInfo, CommitFilePath } from "../ai-elements/commit";
+import { Badge } from "../ui/badge";
 
 export interface FileEditJumpCardProps {
   filePath: string;
@@ -14,114 +16,44 @@ export function FileEditJumpCard({
   filePath,
   additions,
   deletions,
-  status,
   autoApproved = false,
   changeId,
   onJumpToDiff,
 }: FileEditJumpCardProps) {
-  const isRunning = status === "in_progress" || status === "pending";
-
   return (
-    <div
-      style={{
-        padding: "8px 12px",
-        borderRadius: "var(--radius-md)",
-        border: "1px solid var(--color-border-subtle)",
-        background: "var(--color-bg-card)",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "space-between",
-        gap: "12px",
-      }}
+    <button
+      className="group w-full cursor-pointer rounded-oreo-card-sm border border-oreo-border-subtle bg-oreo-elevated px-3 py-[9px] text-left transition-colors hover:border-oreo-border hover:bg-oreo-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20"
+      onClick={() => onJumpToDiff?.(filePath, changeId)}
+      type="button"
     >
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: "8px",
-          minWidth: 0,
-          flex: 1,
-        }}
-      >
-        <FilePenLine
-          size={14}
-          strokeWidth={1.75}
-          color="var(--color-text-secondary)"
-          style={{ flexShrink: 0 }}
-        />
-        <code
-          style={{
-            fontFamily: "var(--font-mono)",
-            fontSize: "12.5px",
-            fontWeight: 500,
-            color: "var(--color-text-primary)",
-            overflow: "hidden",
-            textOverflow: "ellipsis",
-            whiteSpace: "nowrap",
-          }}
-        >
-          {filePath}
-        </code>
-
-        {typeof additions === "number" || typeof deletions === "number" ? (
-          <span
-            className="tabular-nums"
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: "6px",
-              fontFamily: "var(--font-mono)",
-              fontSize: "11.5px",
-              fontWeight: 500,
-              flexShrink: 0,
-            }}
-          >
-            <span style={{ color: "var(--color-status-ready)" }}>
-              +{additions ?? 0}
+      <CommitFile className="p-0 hover:bg-transparent">
+        <CommitFileInfo className="gap-2">
+          <FileCode2Icon className="size-3.5 shrink-0 text-oreo-secondary" />
+          <CommitFilePath className="font-mono text-xs leading-[18px] text-foreground">
+            {filePath}
+          </CommitFilePath>
+          {typeof additions === "number" && additions > 0 ? (
+            <span className="tabular-nums font-mono text-[11px] leading-4 text-status-success">
+              +{additions}
             </span>
-            <span style={{ color: "var(--color-status-danger)" }}>
-              -{deletions ?? 0}
+          ) : null}
+          {typeof deletions === "number" && deletions > 0 ? (
+            <span className="tabular-nums font-mono text-[11px] leading-4 text-status-error">
+              -{deletions}
             </span>
-          </span>
-        ) : null}
+          ) : null}
+          {autoApproved ? (
+            <Badge className="h-[18px] px-1.5 text-[10px]" variant="mint">
+              Auto
+            </Badge>
+          ) : null}
+        </CommitFileInfo>
 
-        {isRunning ? <span className="sl-streaming-dot" /> : null}
-      </div>
-
-      <div
-        style={{
-          display: "inline-flex",
-          alignItems: "center",
-          gap: "8px",
-          flexShrink: 0,
-        }}
-      >
-        {autoApproved ? (
-          <span
-            style={{
-              padding: "2px 7px",
-              borderRadius: "5px",
-              background: "var(--color-status-ready-soft)",
-              color: "var(--color-status-ready)",
-              fontFamily: "var(--font-mono)",
-              fontSize: "10.5px",
-              fontWeight: 500,
-            }}
-          >
-            Auto-approved
-          </span>
-        ) : null}
-
-        <button
-          type="button"
-          className="sl-btn"
-          onClick={() => onJumpToDiff?.(filePath, changeId)}
-          style={{ minHeight: "26px", padding: "3px 9px", fontSize: "11.5px" }}
-        >
+        <div className="flex shrink-0 items-center gap-0.5 text-xs font-medium text-oreo-secondary transition-colors group-hover:text-foreground">
           <span>在右栏查看变更</span>
-          <ArrowUpRight size={12.5} strokeWidth={1.8} />
-        </button>
-      </div>
-    </div>
+          <ChevronRightIcon className="size-[13px] text-oreo-tertiary transition-transform group-hover:translate-x-0.5 group-hover:text-foreground" />
+        </div>
+      </CommitFile>
+    </button>
   );
 }

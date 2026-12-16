@@ -51,31 +51,30 @@ export const Context = ({
 }: ContextProps) => {
   const contextValue = useMemo(
     () => ({ maxTokens, modelId, usage, usedTokens }),
-    [maxTokens, modelId, usage, usedTokens],
+    [maxTokens, modelId, usage, usedTokens]
   );
 
   return (
     <ContextContext.Provider value={contextValue}>
-      <HoverCard closeDelay={80} openDelay={80} {...props} />
+      <HoverCard closeDelay={0} openDelay={0} {...props} />
     </ContextContext.Provider>
   );
 };
 
 export const ContextIcon = () => {
   const { usedTokens, maxTokens } = useContextValue();
-  const safeMax = Math.max(1, maxTokens);
   const circumference = 2 * Math.PI * ICON_RADIUS;
-  const usedPercent = Math.min(1, Math.max(0, usedTokens / safeMax));
+  const usedPercent = usedTokens / maxTokens;
   const dashOffset = circumference * (1 - usedPercent);
 
   return (
     <svg
       aria-label="Model context usage"
-      height="16"
+      height="20"
       role="img"
       style={{ color: "currentcolor" }}
       viewBox={`0 0 ${ICON_VIEWBOX} ${ICON_VIEWBOX}`}
-      width="16"
+      width="20"
     >
       <circle
         cx={ICON_CENTER}
@@ -90,7 +89,7 @@ export const ContextIcon = () => {
         cx={ICON_CENTER}
         cy={ICON_CENTER}
         fill="none"
-        opacity="0.85"
+        opacity="0.7"
         r={ICON_RADIUS}
         stroke="currentColor"
         strokeDasharray={`${circumference} ${circumference}`}
@@ -107,8 +106,7 @@ export type ContextTriggerProps = ComponentProps<typeof Button>;
 
 export const ContextTrigger = ({ children, ...props }: ContextTriggerProps) => {
   const { usedTokens, maxTokens } = useContextValue();
-  const safeMax = Math.max(1, maxTokens);
-  const usedPercent = Math.min(1, Math.max(0, usedTokens / safeMax));
+  const usedPercent = usedTokens / maxTokens;
   const renderedPercent = new Intl.NumberFormat("en-US", {
     maximumFractionDigits: 1,
     style: "percent",
@@ -117,8 +115,8 @@ export const ContextTrigger = ({ children, ...props }: ContextTriggerProps) => {
   return (
     <HoverCardTrigger asChild>
       {children ?? (
-        <Button size="sm" type="button" variant="ghost" {...props}>
-          <span className="font-medium text-muted-foreground tabular-nums">
+        <Button type="button" variant="ghost" {...props}>
+          <span className="font-medium text-muted-foreground">
             {renderedPercent}
           </span>
           <ContextIcon />
@@ -135,7 +133,7 @@ export const ContextContent = ({
   ...props
 }: ContextContentProps) => (
   <HoverCardContent
-    className={cn("min-w-60 divide-y divide-border overflow-hidden p-0", className)}
+    className={cn("min-w-60 divide-y overflow-hidden p-0", className)}
     {...props}
   />
 );
@@ -148,8 +146,7 @@ export const ContextContentHeader = ({
   ...props
 }: ContextContentHeaderProps) => {
   const { usedTokens, maxTokens } = useContextValue();
-  const safeMax = Math.max(1, maxTokens);
-  const usedPercent = Math.min(1, Math.max(0, usedTokens / safeMax));
+  const usedPercent = usedTokens / maxTokens;
   const displayPct = new Intl.NumberFormat("en-US", {
     maximumFractionDigits: 1,
     style: "percent",
@@ -166,12 +163,14 @@ export const ContextContentHeader = ({
       {children ?? (
         <>
           <div className="flex items-center justify-between gap-3 text-xs">
-            <span className="font-semibold tabular-nums">{displayPct}</span>
-            <span className="font-mono text-muted-foreground tabular-nums">
+            <p>{displayPct}</p>
+            <p className="font-mono text-muted-foreground">
               {used} / {total}
-            </span>
+            </p>
           </div>
-          <Progress className="bg-muted" value={usedPercent * PERCENT_MAX} />
+          <div className="space-y-2">
+            <Progress className="bg-muted" value={usedPercent * PERCENT_MAX} />
+          </div>
         </>
       )}
     </div>
@@ -185,7 +184,7 @@ export const ContextContentBody = ({
   className,
   ...props
 }: ContextContentBodyProps) => (
-  <div className={cn("w-full space-y-1.5 p-3", className)} {...props}>
+  <div className={cn("w-full p-3", className)} {...props}>
     {children}
   </div>
 );
@@ -215,15 +214,15 @@ export const ContextContentFooter = ({
   return (
     <div
       className={cn(
-        "flex w-full items-center justify-between gap-3 bg-secondary/70 px-3 py-2 text-xs",
-        className,
+        "flex w-full items-center justify-between gap-3 bg-secondary p-3 text-xs",
+        className
       )}
       {...props}
     >
       {children ?? (
         <>
           <span className="text-muted-foreground">Total cost</span>
-          <span className="tabular-nums">{totalCost}</span>
+          <span>{totalCost}</span>
         </>
       )}
     </div>
@@ -237,7 +236,7 @@ const TokensWithCost = ({
   tokens?: number;
   costText?: string;
 }) => (
-  <span className="font-mono tabular-nums">
+  <span>
     {tokens === undefined
       ? "—"
       : new Intl.NumberFormat("en-US", {
@@ -273,13 +272,10 @@ export const ContextInputUsage = ({
         usage: { input: inputTokens, output: 0 },
       }).costUSD?.totalUSD
     : undefined;
-  const inputCostText =
-    inputCost !== undefined
-      ? new Intl.NumberFormat("en-US", {
-          currency: "USD",
-          style: "currency",
-        }).format(inputCost)
-      : undefined;
+  const inputCostText = new Intl.NumberFormat("en-US", {
+    currency: "USD",
+    style: "currency",
+  }).format(inputCost ?? 0);
 
   return (
     <div
@@ -316,13 +312,10 @@ export const ContextOutputUsage = ({
         usage: { input: 0, output: outputTokens },
       }).costUSD?.totalUSD
     : undefined;
-  const outputCostText =
-    outputCost !== undefined
-      ? new Intl.NumberFormat("en-US", {
-          currency: "USD",
-          style: "currency",
-        }).format(outputCost)
-      : undefined;
+  const outputCostText = new Intl.NumberFormat("en-US", {
+    currency: "USD",
+    style: "currency",
+  }).format(outputCost ?? 0);
 
   return (
     <div
@@ -359,13 +352,10 @@ export const ContextReasoningUsage = ({
         usage: { reasoningTokens },
       }).costUSD?.totalUSD
     : undefined;
-  const reasoningCostText =
-    reasoningCost !== undefined
-      ? new Intl.NumberFormat("en-US", {
-          currency: "USD",
-          style: "currency",
-        }).format(reasoningCost)
-      : undefined;
+  const reasoningCostText = new Intl.NumberFormat("en-US", {
+    currency: "USD",
+    style: "currency",
+  }).format(reasoningCost ?? 0);
 
   return (
     <div
@@ -402,13 +392,10 @@ export const ContextCacheUsage = ({
         usage: { cacheReads: cacheTokens, input: 0, output: 0 },
       }).costUSD?.totalUSD
     : undefined;
-  const cacheCostText =
-    cacheCost !== undefined
-      ? new Intl.NumberFormat("en-US", {
-          currency: "USD",
-          style: "currency",
-        }).format(cacheCost)
-      : undefined;
+  const cacheCostText = new Intl.NumberFormat("en-US", {
+    currency: "USD",
+    style: "currency",
+  }).format(cacheCost ?? 0);
 
   return (
     <div

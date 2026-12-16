@@ -1,19 +1,30 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import {
-  Activity,
-  AlertCircle,
-  Check,
-  CheckCircle2,
-  Copy,
-  Download,
-  ExternalLink,
-  Plus,
-  RefreshCw,
-  ShieldCheck,
-  Trash2,
-  X,
+  ActivityIcon,
+  AlertCircleIcon,
+  CheckCircle2Icon,
+  CheckIcon,
+  CopyIcon,
+  DownloadIcon,
+  ExternalLinkIcon,
+  PlusIcon,
+  RefreshCwIcon,
+  ShieldCheckIcon,
+  Trash2Icon,
 } from "lucide-react";
-import { ProviderMonogram, providerKey } from "@sololab/ui";
+import {
+  Badge,
+  Button,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  Input,
+  ProviderMonogram,
+  cn,
+  providerKey,
+} from "@sololab/ui";
 import type {
   AgentHealthStatus,
   CustomAgentConfig,
@@ -38,29 +49,20 @@ export function DoctorModal({
   onClose,
 }: DoctorModalProps) {
   const [probingKeys, setProbingKeys] = useState<Record<string, boolean>>({});
-  const [installingPkg, setInstallingPkg] = useState<Record<string, boolean>>({});
+  const [installingPkg, setInstallingPkg] = useState<Record<string, boolean>>(
+    {},
+  );
   const [batchChecking, setBatchChecking] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
-  const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(
-    null,
-  );
+  const [notice, setNotice] = useState<{
+    kind: "ok" | "err";
+    text: string;
+  } | null>(null);
 
-  // Custom ACP Agent form
   const [showCustomForm, setShowCustomForm] = useState(false);
   const [customName, setCustomName] = useState("");
   const [customCmd, setCustomCmd] = useState("");
   const [customArgs, setCustomArgs] = useState("");
-
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, onClose]);
-
-  if (!open) return null;
 
   const handleProbeSingle = async (agent: AgentHealthStatus) => {
     const key = providerKey(agent.provider);
@@ -168,14 +170,12 @@ export function DoctorModal({
     const cmd = customCmd.trim();
     if (!name || !cmd) return;
 
-    const id = name
-      .toLowerCase()
-      .replace(/[^a-z0-9_-]+/g, "-")
-      .replace(/^-+|-+$/g, "") || crypto.randomUUID().slice(0, 8);
-    const args = customArgs
-      .trim()
-      .split(/\s+/)
-      .filter(Boolean);
+    const id =
+      name
+        .toLowerCase()
+        .replace(/[^a-z0-9_-]+/g, "-")
+        .replace(/^-+|-+$/g, "") || crypto.randomUUID().slice(0, 8);
+    const args = customArgs.trim().split(/\s+/).filter(Boolean);
 
     const cfg: CustomAgentConfig = {
       id,
@@ -206,129 +206,65 @@ export function DoctorModal({
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="CLI 与 ACP 环境健康中心"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-      style={{
-        position: "fixed",
-        inset: 0,
-        zIndex: "var(--z-modal)" as unknown as number,
-        background: "rgba(0, 0, 0, 0.38)",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        padding: "24px",
-      }}
-    >
-      <div
-        style={{
-          width: "100%",
-          maxWidth: "700px",
-          maxHeight: "86vh",
-          borderRadius: "var(--radius-lg)",
-          background: "var(--color-bg-elevated)",
-          border: "1px solid var(--color-border-strong)",
-          boxShadow: "var(--shadow-popover)",
-          display: "flex",
-          flexDirection: "column",
-          overflow: "hidden",
-        }}
-      >
-        {/* Modal Header */}
-        <div
-          style={{
-            padding: "16px 20px",
-            borderBottom: "1px solid var(--color-border-subtle)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: "12px",
-          }}
-        >
-          <div style={{ display: "flex", flexDirection: "column", gap: "3px" }}>
-            <div style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
-              <ShieldCheck size={17} strokeWidth={1.75} />
-              <h2 style={{ margin: 0, fontSize: "15px", fontWeight: 600 }}>
-                CLI 与 ACP 环境健康中心
-              </h2>
-            </div>
-            <span style={{ fontSize: "12px", color: "var(--color-text-secondary)" }}>
+    <Dialog onOpenChange={(next) => !next && onClose()} open={open}>
+      <DialogContent className="flex max-h-[86vh] max-w-[700px] flex-col gap-0 overflow-hidden p-0">
+        {/* Header */}
+        <div className="flex items-center justify-between gap-3 border-b border-oreo-border-subtle px-5 py-4 pr-12">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <ShieldCheckIcon className="size-4 text-foreground" />
+              <span>CLI 与 ACP 环境健康中心</span>
+            </DialogTitle>
+            <DialogDescription>
               100% 标准 ACP stdio 子进程通信 · 零 Token 提取 · 适配器隔离安装不污染全局环境
-            </span>
-          </div>
+            </DialogDescription>
+          </DialogHeader>
 
-          <div style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
-            <button
-              type="button"
-              className="sl-btn sl-btn-primary"
-              disabled={batchChecking}
-              onClick={() => void handleBatchVerify()}
-            >
-              <RefreshCw size={13.5} strokeWidth={1.75} />
-              <span>{batchChecking ? "自检中…" : "全量刷新与握手自检"}</span>
-            </button>
-
-            <button
-              type="button"
-              className="sl-icon-btn"
-              aria-label="关闭环境健康中心"
-              onClick={onClose}
-            >
-              <X size={16} strokeWidth={1.75} />
-            </button>
-          </div>
+          <Button
+            disabled={batchChecking}
+            onClick={() => void handleBatchVerify()}
+            size="sm"
+            type="button"
+          >
+            <RefreshCwIcon
+              className={cn("size-3.5", batchChecking && "animate-spin")}
+            />
+            <span>{batchChecking ? "自检中…" : "全量刷新与自检"}</span>
+          </Button>
         </div>
 
-        {/* Notice Banner */}
+        {/* Status Notice */}
         {notice ? (
           <div
+            className={cn(
+              "flex items-center gap-2 border-b border-oreo-border-subtle px-5 py-2.5 text-xs",
+              notice.kind === "err"
+                ? "bg-status-error-subtle text-status-error"
+                : "bg-oreo-elevated text-foreground",
+            )}
             role={notice.kind === "err" ? "alert" : "status"}
-            style={{
-              padding: "9px 20px",
-              borderBottom: "1px solid var(--color-border-subtle)",
-              background:
-                notice.kind === "err"
-                  ? "var(--color-status-danger-soft)"
-                  : "var(--color-bg-subtle)",
-              color:
-                notice.kind === "err"
-                  ? "var(--color-status-danger)"
-                  : "var(--color-text-primary)",
-              display: "flex",
-              alignItems: "center",
-              gap: "8px",
-              fontSize: "12.5px",
-            }}
           >
             {notice.kind === "err" ? (
-              <AlertCircle size={15} strokeWidth={1.75} style={{ flexShrink: 0 }} />
+              <AlertCircleIcon className="size-4 shrink-0" />
             ) : (
-              <CheckCircle2
-                size={15}
-                strokeWidth={1.75}
-                color="var(--color-status-ready)"
-                style={{ flexShrink: 0 }}
-              />
+              <CheckCircle2Icon className="size-4 shrink-0 text-status-success" />
             )}
-            <span style={{ flex: 1, wordBreak: "break-word" }}>{notice.text}</span>
+            <span className="flex-1 break-words">{notice.text}</span>
           </div>
         ) : null}
 
         {/* Agent Cards Body */}
-        <div
-          style={{
-            flex: 1,
-            overflowY: "auto",
-            padding: "16px 20px",
-            display: "flex",
-            flexDirection: "column",
-            gap: "12px",
-          }}
-        >
+        <div className="sl-code-scroll flex flex-1 flex-col gap-3 overflow-y-auto px-5 py-4">
+          {agents.length === 0 ? (
+            <div className="rounded-oreo-card-sm border border-dashed border-oreo-border p-5 text-center text-xs text-oreo-secondary">
+              当前处于浏览器前端预览模式（无 Tauri 宿主进程）。启动{" "}
+              <code className="rounded bg-oreo-subtle px-1 py-0.5 font-mono text-[11px]">
+                pnpm dev
+              </code>{" "}
+              后可自动探测本机 AGY / Codex / Grok / Pi CLI 与 ACP 握手状态。
+            </div>
+          ) : null}
+
           {agents.map((agent) => {
             const key = providerKey(agent.provider);
             const isProbing = Boolean(probingKeys[key]);
@@ -336,16 +272,16 @@ export function DoctorModal({
             const isInstalling = pkg ? Boolean(installingPkg[pkg]) : false;
             const isCustom = typeof agent.provider !== "string";
 
-            const dotColor =
+            const badgeVariant =
               agent.handshakeOk === true
-                ? "var(--color-status-ready)"
+                ? "mint"
                 : agent.handshakeOk === false
-                  ? "var(--color-status-danger)"
+                  ? "destructive"
                   : agent.acpReady
-                    ? "var(--color-status-ready)"
+                    ? "mint"
                     : agent.cliInstalled
-                      ? "var(--color-status-warn)"
-                      : "var(--color-text-muted)";
+                      ? "orange"
+                      : "secondary";
 
             const badgeLabel =
               agent.handshakeOk === true
@@ -360,198 +296,148 @@ export function DoctorModal({
 
             return (
               <div
+                className="flex flex-col gap-2.5 rounded-oreo-card-sm border border-oreo-border-subtle bg-oreo-base p-3.5"
                 key={key}
-                style={{
-                  padding: "13px 15px",
-                  borderRadius: "var(--radius-md)",
-                  border: "1px solid var(--color-border-subtle)",
-                  background: "var(--color-bg-canvas)",
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "10px",
-                }}
               >
-                {/* Top row: name + status pill */}
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: "12px",
-                  }}
-                >
-                  <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                    <ProviderMonogram provider={agent.provider} size={24} />
-                    <div style={{ display: "flex", flexDirection: "column", gap: "1px" }}>
-                      <span style={{ fontSize: "13.5px", fontWeight: 600 }}>
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <ProviderMonogram provider={agent.provider} size={22} />
+                    <div className="flex min-w-0 flex-col gap-0.5">
+                      <span className="truncate text-[13.5px] font-semibold text-foreground">
                         {agent.displayName}
                       </span>
-                      <span
-                        style={{
-                          fontSize: "11.5px",
-                          color: "var(--color-text-secondary)",
-                        }}
-                      >
+                      <span className="truncate text-[11.5px] text-oreo-secondary">
                         {agent.diagnosticMessage || "等待环境检测"}
                       </span>
                     </div>
                   </div>
 
-                  <span
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: "6px",
-                      fontSize: "12px",
-                      fontWeight: 500,
-                      color: "var(--color-text-secondary)",
-                      whiteSpace: "nowrap",
-                    }}
-                  >
-                    <span
-                      style={{
-                        width: "7px",
-                        height: "7px",
-                        borderRadius: "999px",
-                        background: dotColor,
-                      }}
-                    />
-                    {badgeLabel}
-                  </span>
+                  <Badge variant={badgeVariant}>{badgeLabel}</Badge>
                 </div>
 
                 {/* Metadata Grid */}
-                <div
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
-                    gap: "6px 14px",
-                    padding: "8px 10px",
-                    borderRadius: "var(--radius-sm)",
-                    background: "var(--color-bg-subtle)",
-                    fontSize: "11.5px",
-                    fontFamily: "var(--font-mono)",
-                    color: "var(--color-text-secondary)",
-                  }}
-                >
-                  <div style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                    <span style={{ color: "var(--color-text-muted)" }}>CLI 路径: </span>
+                <div className="grid grid-cols-1 gap-x-4 gap-y-1.5 rounded-oreo-control bg-oreo-elevated px-3 py-2 font-mono text-[11px] text-oreo-secondary sm:grid-cols-2">
+                  <div className="truncate">
+                    <span className="text-oreo-tertiary">CLI 路径: </span>
                     {agent.cliPath || "未找到"}
                   </div>
-                  <div style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                    <span style={{ color: "var(--color-text-muted)" }}>CLI 版本: </span>
+                  <div className="truncate">
+                    <span className="text-oreo-tertiary">CLI 版本: </span>
                     {agent.cliVersion || "—"}
                   </div>
-                  <div style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                    <span style={{ color: "var(--color-text-muted)" }}>ACP 命令: </span>
+                  <div className="truncate">
+                    <span className="text-oreo-tertiary">ACP 命令: </span>
                     {[agent.acpCommand, ...agent.acpArgs].join(" ")}
                   </div>
-                  <div style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                    <span style={{ color: "var(--color-text-muted)" }}>ACP 服务: </span>
+                  <div className="truncate">
+                    <span className="text-oreo-tertiary">ACP 服务: </span>
                     {agent.agentServerName
                       ? `${agent.agentServerName}${agent.agentServerVersion ? ` v${agent.agentServerVersion}` : ""}`
                       : agent.acpResolvedPath || "未验证"}
                   </div>
                 </div>
 
-                {/* Action Row */}
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    flexWrap: "wrap",
-                    gap: "8px",
-                  }}
-                >
-                  <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "6px" }}>
+                {/* Actions */}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     {pkg && !agent.acpReady ? (
-                      <button
-                        type="button"
-                        className="sl-btn sl-btn-primary"
+                      <Button
                         disabled={isInstalling}
                         onClick={() => void handleInstallAdapter(agent)}
+                        size="sm"
+                        type="button"
                       >
-                        <Download size={13} strokeWidth={1.75} />
+                        <DownloadIcon className="size-3.5" />
                         <span>
-                          {isInstalling ? `正在安装 ${pkg}…` : `一键隔离安装 ${pkg}`}
+                          {isInstalling
+                            ? `正在安装 ${pkg}…`
+                            : `一键隔离安装 ${pkg}`}
                         </span>
-                      </button>
+                      </Button>
                     ) : null}
 
-                    <button
-                      type="button"
-                      className="sl-btn"
+                    <Button
                       disabled={!agent.acpReady || isProbing}
                       onClick={() => void handleProbeSingle(agent)}
+                      size="sm"
+                      type="button"
+                      variant="outline"
                     >
-                      <Activity size={13} strokeWidth={1.75} />
+                      <ActivityIcon className="size-3.5" />
                       <span>{isProbing ? "握手中…" : "测试 ACP 握手"}</span>
-                    </button>
+                    </Button>
 
                     {pkg && agent.acpReady ? (
-                      <button
-                        type="button"
-                        className="sl-btn sl-btn-ghost"
+                      <Button
                         disabled={isInstalling}
                         onClick={() => void handleInstallAdapter(agent)}
+                        size="sm"
+                        type="button"
+                        variant="ghost"
                       >
-                        <Download size={12.5} strokeWidth={1.75} />
+                        <DownloadIcon className="size-3" />
                         <span>{isInstalling ? "更新中…" : "更新桥接器"}</span>
-                      </button>
+                      </Button>
                     ) : null}
                   </div>
 
-                  <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                  <div className="flex items-center gap-1.5">
                     {agent.loginCommandHint ? (
                       <>
-                        <button
-                          type="button"
-                          className="sl-btn sl-btn-ghost"
+                        <Button
                           onClick={() =>
                             handleCopyLogin(key, agent.loginCommandHint!)
                           }
+                          size="sm"
                           title={`复制官方登录命令: ${agent.loginCommandHint}`}
+                          type="button"
+                          variant="ghost"
                         >
                           {copiedKey === key ? (
                             <>
-                              <Check size={12.5} strokeWidth={2} />
-                              <span>已复制 `{agent.loginCommandHint}`</span>
+                              <CheckIcon className="size-3 text-status-success" />
+                              <span>已复制</span>
                             </>
                           ) : (
                             <>
-                              <Copy size={12.5} strokeWidth={1.75} />
-                              <span>`{agent.loginCommandHint}`</span>
+                              <CopyIcon className="size-3" />
+                              <span className="font-mono text-[11px]">
+                                {agent.loginCommandHint}
+                              </span>
                             </>
                           )}
-                        </button>
-                        <button
-                          type="button"
-                          className="sl-btn"
+                        </Button>
+                        <Button
                           onClick={() =>
-                            void handleOpenTerminalLogin(agent.loginCommandHint!)
+                            void handleOpenTerminalLogin(
+                              agent.loginCommandHint!,
+                            )
                           }
+                          size="sm"
                           title="打开 macOS 终端运行官方 CLI 登录流程"
+                          type="button"
+                          variant="outline"
                         >
-                          <ExternalLink size={12.5} strokeWidth={1.75} />
+                          <ExternalLinkIcon className="size-3" />
                           <span>终端登录</span>
-                        </button>
+                        </Button>
                       </>
                     ) : null}
 
                     {isCustom && typeof agent.provider !== "string" ? (
-                      <button
-                        type="button"
-                        className="sl-btn sl-btn-danger"
+                      <Button
                         onClick={() =>
                           void handleRemoveCustom(
                             (agent.provider as { custom: string }).custom,
                           )
                         }
+                        size="sm"
+                        type="button"
+                        variant="destructive"
                       >
-                        <Trash2 size={12.5} strokeWidth={1.75} />
+                        <Trash2Icon className="size-3" />
                         <span>移除</span>
-                      </button>
+                      </Button>
                     ) : null}
                   </div>
                 </div>
@@ -559,87 +445,62 @@ export function DoctorModal({
             );
           })}
 
-          {/* Custom ACP Agent Registration */}
-          <div
-            style={{
-              padding: "12px 14px",
-              borderRadius: "var(--radius-md)",
-              border: "1px dashed var(--color-border-strong)",
-              display: "flex",
-              flexDirection: "column",
-              gap: "10px",
-            }}
-          >
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-              }}
-            >
-              <span style={{ fontSize: "12.5px", fontWeight: 500 }}>
+          {/* Custom ACP Agent Extension */}
+          <div className="flex flex-col gap-2.5 rounded-oreo-card-sm border border-dashed border-oreo-border p-3.5">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-foreground">
                 自定义 ACP Agent 扩展
               </span>
-              <button
-                type="button"
-                className="sl-btn"
+              <Button
                 onClick={() => setShowCustomForm((v) => !v)}
+                size="sm"
+                type="button"
+                variant="outline"
               >
-                <Plus size={13} strokeWidth={1.75} />
+                <PlusIcon className="size-3.5" />
                 <span>{showCustomForm ? "收起" : "添加自定义 ACP 引擎"}</span>
-              </button>
+              </Button>
             </div>
 
             {showCustomForm ? (
               <form
+                className="grid grid-cols-1 items-end gap-2 sm:grid-cols-[1fr_1fr_1fr_auto]"
                 onSubmit={handleAddCustomAgent}
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "1fr 1fr 1fr auto",
-                  gap: "8px",
-                  alignItems: "end",
-                }}
               >
-                <label style={{ display: "flex", flexDirection: "column", gap: "4px", fontSize: "11.5px" }}>
+                <label className="flex flex-col gap-1 text-[11px] text-oreo-secondary">
                   <span>显示名称</span>
-                  <input
-                    type="text"
-                    className="sl-input"
-                    placeholder="如 Claude ACP"
-                    value={customName}
+                  <Input
                     onChange={(e) => setCustomName(e.target.value)}
+                    placeholder="如 Claude ACP"
                     required
+                    value={customName}
                   />
                 </label>
-                <label style={{ display: "flex", flexDirection: "column", gap: "4px", fontSize: "11.5px" }}>
+                <label className="flex flex-col gap-1 text-[11px] text-oreo-secondary">
                   <span>可执行程序</span>
-                  <input
-                    type="text"
-                    className="sl-input"
-                    placeholder="如 claude-code-acp"
-                    value={customCmd}
+                  <Input
                     onChange={(e) => setCustomCmd(e.target.value)}
+                    placeholder="如 claude-code-acp"
                     required
+                    value={customCmd}
                   />
                 </label>
-                <label style={{ display: "flex", flexDirection: "column", gap: "4px", fontSize: "11.5px" }}>
+                <label className="flex flex-col gap-1 text-[11px] text-oreo-secondary">
                   <span>启动参数（可选）</span>
-                  <input
-                    type="text"
-                    className="sl-input"
+                  <Input
+                    onChange={(e) => setCustomArgs(e.target.value)}
                     placeholder="如 --stdio"
                     value={customArgs}
-                    onChange={(e) => setCustomArgs(e.target.value)}
                   />
                 </label>
-                <button type="submit" className="sl-btn sl-btn-primary">
+                <Button size="sm" type="submit">
                   保存
-                </button>
+                </Button>
               </form>
             ) : null}
           </div>
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }

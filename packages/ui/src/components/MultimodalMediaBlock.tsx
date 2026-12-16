@@ -1,235 +1,64 @@
-import { FileText, Volume2 } from "lucide-react";
+import { FileTextIcon, ImageIcon, Volume2Icon } from "lucide-react";
 import type { MultimodalStreamItem } from "@sololab/shared-types";
 
 export interface MultimodalMediaBlockProps {
   items: MultimodalStreamItem[];
+  onOpenItem?: (item: MultimodalStreamItem) => void;
 }
 
-export function MultimodalMediaBlock({ items }: MultimodalMediaBlockProps) {
+export function MultimodalMediaBlock({
+  items,
+  onOpenItem,
+}: MultimodalMediaBlockProps) {
   if (items.length === 0) return null;
 
-  const images = items.filter((i) => i.type === "image");
-  const capsules = items.filter((i) => i.type !== "image");
-
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-      {images.map((img) => {
-        if (img.type !== "image") return null;
-        return (
-          <div
-            key={img.id}
-            style={{
-              borderRadius: "12px",
-              border: "1px solid var(--color-border-subtle)",
-              background: "var(--color-bg-card)",
-              overflow: "hidden",
-            }}
-          >
-            {img.dataUrl ? (
-              <img
-                src={img.dataUrl}
-                alt={img.title}
-                style={{
-                  display: "block",
-                  width: "100%",
-                  maxHeight: "280px",
-                  objectFit: "contain",
-                  background: "var(--color-bg-code)",
-                }}
-              />
-            ) : (
-              <div
-                style={{
-                  padding: "22px 24px",
-                  background: "var(--color-bg-code)",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: "14px",
-                  flexWrap: "wrap",
-                }}
-              >
-                {(
-                  img.diagramNodes ?? [
-                    { title: "CLI Stdio", subtitle: "NDJSON Stream" },
-                    { title: "ACP Multiplexer", subtitle: "Session Router", active: true },
-                    { title: "Main Stage UI", subtitle: "Reactive Store" },
-                  ]
-                ).map((node, idx, arr) => (
-                  <div
-                    key={node.title}
-                    style={{ display: "inline-flex", alignItems: "center", gap: "14px" }}
-                  >
-                    <div
-                      style={{
-                        padding: "9px 14px",
-                        borderRadius: "8px",
-                        background: "var(--color-bg-card)",
-                        border: `1px solid ${
-                          node.active
-                            ? "var(--color-border-strong)"
-                            : "var(--color-border-subtle)"
-                        }`,
-                        textAlign: "center",
-                      }}
-                    >
-                      <div
-                        style={{
-                          fontFamily: "var(--font-mono)",
-                          fontSize: "11.5px",
-                          fontWeight: 600,
-                          color: node.active
-                            ? "var(--color-text-code-accent)"
-                            : "var(--color-text-primary)",
-                        }}
-                      >
-                        {node.title}
-                      </div>
-                      <div
-                        style={{
-                          fontSize: "10.5px",
-                          color: "var(--color-text-muted)",
-                          marginTop: "2px",
-                        }}
-                      >
-                        {node.subtitle}
-                      </div>
-                    </div>
-                    {idx < arr.length - 1 ? (
-                      <span
-                        style={{
-                          fontFamily: "var(--font-mono)",
-                          fontSize: "13px",
-                          color: "var(--color-text-muted)",
-                        }}
-                      >
-                        →
-                      </span>
-                    ) : null}
-                  </div>
-                ))}
-              </div>
-            )}
+    <div className="grid w-full grid-cols-1 gap-[11px] sm:grid-cols-3">
+      {items.map((item) => {
+        const title = item.type === "image" ? item.title : item.name;
+        const subtitle =
+          item.type === "image"
+            ? `${item.mimeType}${item.sourceLabel ? ` · ${item.sourceLabel.replace(/^由\s*/, "")}` : ""}`
+            : item.type === "resource_link"
+              ? (item.meta ?? "resource_link")
+              : (item.durationLabel ?? "audio/wav");
 
-            <div
-              style={{
-                padding: "8px 12px",
-                borderTop: "1px solid var(--color-border-subtle)",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: "12px",
-                fontSize: "11.5px",
-                color: "var(--color-text-secondary)",
-              }}
-            >
-              <span>
-                {img.mimeType} · {img.title}
-                {img.sourceLabel ? `（${img.sourceLabel}）` : ""}
+        const Icon =
+          item.type === "image"
+            ? ImageIcon
+            : item.type === "resource_link"
+              ? FileTextIcon
+              : Volume2Icon;
+
+        return (
+          <button
+            className="flex h-16 min-w-0 cursor-pointer items-center gap-2.5 rounded-oreo-card-sm border border-oreo-border-subtle bg-oreo-surface p-3 text-left shadow-oreo-default transition-colors hover:border-oreo-border hover:bg-oreo-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20"
+            key={item.id}
+            onClick={() => onOpenItem?.(item)}
+            type="button"
+          >
+            <div className="flex size-[38px] shrink-0 items-center justify-center overflow-hidden rounded-oreo-control bg-oreo-elevated text-oreo-secondary">
+              {item.type === "image" && item.dataUrl ? (
+                <img
+                  alt={title}
+                  className="size-full object-cover"
+                  src={item.dataUrl}
+                />
+              ) : (
+                <Icon className="size-[18px]" strokeWidth={1.6} />
+              )}
+            </div>
+            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <span className="truncate text-xs leading-4 font-semibold text-foreground">
+                {title}
               </span>
-              <span
-                style={{
-                  color: "var(--color-text-code-accent)",
-                  fontWeight: 500,
-                }}
-              >
-                内联多模态产物
+              <span className="truncate font-mono text-[10px] leading-[14px] text-oreo-tertiary">
+                {subtitle}
               </span>
             </div>
-          </div>
+          </button>
         );
       })}
-
-      {capsules.length > 0 ? (
-        <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
-          {capsules.map((item) => {
-            if (item.type === "resource_link") {
-              return (
-                <div
-                  key={item.id}
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: "7px",
-                    padding: "6px 10px",
-                    borderRadius: "8px",
-                    background: "var(--color-bg-card)",
-                    border: "1px solid var(--color-border-subtle)",
-                  }}
-                >
-                  <FileText
-                    size={13}
-                    strokeWidth={1.75}
-                    color="var(--color-text-secondary)"
-                  />
-                  <code
-                    style={{
-                      fontFamily: "var(--font-mono)",
-                      fontSize: "11.5px",
-                      color: "var(--color-text-primary)",
-                    }}
-                  >
-                    {item.name}
-                  </code>
-                  {item.meta ? (
-                    <span
-                      style={{
-                        fontSize: "11px",
-                        color: "var(--color-text-muted)",
-                      }}
-                    >
-                      {item.meta}
-                    </span>
-                  ) : null}
-                </div>
-              );
-            }
-
-            if (item.type === "audio") {
-              return (
-                <div
-                  key={item.id}
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: "7px",
-                    padding: "6px 10px",
-                    borderRadius: "8px",
-                    background: "var(--color-bg-card)",
-                    border: "1px solid var(--color-border-subtle)",
-                  }}
-                >
-                  <Volume2
-                    size={13}
-                    strokeWidth={1.75}
-                    color="var(--color-text-code-accent)"
-                  />
-                  <code
-                    style={{
-                      fontFamily: "var(--font-mono)",
-                      fontSize: "11.5px",
-                      color: "var(--color-text-primary)",
-                    }}
-                  >
-                    {item.name}
-                  </code>
-                  <span
-                    className="tabular-nums"
-                    style={{
-                      fontFamily: "var(--font-mono)",
-                      fontSize: "11px",
-                      color: "var(--color-text-muted)",
-                    }}
-                  >
-                    {item.durationLabel}
-                  </span>
-                </div>
-              );
-            }
-            return null;
-          })}
-        </div>
-      ) : null}
     </div>
   );
 }

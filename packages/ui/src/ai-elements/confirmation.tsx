@@ -7,7 +7,7 @@ import type { ToolUIPart } from "./types";
 import type { ComponentProps, ReactNode } from "react";
 import { createContext, useContext, useMemo } from "react";
 
-export type ToolUIPartApproval =
+type ToolUIPartApproval =
   | {
       id: string;
       approved?: never;
@@ -36,7 +36,7 @@ interface ConfirmationContextValue {
 }
 
 const ConfirmationContext = createContext<ConfirmationContextValue | null>(
-  null,
+  null
 );
 
 const useConfirmation = () => {
@@ -68,7 +68,7 @@ export const Confirmation = ({
 
   return (
     <ConfirmationContext.Provider value={contextValue}>
-      <Alert className={cn("flex flex-col gap-2.5", className)} {...props} />
+      <Alert className={cn("flex flex-col gap-2", className)} {...props} />
     </ConfirmationContext.Provider>
   );
 };
@@ -89,6 +89,7 @@ export interface ConfirmationRequestProps {
 export const ConfirmationRequest = ({ children }: ConfirmationRequestProps) => {
   const { state } = useConfirmation();
 
+  // Only show when approval is requested
   if (state !== "approval-requested") {
     return null;
   }
@@ -105,6 +106,7 @@ export const ConfirmationAccepted = ({
 }: ConfirmationAcceptedProps) => {
   const { approval, state } = useConfirmation();
 
+  // Only show when approved and in response states
   if (
     !approval?.approved ||
     (state !== "approval-responded" &&
@@ -126,6 +128,7 @@ export const ConfirmationRejected = ({
 }: ConfirmationRejectedProps) => {
   const { approval, state } = useConfirmation();
 
+  // Only show when rejected and in response states
   if (
     approval?.approved !== false ||
     (state !== "approval-responded" &&
@@ -146,6 +149,7 @@ export const ConfirmationActions = ({
 }: ConfirmationActionsProps) => {
   const { state } = useConfirmation();
 
+  // Only show when approval is requested
   if (state !== "approval-requested") {
     return null;
   }
@@ -160,13 +164,6 @@ export const ConfirmationActions = ({
 
 export type ConfirmationActionProps = ComponentProps<typeof Button>;
 
-export const ConfirmationAction = ({
-  className,
-  ...props
-}: ConfirmationActionProps) => (
-  <Button
-    className={cn("h-7 px-3 text-xs", className)}
-    type="button"
-    {...props}
-  />
+export const ConfirmationAction = (props: ConfirmationActionProps) => (
+  <Button className="h-8 px-3 text-sm" type="button" {...props} />
 );

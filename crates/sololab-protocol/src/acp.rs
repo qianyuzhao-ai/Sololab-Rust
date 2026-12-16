@@ -229,6 +229,11 @@ pub struct SessionModelInfo {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum PromptContentBlock {
+    #[serde(rename_all = "camelCase")]
+    Image {
+        data: String,
+        mime_type: String,
+    },
     Text {
         text: String,
     },
@@ -445,4 +450,16 @@ pub struct AvailableCommandInfo {
     pub description: Option<String>,
     #[serde(default)]
     pub input_hint: Option<String>,
+}
+
+#[cfg(test)]
+mod prompt_tests {
+    use super::PromptContentBlock;
+
+    #[test]
+    fn image_prompt_round_trips_acp_mime_type() {
+        let wire = serde_json::json!({"type":"image","mimeType":"image/png","data":"aQ=="});
+        let block: PromptContentBlock = serde_json::from_value(wire.clone()).unwrap();
+        assert_eq!(serde_json::to_value(block).unwrap(), wire);
+    }
 }

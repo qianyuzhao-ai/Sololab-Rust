@@ -6,11 +6,11 @@ import {
   ContextContentBody,
   ContextContentFooter,
   ContextContentHeader,
-  ContextIcon,
   ContextInputUsage,
   ContextOutputUsage,
   ContextReasoningUsage,
   ContextTrigger,
+  ContextIcon,
 } from "../ai-elements/context";
 
 export interface ContextUsageRingProps {
@@ -19,16 +19,8 @@ export interface ContextUsageRingProps {
 
 export function ContextUsageRing({ usage }: ContextUsageRingProps) {
   const used = usage?.used ?? 0;
-  const size = usage?.size && usage.size > 0 ? usage.size : 200_000;
-  const ratio = Math.min(1, Math.max(0, used / size));
-  const pct = Math.round(ratio * 100);
-
-  const ringColor =
-    pct >= 90
-      ? "var(--color-status-danger)"
-      : pct >= 75
-        ? "var(--color-status-warn)"
-        : "var(--color-text-secondary)";
+  if (!usage || usage.size <= 0) return null;
+  const size = usage.size;
 
   const mappedUsage = usage?.turnTokens
     ? {
@@ -39,55 +31,26 @@ export function ContextUsageRing({ usage }: ContextUsageRingProps) {
       }
     : undefined;
 
-  const hasTokenBreakdown = Boolean(
-    mappedUsage &&
-      (mappedUsage.inputTokens ||
-        mappedUsage.outputTokens ||
-        mappedUsage.reasoningTokens ||
-        mappedUsage.cachedInputTokens),
-  );
-
   return (
     <Context maxTokens={size} usage={mappedUsage} usedTokens={used}>
       <ContextTrigger>
         <button
-          aria-label={`上下文窗口占用 ${pct}%`}
-          className="sl-footer-trigger tabular-nums"
-          style={{ color: ringColor, gap: "5px", padding: "0 6px" }}
           type="button"
+          aria-label={`上下文已用 ${Math.round((used / size) * 100)}%`}
+          className="grid size-7 shrink-0 place-items-center rounded-lg text-oreo-secondary hover:bg-oreo-hover"
         >
           <ContextIcon />
-          {used > 0 ? (
-            <span
-              className="font-mono text-[11px]"
-              style={{
-                color: pct >= 75 ? ringColor : "var(--color-text-muted)",
-              }}
-            >
-              {pct}%
-            </span>
-          ) : null}
         </button>
       </ContextTrigger>
-
-      <ContextContent align="end" side="top">
+      <ContextContent>
         <ContextContentHeader />
-        {hasTokenBreakdown ? (
-          <ContextContentBody>
-            <ContextInputUsage />
-            <ContextCacheUsage />
-            <ContextOutputUsage />
-            <ContextReasoningUsage />
-          </ContextContentBody>
-        ) : null}
-        {typeof usage?.costUsd === "number" && usage.costUsd > 0 ? (
-          <ContextContentFooter>
-            <span className="text-muted-foreground">本会话累计成本</span>
-            <span className="font-mono tabular-nums">
-              ${usage.costUsd.toFixed(4)}
-            </span>
-          </ContextContentFooter>
-        ) : null}
+        <ContextContentBody>
+          <ContextInputUsage />
+          <ContextOutputUsage />
+          <ContextReasoningUsage />
+          <ContextCacheUsage />
+        </ContextContentBody>
+        <ContextContentFooter />
       </ContextContent>
     </Context>
   );

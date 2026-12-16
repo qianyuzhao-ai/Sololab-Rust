@@ -5,7 +5,6 @@ import { Separator } from "../ui/separator";
 import {
   Tooltip,
   TooltipContent,
-  TooltipProvider,
   TooltipTrigger,
 } from "../ui/tooltip";
 import { cn } from "../lib/utils";
@@ -22,14 +21,13 @@ export const Checkpoint = ({
 }: CheckpointProps) => (
   <div
     className={cn(
-      "flex items-center gap-2.5 overflow-hidden text-muted-foreground text-xs",
-      className,
+      "flex items-center gap-0.5 overflow-hidden text-muted-foreground",
+      className
     )}
     {...props}
   >
-    <Separator className="flex-1" />
     {children}
-    <Separator className="flex-1" />
+    <Separator />
   </div>
 );
 
@@ -41,7 +39,7 @@ export const CheckpointIcon = ({
   ...props
 }: CheckpointIconProps) =>
   children ?? (
-    <BookmarkIcon className={cn("size-3.5 shrink-0", className)} {...props} />
+    <BookmarkIcon className={cn("size-4 shrink-0", className)} {...props} />
   );
 
 export type CheckpointTriggerProps = ComponentProps<typeof Button> & {
@@ -56,18 +54,16 @@ export const CheckpointTrigger = ({
   ...props
 }: CheckpointTriggerProps) =>
   tooltip ? (
-    <TooltipProvider>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <Button size={size} type="button" variant={variant} {...props}>
-            {children}
-          </Button>
-        </TooltipTrigger>
-        <TooltipContent align="center" side="bottom">
-          {tooltip}
-        </TooltipContent>
-      </Tooltip>
-    </TooltipProvider>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button size={size} type="button" variant={variant} {...props}>
+          {children}
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent align="start" side="bottom">
+        {tooltip}
+      </TooltipContent>
+    </Tooltip>
   ) : (
     <Button size={size} type="button" variant={variant} {...props}>
       {children}

@@ -1,8 +1,17 @@
-import { useMemo } from "react";
-import { FileCode2 } from "lucide-react";
+import { useMemo, useState } from "react";
+import {
+  CheckIcon,
+  CopyIcon,
+  QuoteIcon,
+  CirclePause,
+  RefreshCwIcon,
+} from "lucide-react";
 import { defaultComponents, type Components } from "streamdown";
+import { Button } from "../ui/button";
 import {
   Message,
+  MessageAction,
+  MessageActions,
   MessageContent,
   MessageResponse,
 } from "../ai-elements/message";
@@ -10,15 +19,16 @@ import {
 export interface MarkdownContentProps {
   text: string;
   streaming?: boolean;
+  stopped?: boolean;
+  showActions?: boolean;
   onClickFileRef?: (filePath: string) => void;
+  onQuote?: (text: string) => void;
+  onRegenerate?: () => void;
+  onResumeStopped?: () => void;
 }
 
 const FILE_SCHEME_PREFIX = "streamdown://file/";
 
-/**
- * Rewrites `file://...` links to `streamdown://file/...` before Streamdown's
- * rehype-sanitize pass (which allows the `streamdown:` scheme by default).
- */
 function preserveFileProtocolLinks(markdown: string): string {
   return markdown.replace(
     /\]\(file:\/\/([^)]+)\)/g,
@@ -29,8 +39,16 @@ function preserveFileProtocolLinks(markdown: string): string {
 export function MarkdownContent({
   text,
   streaming = false,
+  stopped = false,
+  showActions = false,
   onClickFileRef,
+  onQuote,
+  onRegenerate,
+  onResumeStopped,
 }: MarkdownContentProps) {
+  const [copyError, reportCopyError] = useState(false);
+  const [copied, setCopied] = useState(false);
+
   const normalizedMarkdown = useMemo(
     () => preserveFileProtocolLinks(text),
     [text],
@@ -38,45 +56,28 @@ export function MarkdownContent({
 
   const components = useMemo<Components>(
     () => ({
-      a: ({ href, children, node: _node, ...rest }) => {
+      a: ({ href, children, onClick, ...rest }) => {
         const rawHref = typeof href === "string" ? href : "";
-        const labelText =
-          typeof children === "string"
-            ? children
-            : Array.isArray(children)
-              ? children
-                  .map((c) => (typeof c === "string" ? c : ""))
-                  .join("")
-              : "";
-
-        const isFileCitation =
-          rawHref.startsWith(FILE_SCHEME_PREFIX) ||
-          rawHref.startsWith("file://") ||
-          rawHref.startsWith("/") ||
-          /\.[a-z0-9]{1,6}(:\d+|#L\d+)?$/i.test(labelText);
-
-        if (isFileCitation) {
-          const targetPath =
-            labelText ||
-            rawHref
-              .replace(FILE_SCHEME_PREFIX, "")
-              .replace(/^file:\/\//, "");
-
+        const DefaultAnchor = defaultComponents.a;
+        if (onClickFileRef && rawHref.startsWith(FILE_SCHEME_PREFIX)) {
+          const targetPath = rawHref.slice(FILE_SCHEME_PREFIX.length);
           return (
-            <button
-              type="button"
-              onClick={() => onClickFileRef?.(targetPath)}
-              className="mx-0.5 inline-flex cursor-pointer items-center gap-1 rounded-[5px] border border-border bg-[var(--color-bg-code)] px-1.5 py-0.5 align-baseline font-mono text-xs text-[var(--color-text-code-accent)] transition-colors hover:border-[var(--color-border-strong)]"
+            <DefaultAnchor
+              className="rounded-oreo-tiny bg-oreo-subtle px-1 py-0.5 font-mono text-[12px] text-foreground no-underline hover:bg-oreo-press"
+              href="#"
+              onClick={(e) => {
+                e.preventDefault();
+                onClickFileRef(targetPath);
+                onClick?.(e);
+              }}
+              {...rest}
             >
-              <FileCode2 className="size-3 shrink-0" />
-              <span>{children}</span>
-            </button>
+              {children}
+            </DefaultAnchor>
           );
         }
-
-        const DefaultAnchor = defaultComponents.a;
         return (
-          <DefaultAnchor href={href} {...rest}>
+          <DefaultAnchor href={href} onClick={onClick} {...rest}>
             {children}
           </DefaultAnchor>
         );
@@ -85,20 +86,104 @@ export function MarkdownContent({
     [onClickFileRef],
   );
 
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1600);
+    } catch {
+      reportCopyError(true);
+      window.setTimeout(() => reportCopyError(false), 2000);
+    }
+  };
+
   return (
-    <Message from="assistant">
-      <MessageContent>
+    <Message from="assistant" className="group/reply">
+      <MessageContent
+        data-message-body=""
+        className="text-[15px] leading-[26px] overflow-visible wrap-anywhere"
+      >
         <MessageResponse
-          animated={streaming ? { animation: "fadeIn", duration: 130 } : false}
+          controls={{ code: { copy: true, download: false } }}
+          className={
+            streaming
+              ? "[&>p:last-child]:after:ml-1 [&>p:last-child]:after:inline-block [&>p:last-child]:after:h-[18px] [&>p:last-child]:after:w-0.5 [&>p:last-child]:after:align-middle [&>p:last-child]:after:bg-status-progress"
+              : undefined
+          }
           components={components}
           isAnimating={streaming}
-          lineNumbers={false}
-          linkSafety={{ enabled: false }}
-          shikiTheme={["github-light", "github-dark"]}
         >
           {normalizedMarkdown}
         </MessageResponse>
       </MessageContent>
+
+      {stopped ? (
+        <div
+          role="status"
+          className="flex min-h-8 flex-wrap items-center gap-[9px]"
+        >
+          <CirclePause className="size-4 shrink-0 text-status-warning" />
+          <span className="text-sm font-medium">已停止生成</span>
+          <span className="flex-1 text-xs text-oreo-secondary">
+            已保留部分回复
+          </span>
+          {onResumeStopped && (
+            <Button
+              className="h-[26px] rounded-lg shadow-none"
+              variant="outline"
+              size="sm"
+              onClick={onResumeStopped}
+              type="button"
+            >
+              继续生成
+            </Button>
+          )}
+        </div>
+      ) : null}
+
+      {showActions && !streaming && !stopped ? (
+        <div className="mt-0.5 flex w-full items-center justify-between gap-4">
+          <MessageActions className="pointer-events-none gap-1 opacity-0 transition-opacity duration-150 group-hover/reply:pointer-events-auto group-hover/reply:opacity-100 has-[:focus-visible]:pointer-events-auto has-[:focus-visible]:opacity-100 motion-reduce:transition-none">
+            <MessageAction
+              className="size-6 rounded-[6px] text-oreo-tertiary hover:text-foreground"
+              label={copied ? "已复制" : "复制回复"}
+              onClick={() => void handleCopy()}
+              tooltip={copied ? "已复制" : "复制"}
+            >
+              {copied ? (
+                <CheckIcon className="size-3.5 text-status-success" />
+              ) : (
+                <CopyIcon className="size-3.5" />
+              )}
+            </MessageAction>
+            {onQuote && (
+              <MessageAction
+                label="引用回复"
+                tooltip="引用到输入框"
+                onClick={() => onQuote(text)}
+              >
+                <QuoteIcon className="size-3.5" />
+              </MessageAction>
+            )}
+            {onRegenerate && (
+              <MessageAction
+                className="size-6 rounded-[6px] text-oreo-tertiary hover:text-foreground"
+                label="重新生成"
+                onClick={onRegenerate}
+                tooltip="重新生成"
+              >
+                <RefreshCwIcon className="size-3.5" />
+              </MessageAction>
+            )}
+          </MessageActions>
+
+          {copyError && (
+            <span role="alert" className="text-xs text-status-error">
+              复制失败，请手动选择文字
+            </span>
+          )}
+        </div>
+      ) : null}
     </Message>
   );
 }

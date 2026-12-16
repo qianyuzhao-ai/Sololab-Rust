@@ -1,21 +1,18 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef } from "react";
+import { useCallback, useEffect, useMemo, useReducer } from "react";
 import type {
   ActiveSessionSummary,
   AgentHealthStatus,
   AgentProviderId,
   AvailableCommandInfo,
   ContextUsageSnapshot,
-  ElicitationQuestionRequest,
   FileChangeRecord,
   HostBridge,
-  MultimodalStreamItem,
   PendingPermissionRequest,
+  PromptAttachment,
   PlanEntry,
   SavedSessionRecord,
   SessionModelsState,
   SessionModesState,
-  StreamNoticeInfo,
-  SubagentProgressInfo,
   ThemePreference,
   ThinkingEffortLevel,
   ToolCallSnapshot,
@@ -26,94 +23,10 @@ import {
   providerDisplayName,
   providerKey,
   type TerminalLiveOutput,
+  type TimelineEntry,
 } from "@sololab/ui";
-import {
-  MOCK_ASSISTANT_MARKDOWN,
-  MOCK_COMMANDS,
-  MOCK_EDIT_TOOL_1,
-  MOCK_EDIT_TOOL_2,
-  MOCK_ERROR_NOTICE,
-  MOCK_EXPLORATION_TOOLS,
-  MOCK_FILE_CHANGES,
-  MOCK_MEDIA_ITEMS,
-  MOCK_MODELS,
-  MOCK_MODES,
-  MOCK_PERMISSION,
-  MOCK_PLAN_ENTRIES,
-  MOCK_QUESTION,
-  MOCK_RETRY_NOTICE,
-  MOCK_SHOWCASE_SESSION_ID,
-  MOCK_SHOWCASE_WORKSPACE_ID,
-  MOCK_SUBAGENT,
-  MOCK_TERMINAL_ID,
-  MOCK_TERMINAL_OUTPUT,
-  MOCK_TERMINAL_TOOL,
-  MOCK_THOUGHT_TEXT,
-  MOCK_USAGE,
-} from "../mocks/streamingShowcase";
 
-export type TimelineEntry =
-  | {
-      id: string;
-      kind: "user";
-      text: string;
-      attachments?: string[];
-      createdAt: string;
-    }
-  | {
-      id: string;
-      kind: "thought";
-      messageId?: string | null;
-      text: string;
-      streaming: boolean;
-      durationSeconds?: number | null;
-    }
-  | {
-      id: string;
-      kind: "assistant";
-      messageId?: string | null;
-      text: string;
-      streaming: boolean;
-    }
-  | {
-      id: string;
-      kind: "tool";
-      toolCall: ToolCallSnapshot;
-    }
-  | {
-      id: string;
-      kind: "subagent";
-      subagent: SubagentProgressInfo;
-    }
-  | {
-      id: string;
-      kind: "divider";
-      dividerKind: "compaction" | "guardian";
-      title: string;
-      meta?: string;
-      inProgress?: boolean;
-    }
-  | {
-      id: string;
-      kind: "media";
-      items: MultimodalStreamItem[];
-    }
-  | {
-      id: string;
-      kind: "question";
-      request: ElicitationQuestionRequest;
-    }
-  | {
-      id: string;
-      kind: "notice";
-      notice: StreamNoticeInfo;
-    }
-  | {
-      id: string;
-      kind: "error";
-      message: string;
-    };
-
+export type { TimelineEntry } from "@sololab/ui";
 export interface SessionViewModel {
   id: string;
   acpSessionId: string | null;
@@ -121,10 +34,10 @@ export interface SessionViewModel {
   cwd: string;
   provider: AgentProviderId;
   title: string;
-  isMockShowcase?: boolean;
   live: boolean;
   starting: boolean;
   runningTurn: boolean;
+  stopReason?: string;
   autoApprove: boolean;
   thinkingEffort: ThinkingEffortLevel;
   contextUsage: ContextUsageSnapshot | null;
@@ -139,112 +52,8 @@ export interface SessionViewModel {
   updatedAt: string;
 }
 
-export type InspectorTab = "diffs" | "terminals" | "permissions" | "launcher";
-
-function buildFullMockShowcaseSession(
-  provider: AgentProviderId = "agy",
-): SessionViewModel {
-  return {
-    id: MOCK_SHOWCASE_SESSION_ID,
-    acpSessionId: "mock-acp-session",
-    workspaceId: MOCK_SHOWCASE_WORKSPACE_ID,
-    cwd: "/Users/qianyu/Developer/Sololab-Rust",
-    provider,
-    title: "修复非守护子代理回合收束与终端增量合并",
-    isMockShowcase: true,
-    live: true,
-    starting: false,
-    runningTurn: false,
-    autoApprove: false,
-    thinkingEffort: "high",
-    contextUsage: MOCK_USAGE,
-    modes: MOCK_MODES,
-    models: MOCK_MODELS,
-    availableCommands: MOCK_COMMANDS,
-    planEntries: MOCK_PLAN_ENTRIES,
-    timeline: [
-      {
-        id: "mock-tl-user",
-        kind: "user",
-        text: "帮我排查一下 session/prompt 在后台子代理运行时提前结束的问题，并补齐终端流式输出的增量合并测试。",
-        attachments: ["session.rs:88-116", "transport.rs"],
-        createdAt: "2026-12-16T01:44:00Z",
-      },
-      {
-        id: "mock-tl-thought",
-        kind: "thought",
-        text: MOCK_THOUGHT_TEXT,
-        streaming: false,
-        durationSeconds: 6,
-      },
-      ...MOCK_EXPLORATION_TOOLS.map((tc) => ({
-        id: `tool-${tc.toolCallId}`,
-        kind: "tool" as const,
-        toolCall: tc,
-      })),
-      {
-        id: "mock-tl-subagent",
-        kind: "subagent",
-        subagent: MOCK_SUBAGENT,
-      },
-      {
-        id: "mock-tl-guardian",
-        kind: "divider",
-        dividerKind: "guardian",
-        title: "Guardian Review · 自动安全评估通过",
-        meta: "Risk: low · Scope: workspace-write",
-      },
-      {
-        id: `tool-${MOCK_EDIT_TOOL_1.toolCallId}`,
-        kind: "tool",
-        toolCall: MOCK_EDIT_TOOL_1,
-      },
-      {
-        id: `tool-${MOCK_EDIT_TOOL_2.toolCallId}`,
-        kind: "tool",
-        toolCall: MOCK_EDIT_TOOL_2,
-      },
-      {
-        id: `tool-${MOCK_TERMINAL_TOOL.toolCallId}`,
-        kind: "tool",
-        toolCall: MOCK_TERMINAL_TOOL,
-      },
-      {
-        id: "mock-tl-compaction",
-        kind: "divider",
-        dividerKind: "compaction",
-        title: "上下文已自动压缩（48.2k → 11.4k tokens · 摘要已保留）",
-      },
-      {
-        id: "mock-tl-retry",
-        kind: "notice",
-        notice: MOCK_RETRY_NOTICE,
-      },
-      {
-        id: "mock-tl-assistant",
-        kind: "assistant",
-        text: MOCK_ASSISTANT_MARKDOWN,
-        streaming: false,
-      },
-      {
-        id: "mock-tl-media",
-        kind: "media",
-        items: MOCK_MEDIA_ITEMS,
-      },
-      {
-        id: "mock-tl-question",
-        kind: "question",
-        request: MOCK_QUESTION,
-      },
-    ],
-    terminals: {
-      [MOCK_TERMINAL_ID]: MOCK_TERMINAL_OUTPUT,
-    },
-    pendingPermissions: [MOCK_PERMISSION],
-    fileChanges: MOCK_FILE_CHANGES,
-    updatedAt: "2026-12-16T01:46:00Z",
-  };
-}
+export type InspectorTab =
+  "diffs" | "terminals" | "permissions" | "browser" | "launcher";
 
 interface WorkbenchState {
   loading: boolean;
@@ -277,7 +86,11 @@ type Action =
   | { type: "UPDATE_ONE_AGENT"; agent: AgentHealthStatus }
   | { type: "SET_THEME"; theme: ThemePreference }
   | { type: "SET_SELECTED_PROVIDER"; provider: AgentProviderId }
-  | { type: "SET_THINKING_EFFORT"; sessionId: string | null; effort: ThinkingEffortLevel }
+  | {
+      type: "SET_THINKING_EFFORT";
+      sessionId: string | null;
+      effort: ThinkingEffortLevel;
+    }
   | { type: "SELECT_WORKSPACE"; workspaceId: string | null }
   | { type: "UPSERT_WORKSPACE"; workspace: WorkspaceProject }
   | { type: "REMOVE_WORKSPACE"; workspaceId: string }
@@ -289,7 +102,6 @@ type Action =
       title: string;
       autoApprove: boolean;
     }
-  | { type: "PATCH_SESSION"; sessionId: string; patch: Partial<SessionViewModel> }
   | { type: "REMOVE_SESSION"; sessionId: string }
   | {
       type: "APPEND_USER_TURN";
@@ -309,8 +121,6 @@ type Action =
       customNote?: string;
     }
   | { type: "DISMISS_NOTICE"; sessionId: string; noticeId: string }
-  | { type: "TOGGLE_MOCK_ERROR_NOTICE" }
-  | { type: "RESET_MOCK_SHOWCASE"; emptyForReplay?: boolean }
   | { type: "SET_INSPECTOR_OPEN"; open: boolean }
   | { type: "SET_INSPECTOR_TAB"; tab: InspectorTab }
   | { type: "FOCUS_DIFF_IN_INSPECTOR"; changeId: string | null }
@@ -319,25 +129,21 @@ type Action =
   | { type: "SET_BANNER_ERROR"; message: string | null }
   | { type: "ACP_EVENT"; event: WorkbenchEvent };
 
-const initialMock = buildFullMockShowcaseSession("agy");
-
 const initialState: WorkbenchState = {
   loading: true,
   agents: [],
   workspaces: [],
   activeWorkspaceId: null,
-  sessions: {
-    [MOCK_SHOWCASE_SESSION_ID]: initialMock,
-  },
-  sessionOrder: [MOCK_SHOWCASE_SESSION_ID],
-  activeSessionId: MOCK_SHOWCASE_SESSION_ID,
+  sessions: {},
+  sessionOrder: [],
+  activeSessionId: null,
   selectedProvider: "agy",
-  defaultThinkingEffort: "medium",
-  theme: "dark",
+  defaultThinkingEffort: "high",
+  theme: "light",
   inspectorOpen: false,
-  inspectorTab: "diffs",
-  focusedDiffChangeId: MOCK_FILE_CHANGES[0]?.id ?? null,
-  focusedTerminalId: MOCK_TERMINAL_ID,
+  inspectorTab: "launcher",
+  focusedDiffChangeId: null,
+  focusedTerminalId: null,
   rollingBackIds: {},
   bannerError: null,
 };
@@ -356,7 +162,8 @@ function mergeToolCall(
       incoming.locations.length > 0 ? incoming.locations : prev.locations,
     textOutput: incoming.textOutput ?? prev.textOutput,
     terminalId: incoming.terminalId ?? prev.terminalId,
-    rawInput: incoming.rawInput !== undefined ? incoming.rawInput : prev.rawInput,
+    rawInput:
+      incoming.rawInput !== undefined ? incoming.rawInput : prev.rawInput,
     cwd: incoming.cwd ?? prev.cwd,
     durationMs: incoming.durationMs ?? prev.durationMs,
     fileChangeId: incoming.fileChangeId ?? prev.fileChangeId,
@@ -410,7 +217,9 @@ function reduceAcpEvent(
         last &&
         last.kind === "thought" &&
         last.streaming &&
-        (!event.messageId || !last.messageId || last.messageId === event.messageId)
+        (!event.messageId ||
+          !last.messageId ||
+          last.messageId === event.messageId)
       ) {
         tl[tl.length - 1] = {
           ...last,
@@ -440,7 +249,9 @@ function reduceAcpEvent(
         last &&
         last.kind === "assistant" &&
         last.streaming &&
-        (!event.messageId || !last.messageId || last.messageId === event.messageId)
+        (!event.messageId ||
+          !last.messageId ||
+          last.messageId === event.messageId)
       ) {
         tl[tl.length - 1] = {
           ...last,
@@ -505,41 +316,93 @@ function reduceAcpEvent(
       });
 
     case "permission_requested":
+      if (
+        session.timeline.some(
+          (e) =>
+            e.kind === "approval" && e.approvalId === event.request.approvalId,
+        )
+      )
+        return state;
       return updateSession({
+        timeline: [
+          ...session.timeline,
+          {
+            id: "approval-" + event.request.approvalId,
+            kind: "approval",
+            approvalId: event.request.approvalId,
+          },
+        ],
         pendingPermissions: [...session.pendingPermissions, event.request],
       });
 
-    case "permission_resolved":
+    case "permission_resolved": {
+      const request = session.pendingPermissions.find(
+        (p) => p.approvalId === event.approvalId,
+      );
+      if (!request) return state;
+      const outcome = event.outcome;
+      const selected =
+        outcome.outcome === "selected"
+          ? request.options.find((o) => o.optionId === outcome.optionId)
+          : null;
+      const decision = selected ? "已选择 · " + selected.name : "授权已取消";
+      const timeline = session.timeline.map((e) =>
+        e.kind === "approval" && e.approvalId === event.approvalId
+          ? { ...e, decision }
+          : e,
+      );
+      if (
+        !timeline.some(
+          (e) => e.kind === "approval" && e.approvalId === event.approvalId,
+        )
+      ) {
+        timeline.push({
+          id: "approval-" + event.approvalId,
+          kind: "approval",
+          approvalId: event.approvalId,
+          decision,
+        });
+      }
       return updateSession({
+        timeline,
         pendingPermissions: session.pendingPermissions.filter(
           (p) => p.approvalId !== event.approvalId,
         ),
       });
-
+    }
     case "file_diff_recorded": {
       const nextChanges = [event.change, ...session.fileChanges];
-      // Also attach additions/deletions & changeId onto matching edit tool call if present
-      const tl = session.timeline.map((item) => {
+      // Never attach a later write to every historical edit of the same path.
+      const tl = [...session.timeline];
+      for (let i = tl.length - 1; i >= 0; i--) {
+        const item = tl[i];
+        if (item.kind === "user") break;
         if (
-          item.kind === "tool" &&
-          item.toolCall.locations.some((l) =>
-            event.change.filePath.endsWith(l.path) ||
-            l.path.endsWith(event.change.filePath),
+          item.kind !== "tool" ||
+          !["edit", "move", "delete"].includes(item.toolCall.kind ?? "edit")
+        )
+          continue;
+        if (
+          !item.toolCall.locations.some(
+            (l) =>
+              event.change.filePath === l.path ||
+              event.change.filePath.endsWith("/" + l.path) ||
+              l.path.endsWith("/" + event.change.filePath),
           )
-        ) {
-          return {
-            ...item,
-            toolCall: {
-              ...item.toolCall,
-              kind: item.toolCall.kind ?? "edit",
-              fileChangeId: event.change.id,
-              additions: event.change.additions,
-              deletions: event.change.deletions,
-            },
-          };
-        }
-        return item;
-      });
+        )
+          continue;
+        tl[i] = {
+          ...item,
+          toolCall: {
+            ...item.toolCall,
+            kind: item.toolCall.kind ?? "edit",
+            fileChangeId: event.change.id,
+            additions: event.change.additions,
+            deletions: event.change.deletions,
+          },
+        };
+        break;
+      }
       return updateSession({
         fileChanges: nextChanges,
         timeline: tl,
@@ -565,11 +428,28 @@ function reduceAcpEvent(
     case "session_title_updated":
       return updateSession({ title: event.title });
 
-    case "turn_completed":
+    case "turn_completed": {
+      const timeline = stopStreamingBlocks(session.timeline);
+      for (let i = timeline.length - 1; i >= 0; i--) {
+        const item = timeline[i];
+        if (item.kind === "user") break;
+        if (item.kind === "assistant") {
+          timeline[i] = {
+            ...item,
+            stopped: event.stopReason === "cancelled",
+            model: session.models?.availableModels.find(
+              (m) => m.modelId === session.models?.currentModelId,
+            )?.name,
+          };
+          break;
+        }
+      }
       return updateSession({
+        stopReason: event.stopReason,
         runningTurn: false,
-        timeline: stopStreamingBlocks(session.timeline),
+        timeline,
       });
+    }
 
     case "session_error":
       return updateSession({
@@ -597,13 +477,8 @@ function reduceAcpEvent(
 function reducer(state: WorkbenchState, action: Action): WorkbenchState {
   switch (action.type) {
     case "BOOTSTRAPPED": {
-      const mockSess =
-        state.sessions[MOCK_SHOWCASE_SESSION_ID] ??
-        buildFullMockShowcaseSession("agy");
-      const sessionsMap: Record<string, SessionViewModel> = {
-        [MOCK_SHOWCASE_SESSION_ID]: mockSess,
-      };
-      const order: string[] = [MOCK_SHOWCASE_SESSION_ID];
+      const sessionsMap: Record<string, SessionViewModel> = {};
+      const order: string[] = [];
 
       for (const rec of action.savedSessions) {
         sessionsMap[rec.id] = {
@@ -643,8 +518,7 @@ function reducer(state: WorkbenchState, action: Action): WorkbenchState {
         activeWorkspaceId: firstWs,
         sessions: sessionsMap,
         sessionOrder: order,
-        // Default directly to the built-in Streaming UI Showcase so the user can inspect & tweak immediately
-        activeSessionId: MOCK_SHOWCASE_SESSION_ID,
+        activeSessionId: null,
         selectedProvider: readyAgent?.provider ?? state.selectedProvider,
         theme: action.theme,
       };
@@ -681,19 +555,6 @@ function reducer(state: WorkbenchState, action: Action): WorkbenchState {
       return { ...state, theme: action.theme };
 
     case "SET_SELECTED_PROVIDER": {
-      const active = state.activeSessionId
-        ? state.sessions[state.activeSessionId]
-        : null;
-      if (active?.isMockShowcase) {
-        return {
-          ...state,
-          selectedProvider: action.provider,
-          sessions: {
-            ...state.sessions,
-            [active.id]: { ...active, provider: action.provider },
-          },
-        };
-      }
       return { ...state, selectedProvider: action.provider };
     }
 
@@ -715,9 +576,7 @@ function reducer(state: WorkbenchState, action: Action): WorkbenchState {
     case "SELECT_WORKSPACE": {
       const matchingSession =
         state.sessionOrder.find(
-          (id) =>
-            id !== MOCK_SHOWCASE_SESSION_ID &&
-            state.sessions[id]?.workspaceId === action.workspaceId,
+          (id) => state.sessions[id]?.workspaceId === action.workspaceId,
         ) ?? null;
       return {
         ...state,
@@ -744,12 +603,9 @@ function reducer(state: WorkbenchState, action: Action): WorkbenchState {
       const nextWorkspaces = state.workspaces.filter(
         (w) => w.id !== action.workspaceId,
       );
-      const nextSessions: Record<string, SessionViewModel> = {
-        [MOCK_SHOWCASE_SESSION_ID]: state.sessions[MOCK_SHOWCASE_SESSION_ID],
-      };
-      const nextOrder: string[] = [MOCK_SHOWCASE_SESSION_ID];
+      const nextSessions: Record<string, SessionViewModel> = {};
+      const nextOrder: string[] = [];
       for (const id of state.sessionOrder) {
-        if (id === MOCK_SHOWCASE_SESSION_ID) continue;
         const s = state.sessions[id];
         if (s && s.workspaceId !== action.workspaceId) {
           nextSessions[id] = s;
@@ -763,7 +619,7 @@ function reducer(state: WorkbenchState, action: Action): WorkbenchState {
       const nextActiveSession =
         state.activeSessionId && nextSessions[state.activeSessionId]
           ? state.activeSessionId
-          : MOCK_SHOWCASE_SESSION_ID;
+          : null;
 
       return {
         ...state,
@@ -780,10 +636,9 @@ function reducer(state: WorkbenchState, action: Action): WorkbenchState {
       return {
         ...state,
         activeSessionId: action.sessionId,
-        activeWorkspaceId:
-          target && !target.isMockShowcase
-            ? target.workspaceId
-            : state.activeWorkspaceId,
+        activeWorkspaceId: target
+          ? target.workspaceId
+          : state.activeWorkspaceId,
       };
     }
 
@@ -813,10 +668,8 @@ function reducer(state: WorkbenchState, action: Action): WorkbenchState {
         fileChanges: existing?.fileChanges ?? [],
         updatedAt: new Date().toISOString(),
       };
-      const withoutId = state.sessionOrder.filter(
-        (sid) => sid !== id && sid !== MOCK_SHOWCASE_SESSION_ID,
-      );
-      const nextOrder = [MOCK_SHOWCASE_SESSION_ID, id, ...withoutId];
+      const withoutId = state.sessionOrder.filter((sid) => sid !== id);
+      const nextOrder = [id, ...withoutId];
       return {
         ...state,
         sessions: { ...state.sessions, [id]: vm },
@@ -826,24 +679,7 @@ function reducer(state: WorkbenchState, action: Action): WorkbenchState {
       };
     }
 
-    case "PATCH_SESSION": {
-      const s = state.sessions[action.sessionId];
-      if (!s) return state;
-      return {
-        ...state,
-        sessions: {
-          ...state.sessions,
-          [action.sessionId]: {
-            ...s,
-            ...action.patch,
-            updatedAt: new Date().toISOString(),
-          },
-        },
-      };
-    }
-
     case "REMOVE_SESSION": {
-      if (action.sessionId === MOCK_SHOWCASE_SESSION_ID) return state;
       const nextSessions = { ...state.sessions };
       delete nextSessions[action.sessionId];
       const nextOrder = state.sessionOrder.filter(
@@ -852,10 +688,8 @@ function reducer(state: WorkbenchState, action: Action): WorkbenchState {
       const nextActive =
         state.activeSessionId === action.sessionId
           ? (nextOrder.find(
-              (id) =>
-                id !== MOCK_SHOWCASE_SESSION_ID &&
-                nextSessions[id]?.workspaceId === state.activeWorkspaceId,
-            ) ?? MOCK_SHOWCASE_SESSION_ID)
+              (id) => nextSessions[id]?.workspaceId === state.activeWorkspaceId,
+            ) ?? null)
           : state.activeSessionId;
       return {
         ...state,
@@ -869,10 +703,9 @@ function reducer(state: WorkbenchState, action: Action): WorkbenchState {
       const s = state.sessions[action.sessionId];
       if (!s) return state;
       const isFirstUserTurn = !s.timeline.some((t) => t.kind === "user");
-      const autoTitle =
-        isFirstUserTurn && !s.isMockShowcase
-          ? action.text.trim().split("\n")[0].slice(0, 38) || s.title
-          : s.title;
+      const autoTitle = isFirstUserTurn
+        ? action.text.trim().split("\n")[0].slice(0, 38) || s.title
+        : s.title;
 
       return {
         ...state,
@@ -882,6 +715,7 @@ function reducer(state: WorkbenchState, action: Action): WorkbenchState {
             ...s,
             title: autoTitle,
             runningTurn: true,
+            stopReason: undefined,
             timeline: [
               ...s.timeline,
               {
@@ -918,15 +752,14 @@ function reducer(state: WorkbenchState, action: Action): WorkbenchState {
 
     case "SET_SESSION_MODE_OPTIMISTIC": {
       const s = state.sessions[action.sessionId];
-      if (!s) return state;
-      const baseModes = s.modes ?? MOCK_MODES;
+      if (!s?.modes) return state;
       return {
         ...state,
         sessions: {
           ...state.sessions,
           [action.sessionId]: {
             ...s,
-            modes: { ...baseModes, currentModeId: action.modeId },
+            modes: { ...s.modes, currentModeId: action.modeId },
           },
         },
       };
@@ -934,15 +767,14 @@ function reducer(state: WorkbenchState, action: Action): WorkbenchState {
 
     case "SET_SESSION_MODEL_OPTIMISTIC": {
       const s = state.sessions[action.sessionId];
-      if (!s) return state;
-      const baseModels = s.models ?? MOCK_MODELS;
+      if (!s?.models) return state;
       return {
         ...state,
         sessions: {
           ...state.sessions,
           [action.sessionId]: {
             ...s,
-            models: { ...baseModels, currentModelId: action.modelId },
+            models: { ...s.models, currentModelId: action.modelId },
           },
         },
       };
@@ -1005,72 +837,6 @@ function reducer(state: WorkbenchState, action: Action): WorkbenchState {
       };
     }
 
-    case "TOGGLE_MOCK_ERROR_NOTICE": {
-      const s = state.sessions[MOCK_SHOWCASE_SESSION_ID];
-      if (!s) return state;
-      const exists = s.timeline.some(
-        (item) =>
-          item.kind === "notice" && item.notice.id === MOCK_ERROR_NOTICE.id,
-      );
-      const nextTl: TimelineEntry[] = exists
-        ? s.timeline.filter(
-            (item) =>
-              !(
-                item.kind === "notice" &&
-                item.notice.id === MOCK_ERROR_NOTICE.id
-              ),
-          )
-        : [
-            ...s.timeline,
-            {
-              id: "mock-tl-auth-err",
-              kind: "notice",
-              notice: MOCK_ERROR_NOTICE,
-            },
-          ];
-      return {
-        ...state,
-        sessions: {
-          ...state.sessions,
-          [MOCK_SHOWCASE_SESSION_ID]: { ...s, timeline: nextTl },
-        },
-      };
-    }
-
-    case "RESET_MOCK_SHOWCASE": {
-      const currentProv =
-        state.sessions[MOCK_SHOWCASE_SESSION_ID]?.provider ??
-        state.selectedProvider;
-      const full = buildFullMockShowcaseSession(currentProv);
-      if (!action.emptyForReplay) {
-        return {
-          ...state,
-          activeSessionId: MOCK_SHOWCASE_SESSION_ID,
-          sessions: {
-            ...state.sessions,
-            [MOCK_SHOWCASE_SESSION_ID]: full,
-          },
-        };
-      }
-      return {
-        ...state,
-        activeSessionId: MOCK_SHOWCASE_SESSION_ID,
-        sessions: {
-          ...state.sessions,
-          [MOCK_SHOWCASE_SESSION_ID]: {
-            ...full,
-            runningTurn: true,
-            planEntries: [],
-            timeline: [full.timeline[0]],
-            terminals: {},
-            pendingPermissions: [],
-            fileChanges: [],
-            contextUsage: { used: 18_400, size: 200_000 },
-          },
-        },
-      };
-    }
-
     case "SET_INSPECTOR_OPEN":
       return { ...state, inspectorOpen: action.open };
 
@@ -1113,31 +879,24 @@ function reducer(state: WorkbenchState, action: Action): WorkbenchState {
 function applyDocumentTheme(theme: ThemePreference) {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
+  const prefersDark =
+    typeof window !== "undefined" &&
+    window.matchMedia("(prefers-color-scheme: dark)").matches;
+  const isDark = theme === "dark" || (theme === "system" && prefersDark);
+
   if (theme === "system") {
     root.removeAttribute("data-theme");
   } else {
     root.setAttribute("data-theme", theme);
   }
+  root.classList.toggle("dark", isDark);
 }
 
 export function useWorkbenchController(bridge: HostBridge) {
   const [state, dispatch] = useReducer(reducer, initialState);
-  const replayTimersRef = useRef<number[]>([]);
-
-  const clearReplayTimers = useCallback(() => {
-    for (const id of replayTimersRef.current) {
-      window.clearTimeout(id);
-    }
-    replayTimersRef.current = [];
-  }, []);
-
   useEffect(() => {
     applyDocumentTheme(state.theme);
   }, [state.theme]);
-
-  useEffect(() => {
-    return () => clearReplayTimers();
-  }, [clearReplayTimers]);
 
   useEffect(() => {
     let mounted = true;
@@ -1175,14 +934,14 @@ export function useWorkbenchController(bridge: HostBridge) {
         });
       })
       .catch(() => {
-        // Even in plain Vite browser preview (without Tauri runtime), keep Mock Showcase interactive!
         if (!mounted) return;
+        applyDocumentTheme("light");
         dispatch({
           type: "BOOTSTRAPPED",
           agents: [],
           workspaces: [],
           savedSessions: [],
-          theme: "dark",
+          theme: "light",
         });
       });
 
@@ -1191,188 +950,6 @@ export function useWorkbenchController(bridge: HostBridge) {
       unsubscribe?.();
     };
   }, [bridge]);
-
-  const replayMockShowcase = useCallback(() => {
-    clearReplayTimers();
-    dispatch({ type: "RESET_MOCK_SHOWCASE", emptyForReplay: true });
-
-    const schedule = (ms: number, fn: () => void) => {
-      const tid = window.setTimeout(fn, ms);
-      replayTimersRef.current.push(tid);
-    };
-
-    // 1. Plan arrives
-    schedule(260, () => {
-      dispatch({
-        type: "ACP_EVENT",
-        event: {
-          type: "plan_updated",
-          sessionId: MOCK_SHOWCASE_SESSION_ID,
-          entries: MOCK_PLAN_ENTRIES.map((e, i) => ({
-            ...e,
-            status: i === 0 ? "in_progress" : "pending",
-          })),
-        },
-      });
-    });
-
-    // 2. Thought streams in chunks
-    const thoughtChunks = [
-      "首先检查 session/prompt 结束条件：当主代理输出完首轮回复时，",
-      "若存在非守护态（IsDaemon=false）子代理仍在运行，不能直接返回 PromptResponse。\n\n",
-      "同时需要确保 _meta.terminal_output_delta 在收到 terminal_exit 前全部按序刷入前端缓冲区，并将文件 Diff 从主对话流剥离到右侧变更审查面板。",
-    ];
-    thoughtChunks.forEach((chunk, idx) => {
-      schedule(550 + idx * 420, () => {
-        dispatch({
-          type: "ACP_EVENT",
-          event: {
-            type: "thought_delta",
-            sessionId: MOCK_SHOWCASE_SESSION_ID,
-            messageId: "mock-thought-1",
-            text: chunk,
-          },
-        });
-      });
-    });
-
-    // 3. Exploration Read/Search tools
-    MOCK_EXPLORATION_TOOLS.forEach((tc, idx) => {
-      schedule(1850 + idx * 140, () => {
-        dispatch({
-          type: "ACP_EVENT",
-          event: {
-            type: "tool_call_updated",
-            sessionId: MOCK_SHOWCASE_SESSION_ID,
-            toolCall: tc,
-          },
-        });
-      });
-    });
-
-    // 4. Subagent + Guardian + File Edits (populating Right Sidebar Diffs!)
-    schedule(2800, () => {
-      dispatch({
-        type: "ACP_EVENT",
-        event: {
-          type: "plan_updated",
-          sessionId: MOCK_SHOWCASE_SESSION_ID,
-          entries: MOCK_PLAN_ENTRIES,
-        },
-      });
-      dispatch({
-        type: "ACP_EVENT",
-        event: {
-          type: "file_diff_recorded",
-          sessionId: MOCK_SHOWCASE_SESSION_ID,
-          change: MOCK_FILE_CHANGES[1],
-        },
-      });
-      dispatch({
-        type: "ACP_EVENT",
-        event: {
-          type: "file_diff_recorded",
-          sessionId: MOCK_SHOWCASE_SESSION_ID,
-          change: MOCK_FILE_CHANGES[0],
-        },
-      });
-      dispatch({
-        type: "ACP_EVENT",
-        event: {
-          type: "tool_call_updated",
-          sessionId: MOCK_SHOWCASE_SESSION_ID,
-          toolCall: MOCK_EDIT_TOOL_1,
-        },
-      });
-      dispatch({
-        type: "ACP_EVENT",
-        event: {
-          type: "tool_call_updated",
-          sessionId: MOCK_SHOWCASE_SESSION_ID,
-          toolCall: MOCK_EDIT_TOOL_2,
-        },
-      });
-      dispatch({
-        type: "ACP_EVENT",
-        event: {
-          type: "usage_updated",
-          sessionId: MOCK_SHOWCASE_SESSION_ID,
-          usage: { used: 52_000, size: 200_000 },
-        },
-      });
-    });
-
-    // 5. Live Terminal running -> completed
-    schedule(3350, () => {
-      dispatch({
-        type: "ACP_EVENT",
-        event: {
-          type: "tool_call_updated",
-          sessionId: MOCK_SHOWCASE_SESSION_ID,
-          toolCall: { ...MOCK_TERMINAL_TOOL, status: "in_progress" },
-        },
-      });
-      dispatch({
-        type: "ACP_EVENT",
-        event: {
-          type: "terminal_output_updated",
-          sessionId: MOCK_SHOWCASE_SESSION_ID,
-          terminalId: MOCK_TERMINAL_ID,
-          command: MOCK_TERMINAL_OUTPUT.command,
-          output:
-            "   Compiling sololab-acp v0.1.0\nrunning 13 tests\ntest session::tests::drains_non_daemon_subagents ... running",
-        },
-      });
-    });
-
-    schedule(4050, () => {
-      dispatch({
-        type: "ACP_EVENT",
-        event: {
-          type: "terminal_output_updated",
-          sessionId: MOCK_SHOWCASE_SESSION_ID,
-          terminalId: MOCK_TERMINAL_ID,
-          command: MOCK_TERMINAL_OUTPUT.command,
-          output: MOCK_TERMINAL_OUTPUT.output,
-          exitStatus: { exitCode: 0, signal: null },
-        },
-      });
-      dispatch({
-        type: "ACP_EVENT",
-        event: {
-          type: "tool_call_updated",
-          sessionId: MOCK_SHOWCASE_SESSION_ID,
-          toolCall: MOCK_TERMINAL_TOOL,
-        },
-      });
-    });
-
-    // 6. Assistant Markdown streaming chunks
-    const mdParts = [
-      "已定位并修复非守护态后台任务提前结束回合的问题（详见 [crates/sololab-acp/src/session.rs:92](file:///crates/sololab-acp/src/session.rs#L92) 与 [crates/sololab-acp/src/transport.rs:141](file:///crates/sololab-acp/src/transport.rs#L141)）：\n\n",
-      "```rust\npub async fn wait_turn_quiescent(&self, turn_id: &str) -> Result<TurnUsage> {\n    self.active_subagents.drain_non_daemon(turn_id).await?;\n",
-      "    self.flush_pending_updates(turn_id).await;\n    Ok(self.collect_combined_usage(turn_id))\n}\n```\n\n",
-      "- 守护态进程仍允许当前回合立即返回；\n- 主对话区仅保留紧凑文件变更跳转条，点击 **在右栏查看变更** 即可在右侧扩展栏打开完整 Unified Diff。",
-    ];
-    mdParts.forEach((part, idx) => {
-      schedule(4350 + idx * 320, () => {
-        dispatch({
-          type: "ACP_EVENT",
-          event: {
-            type: "message_delta",
-            sessionId: MOCK_SHOWCASE_SESSION_ID,
-            messageId: "mock-msg-1",
-            text: part,
-          },
-        });
-      });
-    });
-
-    // 7. Restore full showcase extras (Subagent, Dividers, Media, Question, Permission, Final Usage)
-    schedule(5800, () => {
-      dispatch({ type: "RESET_MOCK_SHOWCASE", emptyForReplay: false });
-    });
-  }, [clearReplayTimers]);
 
   const refreshAgents = useCallback(async () => {
     const agents = await bridge.listAgentPresets();
@@ -1529,7 +1106,6 @@ export function useWorkbenchController(bridge: HostBridge) {
 
   const deleteSession = useCallback(
     async (sessionId: string) => {
-      if (sessionId === MOCK_SHOWCASE_SESSION_ID) return;
       await bridge.removeSavedSession(sessionId);
       dispatch({ type: "REMOVE_SESSION", sessionId });
     },
@@ -1537,53 +1113,14 @@ export function useWorkbenchController(bridge: HostBridge) {
   );
 
   const sendPrompt = useCallback(
-    async (rawText: string, attachments?: string[]) => {
+    async (
+      rawText: string,
+      files: PromptAttachment[] = [],
+      onTarget?: (id: string) => void,
+    ) => {
+      const attachments = files.map((file) => file.name);
       const text = rawText.trim();
-      if (!text) return;
-
-      // Simulated interactive reply when testing inside the Mock Showcase Session
-      if (activeSession?.isMockShowcase) {
-        dispatch({
-          type: "APPEND_USER_TURN",
-          sessionId: MOCK_SHOWCASE_SESSION_ID,
-          text,
-          attachments,
-        });
-        const msgId = crypto.randomUUID();
-        window.setTimeout(() => {
-          dispatch({
-            type: "ACP_EVENT",
-            event: {
-              type: "thought_delta",
-              sessionId: MOCK_SHOWCASE_SESSION_ID,
-              messageId: `th-${msgId}`,
-              text: `正在预览会话中模拟处理你的指令：「${text.slice(0, 36)}」…`,
-            },
-          });
-        }, 250);
-        window.setTimeout(() => {
-          dispatch({
-            type: "ACP_EVENT",
-            event: {
-              type: "message_delta",
-              sessionId: MOCK_SHOWCASE_SESSION_ID,
-              messageId: msgId,
-              text: `这是 **流式 UI 预览会话** 的模拟响应（当前选择 CLI：**${providerDisplayName(activeSession.provider)}**，思考强度：**${activeSession.thinkingEffort}**）。\n\n你可以自由测试多行输入框自动撑高、二级菜单切换与点击文件卡片跳转右侧 Diff 面板。`,
-            },
-          });
-        }, 900);
-        window.setTimeout(() => {
-          dispatch({
-            type: "ACP_EVENT",
-            event: {
-              type: "turn_completed",
-              sessionId: MOCK_SHOWCASE_SESSION_ID,
-              stopReason: "end_turn",
-            },
-          });
-        }, 1250);
-        return;
-      }
+      if (!text && !files.length) return false;
 
       let targetSessionId = activeSession?.live ? activeSession.id : null;
       if (!targetSessionId) {
@@ -1592,8 +1129,9 @@ export function useWorkbenchController(bridge: HostBridge) {
           providerToUse,
           activeSession?.autoApprove ?? false,
         );
-        if (!created) return;
+        if (!created) return false;
         targetSessionId = created.sessionId;
+        onTarget?.(targetSessionId);
       }
 
       dispatch({
@@ -1604,7 +1142,8 @@ export function useWorkbenchController(bridge: HostBridge) {
       });
 
       try {
-        await bridge.sendPrompt(targetSessionId, text);
+        await bridge.sendPrompt(targetSessionId, text, files);
+        return true;
       } catch (err) {
         dispatch({
           type: "SET_TURN_RUNNING",
@@ -1615,6 +1154,7 @@ export function useWorkbenchController(bridge: HostBridge) {
           type: "SET_BANNER_ERROR",
           message: err instanceof Error ? err.message : String(err),
         });
+        return false;
       }
     },
     [activeSession, bridge, createNewSession, state.selectedProvider],
@@ -1622,23 +1162,10 @@ export function useWorkbenchController(bridge: HostBridge) {
 
   const cancelTurn = useCallback(async () => {
     if (!activeSession) return;
-    if (activeSession.isMockShowcase) {
-      clearReplayTimers();
-      dispatch({
-        type: "SET_TURN_RUNNING",
-        sessionId: activeSession.id,
-        running: false,
-      });
-      return;
-    }
     if (!activeSession.live) return;
+    // Acknowledging the cancellation request does not finish the ACP turn.
     await bridge.cancelPrompt(activeSession.id);
-    dispatch({
-      type: "SET_TURN_RUNNING",
-      sessionId: activeSession.id,
-      running: false,
-    });
-  }, [activeSession, bridge, clearReplayTimers]);
+  }, [activeSession, bridge]);
 
   const changeMode = useCallback(
     async (modeId: string) => {
@@ -1648,7 +1175,7 @@ export function useWorkbenchController(bridge: HostBridge) {
         sessionId: activeSession.id,
         modeId,
       });
-      if (activeSession.isMockShowcase || !activeSession.live) return;
+      if (!activeSession.live) return;
       try {
         await bridge.setMode(activeSession.id, modeId);
       } catch (err) {
@@ -1669,7 +1196,7 @@ export function useWorkbenchController(bridge: HostBridge) {
         sessionId: activeSession.id,
         modelId,
       });
-      if (activeSession.isMockShowcase || !activeSession.live) return;
+      if (!activeSession.live) return;
       try {
         await bridge.setModel(activeSession.id, modelId);
       } catch (err) {
@@ -1690,7 +1217,7 @@ export function useWorkbenchController(bridge: HostBridge) {
         sessionId: activeSession.id,
         enabled,
       });
-      if (!activeSession.isMockShowcase && activeSession.live) {
+      if (activeSession.live) {
         await bridge.setSessionAutoApprove(activeSession.id, enabled);
       }
     },
@@ -1699,23 +1226,10 @@ export function useWorkbenchController(bridge: HostBridge) {
 
   const resolvePermission = useCallback(
     async (approvalId: string, optionId: string | null) => {
-      if (activeSession?.isMockShowcase || approvalId.startsWith("mock-")) {
-        dispatch({
-          type: "ACP_EVENT",
-          event: {
-            type: "permission_resolved",
-            sessionId: MOCK_SHOWCASE_SESSION_ID,
-            approvalId,
-            outcome: optionId
-              ? { outcome: "selected", optionId }
-              : { outcome: "cancelled" },
-          },
-        });
-        return;
-      }
-      await bridge.resolvePermission(approvalId, optionId);
+      const ok = await bridge.resolvePermission(approvalId, optionId);
+      if (!ok) throw Error("授权已失效，请刷新任务状态");
     },
-    [activeSession?.isMockShowcase, bridge],
+    [bridge],
   );
 
   const answerQuestion = useCallback(
@@ -1744,10 +1258,6 @@ export function useWorkbenchController(bridge: HostBridge) {
     [activeSession],
   );
 
-  const toggleMockErrorNotice = useCallback(() => {
-    dispatch({ type: "TOGGLE_MOCK_ERROR_NOTICE" });
-  }, []);
-
   const jumpToDiff = useCallback(
     (filePath: string, changeId?: string | null) => {
       const cleanPath = filePath.split(":")[0].split("#")[0];
@@ -1775,18 +1285,6 @@ export function useWorkbenchController(bridge: HostBridge) {
 
   const rollbackChange = useCallback(
     async (sessionId: string, changeId: string) => {
-      if (sessionId === MOCK_SHOWCASE_SESSION_ID) {
-        const s = state.sessions[MOCK_SHOWCASE_SESSION_ID];
-        if (!s) return;
-        dispatch({
-          type: "PATCH_SESSION",
-          sessionId,
-          patch: {
-            fileChanges: s.fileChanges.filter((c) => c.id !== changeId),
-          },
-        });
-        return;
-      }
       dispatch({ type: "SET_ROLLING_BACK", changeId, active: true });
       try {
         await bridge.rollbackFileChange(sessionId, changeId);
@@ -1799,7 +1297,7 @@ export function useWorkbenchController(bridge: HostBridge) {
         dispatch({ type: "SET_ROLLING_BACK", changeId, active: false });
       }
     },
-    [bridge, state.sessions],
+    [bridge],
   );
 
   const orderedSessions = useMemo(
@@ -1821,8 +1319,6 @@ export function useWorkbenchController(bridge: HostBridge) {
     activeSession,
     orderedSessions,
     allPendingPermissions,
-    replayMockShowcase,
-    toggleMockErrorNotice,
     refreshAgents,
     updateOneAgent,
     setTheme,

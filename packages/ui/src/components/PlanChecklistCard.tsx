@@ -1,14 +1,16 @@
-import { CheckCircle2Icon, CircleIcon, ListChecksIcon } from "lucide-react";
+import { CheckIcon, CircleDashedIcon } from "lucide-react";
 import type { PlanEntry } from "@sololab/shared-types";
+import { cn } from "../lib/utils";
 import {
   Plan,
   PlanAction,
   PlanContent,
+  PlanDescription,
   PlanHeader,
   PlanTitle,
   PlanTrigger,
 } from "../ai-elements/plan";
-import { Badge } from "../ui/badge";
+import { LoadingSpinner } from "../ui/loading";
 
 export function PlanChecklistCard({ entries }: { entries: PlanEntry[] }) {
   if (entries.length === 0) return null;
@@ -19,58 +21,57 @@ export function PlanChecklistCard({ entries }: { entries: PlanEntry[] }) {
   const hasActive = entries.some((e) => e.status === "in_progress");
 
   return (
-    <Plan defaultOpen={true} isStreaming={hasActive}>
-      <PlanHeader>
+    <Plan
+      className="gap-0 rounded-oreo-card-md border-oreo-border-subtle bg-oreo-elevated py-0 shadow-none"
+      defaultOpen={false}
+      isStreaming={hasActive}
+    >
+      <PlanHeader className="items-center px-3.5 py-2.5">
         <div className="flex items-center gap-2">
-          <ListChecksIcon className="size-4 shrink-0 text-[var(--color-status-ready)]" />
-          <PlanTitle className="text-[12.5px]">执行计划</PlanTitle>
+          <PlanTitle className="text-[13px] font-medium text-foreground">
+            执行计划
+          </PlanTitle>
+          <PlanDescription className="tabular-nums font-mono text-[11px] text-oreo-tertiary">
+            {`${doneCount} / ${entries.length}`}
+          </PlanDescription>
         </div>
-        <PlanAction className="flex items-center gap-1.5">
-          <Badge
-            className="rounded-full px-2 py-0.5 font-mono text-[11px] font-normal tabular-nums"
-            variant="secondary"
-          >
-            {doneCount} / {entries.length} 已完成
-          </Badge>
+        <PlanAction>
           <PlanTrigger />
         </PlanAction>
       </PlanHeader>
-
-      <PlanContent className="space-y-2">
-        {entries.map((entry, idx) => {
-          const done = entry.status === "completed" || entry.status === "done";
-          const active = entry.status === "in_progress";
-
-          return (
-            <div
-              key={`${idx}-${entry.content}`}
-              className="flex items-center gap-2.5 text-[12.5px] leading-snug"
-            >
-              <span className="inline-flex shrink-0 items-center">
-                {done ? (
-                  <CheckCircle2Icon className="size-3.5 text-[var(--color-status-ready)]" />
-                ) : active ? (
-                  <span className="inline-flex size-3.5 items-center justify-center rounded-full border border-dashed border-[var(--color-text-code-accent)]">
-                    <span className="sl-streaming-dot" />
-                  </span>
-                ) : (
-                  <CircleIcon className="size-3.5 text-muted-foreground" />
-                )}
-              </span>
-              <span
-                className={
-                  done
-                    ? "text-muted-foreground line-through decoration-muted-foreground/40"
-                    : active
-                      ? "font-medium text-foreground"
-                      : "text-muted-foreground"
-                }
+      <PlanContent className="border-t border-oreo-border-subtle px-3.5 py-2.5">
+        <div className="flex flex-col gap-1.5">
+          {entries.map((entry, idx) => {
+            const done =
+              entry.status === "completed" || entry.status === "done";
+            const active = entry.status === "in_progress";
+            return (
+              <div
+                className="flex items-center gap-2 text-xs leading-5"
+                key={`${idx}-${entry.content}`}
               >
-                {entry.content}
-              </span>
-            </div>
-          );
-        })}
+                {done ? (
+                  <CheckIcon className="size-3.5 shrink-0 text-status-success" />
+                ) : active ? (
+                  <LoadingSpinner className="size-3.5 shrink-0 text-oreo-secondary" />
+                ) : (
+                  <CircleDashedIcon className="size-3.5 shrink-0 text-oreo-tertiary" />
+                )}
+                <span
+                  className={cn(
+                    done
+                      ? "text-oreo-disabled line-through"
+                      : active
+                        ? "font-medium text-foreground"
+                        : "text-oreo-secondary",
+                  )}
+                >
+                  {entry.content}
+                </span>
+              </div>
+            );
+          })}
+        </div>
       </PlanContent>
     </Plan>
   );

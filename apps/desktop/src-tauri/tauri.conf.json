@@ -17,6 +17,7 @@
         "title": "Sololab",
         "width": 1240,
         "height": 800,
+        "dragDropEnabled": false,
         "minWidth": 960,
         "minHeight": 640,
         "titleBarStyle": "Overlay",

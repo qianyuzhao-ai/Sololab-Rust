@@ -13,6 +13,19 @@ import type {
 export type UnsubscribeFn = () => void;
 export type ThemePreference = "system" | "light" | "dark";
 
+export type PromptAttachment = {
+  name: string;
+  content:
+    | { type: "text"; text: string }
+    | { type: "image"; data: string; mimeType: string };
+};
+
+export interface ProjectContext {
+  branch: string | null;
+  branches: string[];
+  files: string[];
+}
+
 export interface StartSessionParams {
   workspaceId: string;
   workspaceRoot: string;
@@ -38,7 +51,10 @@ export interface HostBridge {
   // Workspaces & Saved Sessions
   pickWorkspaceDirectory(): Promise<string | null>;
   listWorkspaces(): Promise<WorkspaceProject[]>;
-  addWorkspace(rootPath: string, customName?: string): Promise<WorkspaceProject>;
+  addWorkspace(
+    rootPath: string,
+    customName?: string,
+  ): Promise<WorkspaceProject>;
   removeWorkspace(workspaceId: string): Promise<boolean>;
   listSavedSessions(workspaceId?: string): Promise<SavedSessionRecord[]>;
   removeSavedSession(sessionId: string): Promise<boolean>;
@@ -49,15 +65,27 @@ export interface HostBridge {
 
   // Live ACP Session Control
   startSession(params: StartSessionParams): Promise<ActiveSessionSummary>;
-  sendPrompt(sessionId: string, text: string): Promise<{ stopReason: string }>;
+  sendPrompt(
+    sessionId: string,
+    text: string,
+    attachments?: PromptAttachment[],
+  ): Promise<{ stopReason: string }>;
   cancelPrompt(sessionId: string): Promise<void>;
   setMode(sessionId: string, modeId: string): Promise<void>;
   setModel(sessionId: string, modelId: string): Promise<void>;
   setSessionAutoApprove(sessionId: string, enabled: boolean): Promise<void>;
-  resolvePermission(approvalId: string, optionId: string | null): Promise<boolean>;
-  rollbackFileChange(sessionId: string, changeId: string): Promise<FileChangeRecord>;
+  resolvePermission(
+    approvalId: string,
+    optionId: string | null,
+  ): Promise<boolean>;
+  rollbackFileChange(
+    sessionId: string,
+    changeId: string,
+  ): Promise<FileChangeRecord>;
   closeSession(sessionId: string): Promise<void>;
 
   // Event stream
-  subscribeEvents(listener: (event: WorkbenchEvent) => void): Promise<UnsubscribeFn>;
+  subscribeEvents(
+    listener: (event: WorkbenchEvent) => void,
+  ): Promise<UnsubscribeFn>;
 }

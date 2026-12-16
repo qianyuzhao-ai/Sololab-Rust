@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, ChevronRight, RotateCcw } from "lucide-react";
+import { ChevronDownIcon, ChevronRightIcon, RotateCcwIcon } from "lucide-react";
 import type { FileChangeRecord } from "@sololab/shared-types";
+import { cn } from "../lib/utils";
+import { Badge } from "../ui/badge";
+import { Button } from "../ui/button";
 
 export interface UnifiedDiffViewerProps {
   change: FileChangeRecord;
@@ -79,125 +82,61 @@ export function UnifiedDiffViewer({
 
   return (
     <div
+      className={cn(
+        "overflow-hidden rounded-oreo-card-md border border-oreo-border-subtle bg-oreo-elevated p-1 transition-colors",
+        focused && "sl-diff-focused",
+      )}
       ref={cardRef}
-      className={focused ? "sl-diff-focused" : undefined}
-      style={{
-        borderRadius: "10px",
-        border: "1px solid var(--color-border-subtle)",
-        background: "var(--color-bg-card)",
-        overflow: "hidden",
-      }}
     >
-      <div
-        style={{
-          padding: "8px 11px",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: "8px",
-          borderBottom: expanded
-            ? "1px solid var(--color-border-subtle)"
-            : "none",
-        }}
-      >
+      {/* Concentric Outer Header */}
+      <div className="flex items-center justify-between gap-2 px-2.5 py-1.5">
         <button
-          type="button"
+          className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 border-none bg-transparent p-0 text-left text-foreground outline-none"
           onClick={() => setExpanded((v) => !v)}
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: "6px",
-            minWidth: 0,
-            flex: 1,
-            padding: 0,
-            border: "none",
-            background: "transparent",
-            color: "var(--color-text-primary)",
-            cursor: "pointer",
-            textAlign: "left",
-          }}
+          type="button"
         >
           {expanded ? (
-            <ChevronDown size={13} strokeWidth={1.75} color="var(--color-text-muted)" />
+            <ChevronDownIcon className="size-3.5 shrink-0 text-oreo-tertiary" />
           ) : (
-            <ChevronRight size={13} strokeWidth={1.75} color="var(--color-text-muted)" />
+            <ChevronRightIcon className="size-3.5 shrink-0 text-oreo-tertiary" />
           )}
-          <code
-            style={{
-              fontFamily: "var(--font-mono)",
-              fontSize: "12px",
-              fontWeight: 500,
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap",
-            }}
-          >
+          <code className="truncate font-mono text-xs font-medium text-foreground">
             {change.filePath}
           </code>
         </button>
 
-        <div
-          className="tabular-nums"
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: "7px",
-            flexShrink: 0,
-            fontFamily: "var(--font-mono)",
-            fontSize: "11.5px",
-          }}
-        >
-          <span style={{ color: "var(--color-status-ready)" }}>
-            +{change.additions}
-          </span>
-          <span style={{ color: "var(--color-status-danger)" }}>
-            -{change.deletions}
-          </span>
+        <div className="tabular-nums flex shrink-0 items-center gap-2 font-mono text-[11px]">
+          <span className="text-status-success">+{change.additions}</span>
+          <span className="text-status-error">-{change.deletions}</span>
 
           {change.autoApproved ? (
-            <span
-              style={{
-                padding: "1px 6px",
-                borderRadius: "4px",
-                background: "var(--color-status-ready-soft)",
-                color: "var(--color-status-ready)",
-                fontSize: "10px",
-              }}
-            >
+            <Badge className="h-[18px] px-1.5 text-[10px]" variant="mint">
               Auto
-            </span>
+            </Badge>
           ) : null}
 
           {onRollback && change.source === "acp_fs_write" ? (
-            <button
-              type="button"
-              className="sl-btn sl-btn-ghost"
+            <Button
+              className="h-6 px-2 text-[11px]"
               disabled={rollingBack}
               onClick={() => onRollback(change.sessionId, change.id)}
+              size="xs"
               title="还原写入前文件快照"
-              style={{ minHeight: "23px", padding: "2px 7px", fontSize: "11px" }}
+              type="button"
+              variant="ghost"
             >
-              <RotateCcw size={11.5} strokeWidth={1.75} />
+              <RotateCcwIcon className="size-3" />
               <span>{rollingBack ? "回滚中…" : "回滚"}</span>
-            </button>
+            </Button>
           ) : null}
         </div>
       </div>
 
+      {/* Concentric Inner Diff Surface (12px radius) */}
       {expanded ? (
-        <div
-          className="sl-code-scroll"
-          style={{
-            maxHeight: "340px",
-            overflow: "auto",
-            background: "var(--color-bg-code)",
-            fontFamily: "var(--font-mono)",
-            fontSize: "11.5px",
-            lineHeight: 1.55,
-          }}
-        >
+        <div className="sl-code-scroll max-h-[340px] overflow-auto rounded-oreo-card-sm border border-oreo-border-subtle bg-oreo-surface font-mono text-[11.5px] leading-[1.6]">
           {rows.length === 0 ? (
-            <div style={{ padding: "10px 12px", color: "var(--color-text-muted)" }}>
+            <div className="px-3 py-2.5 text-oreo-tertiary">
               文件内容无行级差异
             </div>
           ) : (
@@ -205,64 +144,30 @@ export function UnifiedDiffViewer({
               if (row.type === "hunk") {
                 return (
                   <div
+                    className="bg-oreo-elevated px-2.5 py-0.5 text-[11px] text-oreo-tertiary"
                     key={idx}
-                    style={{
-                      padding: "2px 10px",
-                      background: "var(--color-diff-hunk-bg)",
-                      color: "var(--color-text-muted)",
-                      fontSize: "11px",
-                    }}
                   >
                     {row.text}
                   </div>
                 );
               }
 
-              const bg =
-                row.type === "add"
-                  ? "var(--color-diff-add-bg)"
-                  : row.type === "del"
-                    ? "var(--color-diff-del-bg)"
-                    : "transparent";
-              const fg =
-                row.type === "add"
-                  ? "var(--color-diff-add-fg)"
-                  : row.type === "del"
-                    ? "var(--color-diff-del-fg)"
-                    : "var(--color-text-secondary)";
-
               return (
                 <div
+                  className={cn(
+                    "tabular-nums flex gap-2 px-2.5 py-px whitespace-pre",
+                    row.type === "add" &&
+                      "bg-status-success-subtle text-status-success",
+                    row.type === "del" &&
+                      "bg-status-error-subtle text-status-error",
+                    row.type === "ctx" && "text-oreo-secondary",
+                  )}
                   key={idx}
-                  className="tabular-nums"
-                  style={{
-                    display: "flex",
-                    gap: "8px",
-                    padding: "1px 10px",
-                    background: bg,
-                    color: fg,
-                    whiteSpace: "pre",
-                  }}
                 >
-                  <span
-                    style={{
-                      width: "28px",
-                      textAlign: "right",
-                      color: "var(--color-text-muted)",
-                      userSelect: "none",
-                      flexShrink: 0,
-                    }}
-                  >
+                  <span className="w-7 shrink-0 text-right text-oreo-tertiary select-none">
                     {row.lineNo ?? ""}
                   </span>
-                  <span
-                    style={{
-                      width: "10px",
-                      fontWeight: 600,
-                      userSelect: "none",
-                      flexShrink: 0,
-                    }}
-                  >
+                  <span className="w-2.5 shrink-0 font-semibold select-none">
                     {row.sign}
                   </span>
                   <span>{row.text}</span>

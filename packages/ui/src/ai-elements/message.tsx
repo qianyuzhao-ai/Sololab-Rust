@@ -1,7 +1,10 @@
 "use client";
 
 import { Button } from "../ui/button";
-import { ButtonGroup, ButtonGroupText } from "../ui/button-group";
+import {
+  ButtonGroup,
+  ButtonGroupText,
+} from "../ui/button-group";
 import {
   Tooltip,
   TooltipContent,
@@ -12,7 +15,8 @@ import { cn } from "../lib/utils";
 import { cjk } from "@streamdown/cjk";
 import { code } from "@streamdown/code";
 import { math } from "@streamdown/math";
-import type { UIMessageRole } from "./types";
+import { mermaid } from "@streamdown/mermaid";
+import type { UIMessage } from "./types";
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 import type { ComponentProps, HTMLAttributes, ReactElement } from "react";
 import {
@@ -27,17 +31,15 @@ import {
 import { Streamdown } from "streamdown";
 
 export type MessageProps = HTMLAttributes<HTMLDivElement> & {
-  from: UIMessageRole;
+  from: UIMessage["role"];
 };
 
 export const Message = ({ className, from, ...props }: MessageProps) => (
   <div
     className={cn(
-      "group flex w-full flex-col gap-1.5",
-      from === "user"
-        ? "is-user ml-auto max-w-[84%] items-end justify-end"
-        : "is-assistant max-w-full",
-      className,
+      "group flex w-full flex-col gap-2",
+      from === "user" ? "is-user items-end" : "is-assistant items-start",
+      className
     )}
     {...props}
   />
@@ -52,10 +54,10 @@ export const MessageContent = ({
 }: MessageContentProps) => (
   <div
     className={cn(
-      "flex w-fit min-w-0 max-w-full flex-col gap-2 overflow-hidden text-[13.5px] leading-[1.65]",
-      "group-[.is-user]:ml-auto group-[.is-user]:rounded-[18px] group-[.is-user]:bg-secondary group-[.is-user]:px-4 group-[.is-user]:py-2.5 group-[.is-user]:text-foreground",
+      "flex w-fit min-w-0 max-w-full flex-col gap-2 overflow-hidden text-[14px] leading-[22px]",
+      "group-[.is-user]:ml-auto group-[.is-user]:max-w-[520px] group-[.is-user]:rounded-oreo-card-md group-[.is-user]:rounded-br-oreo-tiny group-[.is-user]:border group-[.is-user]:border-oreo-border-subtle group-[.is-user]:bg-oreo-elevated group-[.is-user]:px-4 group-[.is-user]:py-3 group-[.is-user]:text-foreground",
       "group-[.is-assistant]:w-full group-[.is-assistant]:text-foreground",
-      className,
+      className
     )}
     {...props}
   >
@@ -121,16 +123,18 @@ interface MessageBranchContextType {
 }
 
 const MessageBranchContext = createContext<MessageBranchContextType | null>(
-  null,
+  null
 );
 
 const useMessageBranch = () => {
   const context = useContext(MessageBranchContext);
+
   if (!context) {
     throw new Error(
-      "MessageBranch components must be used within MessageBranch",
+      "MessageBranch components must be used within MessageBranch"
     );
   }
+
   return context;
 };
 
@@ -153,7 +157,7 @@ export const MessageBranch = ({
       setCurrentBranch(newBranch);
       onBranchChange?.(newBranch);
     },
-    [onBranchChange],
+    [onBranchChange]
   );
 
   const goToPrevious = useCallback(() => {
@@ -177,7 +181,7 @@ export const MessageBranch = ({
       setBranches,
       totalBranches: branches.length,
     }),
-    [branches, currentBranch, goToNext, goToPrevious],
+    [branches, currentBranch, goToNext, goToPrevious]
   );
 
   return (
@@ -199,9 +203,10 @@ export const MessageBranchContent = ({
   const { currentBranch, setBranches, branches } = useMessageBranch();
   const childrenArray = useMemo(
     () => (Array.isArray(children) ? children : [children]),
-    [children],
+    [children]
   );
 
+  // Use useEffect to update branches when they change
   useEffect(() => {
     if (branches.length !== childrenArray.length) {
       setBranches(childrenArray);
@@ -212,7 +217,7 @@ export const MessageBranchContent = ({
     <div
       className={cn(
         "grid gap-2 overflow-hidden [&>div]:pb-0",
-        index === currentBranch ? "block" : "hidden",
+        index === currentBranch ? "block" : "hidden"
       )}
       key={branch.key}
       {...props}
@@ -229,12 +234,17 @@ export const MessageBranchSelector = ({
   ...props
 }: MessageBranchSelectorProps) => {
   const { totalBranches } = useMessageBranch();
-  if (totalBranches <= 1) return null;
+
+  // Don't render if there's only one branch
+  if (totalBranches <= 1) {
+    return null;
+  }
+
   return (
     <ButtonGroup
       className={cn(
         "[&>*:not(:first-child)]:rounded-l-md [&>*:not(:last-child)]:rounded-r-md",
-        className,
+        className
       )}
       orientation="horizontal"
       {...props}
@@ -249,6 +259,7 @@ export const MessageBranchPrevious = ({
   ...props
 }: MessageBranchPreviousProps) => {
   const { goToPrevious, totalBranches } = useMessageBranch();
+
   return (
     <Button
       aria-label="Previous branch"
@@ -271,6 +282,7 @@ export const MessageBranchNext = ({
   ...props
 }: MessageBranchNextProps) => {
   const { goToNext, totalBranches } = useMessageBranch();
+
   return (
     <Button
       aria-label="Next branch"
@@ -293,11 +305,12 @@ export const MessageBranchPage = ({
   ...props
 }: MessageBranchPageProps) => {
   const { currentBranch, totalBranches } = useMessageBranch();
+
   return (
     <ButtonGroupText
       className={cn(
         "border-none bg-transparent text-muted-foreground shadow-none",
-        className,
+        className
       )}
       {...props}
     >
@@ -308,14 +321,14 @@ export const MessageBranchPage = ({
 
 export type MessageResponseProps = ComponentProps<typeof Streamdown>;
 
-const streamdownPlugins = { cjk, code, math };
+const streamdownPlugins = { cjk, code, math, mermaid };
 
 export const MessageResponse = memo(
   ({ className, ...props }: MessageResponseProps) => (
     <Streamdown
       className={cn(
         "size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
-        className,
+        className
       )}
       plugins={streamdownPlugins}
       {...props}
@@ -323,7 +336,7 @@ export const MessageResponse = memo(
   ),
   (prevProps, nextProps) =>
     prevProps.children === nextProps.children &&
-    nextProps.isAnimating === prevProps.isAnimating,
+    nextProps.isAnimating === prevProps.isAnimating
 );
 
 MessageResponse.displayName = "MessageResponse";
@@ -337,8 +350,8 @@ export const MessageToolbar = ({
 }: MessageToolbarProps) => (
   <div
     className={cn(
-      "mt-3 flex w-full items-center justify-between gap-4",
-      className,
+      "mt-4 flex w-full items-center justify-between gap-4",
+      className
     )}
     {...props}
   >

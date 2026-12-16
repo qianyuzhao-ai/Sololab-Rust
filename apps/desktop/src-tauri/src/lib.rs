@@ -1,4 +1,5 @@
 pub mod commands;
+mod project_context;
 
 use commands::*;
 use std::sync::Arc;
@@ -46,6 +47,8 @@ pub fn run() {
             set_theme_preference,
             start_acp_session,
             send_acp_prompt,
+            project_context::project_context,
+            project_context::switch_project_branch,
             cancel_acp_prompt,
             set_acp_mode,
             set_acp_model,

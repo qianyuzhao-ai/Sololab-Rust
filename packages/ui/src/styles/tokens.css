@@ -1,13 +1,27 @@
 @import "tailwindcss";
+@import "tw-animate-css";
 @import "streamdown/styles.css";
 
 @source "../**/*.{ts,tsx}";
 @source "../../../../apps/desktop/src/**/*.{ts,tsx}";
 @source "../../node_modules/streamdown/dist/*.js";
 
-@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+@custom-variant dark (&:is(.dark, .dark *, [data-theme="dark"], [data-theme="dark"] *));
 
+/* ==========================================================================
+   Tailwind CSS v4 Theme Mapping (shadcn/ui v4 + Oreo × SoloLab Tokens)
+   Single source of truth for adjusting colors, radii, shadows & typography.
+   ========================================================================== */
 @theme inline {
+  /* Typography */
+  --font-sans: var(--font-ui-sans);
+  --font-mono: var(--font-ui-mono);
+
+  /* shadcn/ui Core Semantic Tokens */
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: var(--radius);
+  --radius-lg: calc(var(--radius) + 4px);
+  --radius-xl: calc(var(--radius) + 8px);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -23,483 +37,305 @@
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
-  --font-sans: var(--font-ui-sans);
-  --font-mono: var(--font-ui-mono);
+
+  /* Oreo Surface & Background Tokens */
+  --color-oreo-base: var(--oreo-bg-base);
+  --color-oreo-elevated: var(--oreo-bg-elevated);
+  --color-oreo-surface: var(--oreo-bg-surface);
+  --color-oreo-subtle: var(--oreo-bg-subtle);
+  --color-oreo-dismiss: var(--oreo-bg-dismiss);
+  --color-oreo-inverse: var(--oreo-bg-inverse);
+
+  /* Oreo Text Tokens */
+  --color-oreo-primary: var(--oreo-text-primary);
+  --color-oreo-secondary: var(--oreo-text-secondary);
+  --color-oreo-tertiary: var(--oreo-text-tertiary);
+  --color-oreo-placeholder: var(--oreo-text-placeholder);
+  --color-oreo-disabled: var(--oreo-text-disabled);
+  --color-oreo-waiting: var(--oreo-text-waiting);
+  --color-oreo-on-inverse: var(--oreo-text-on-inverse);
+
+  /* Oreo Border & Interaction Tokens */
+  --color-oreo-border: var(--oreo-border-default);
+  --color-oreo-border-subtle: var(--oreo-border-subtle);
+  --color-oreo-border-focus: var(--oreo-border-focus);
+  --color-oreo-border-inverse: var(--oreo-border-inverse);
+  --color-oreo-hover: var(--oreo-interaction-hover);
+  --color-oreo-press: var(--oreo-interaction-press);
+
+  /* Oreo Status Tokens */
+  --color-status-progress: var(--oreo-status-progress);
+  --color-status-progress-subtle: var(--oreo-status-progress-subtle);
+  --color-status-success: var(--oreo-status-success);
+  --color-status-success-subtle: var(--oreo-status-success-subtle);
+  --color-status-warning: var(--oreo-status-warning);
+  --color-status-warning-subtle: var(--oreo-status-warning-subtle);
+  --color-status-error: var(--oreo-status-error);
+  --color-status-error-subtle: var(--oreo-status-error-subtle);
+
+  /* Oreo 6-Color Semantic Tag Palette */
+  --color-palette-purple-bg: var(--oreo-palette-purple-bg);
+  --color-palette-purple-text: var(--oreo-palette-purple-text);
+  --color-palette-blue-bg: var(--oreo-palette-blue-bg);
+  --color-palette-blue-text: var(--oreo-palette-blue-text);
+  --color-palette-mint-bg: var(--oreo-palette-mint-bg);
+  --color-palette-mint-text: var(--oreo-palette-mint-text);
+  --color-palette-pink-bg: var(--oreo-palette-pink-bg);
+  --color-palette-pink-text: var(--oreo-palette-pink-text);
+  --color-palette-brown-bg: var(--oreo-palette-brown-bg);
+  --color-palette-brown-text: var(--oreo-palette-brown-text);
+  --color-palette-orange-bg: var(--oreo-palette-orange-bg);
+  --color-palette-orange-text: var(--oreo-palette-orange-text);
+
+  /* Oreo 7-Step Concentric Radius Scale */
+  --radius-oreo-tiny: var(--oreo-radius-tiny);
+  --radius-oreo-control: var(--oreo-radius-control);
+  --radius-oreo-card-sm: var(--oreo-radius-card-sm);
+  --radius-oreo-card-md: var(--oreo-radius-card-md);
+  --radius-oreo-card-lg: var(--oreo-radius-card-lg);
+  --radius-oreo-container: var(--oreo-radius-container);
+  --radius-oreo-capsule: var(--oreo-radius-capsule);
+
+  /* Oreo 4-Level Elevation Shadows */
+  --shadow-oreo-default: var(--oreo-shadow-default);
+  --shadow-oreo-active: var(--oreo-shadow-active);
+  --shadow-oreo-floating: var(--oreo-shadow-floating);
+  --shadow-oreo-overlay: var(--oreo-shadow-overlay);
 }
 
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    font-family: var(--font-ui-sans);
+    background-color: var(--background);
+    color: var(--foreground);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+}
+
+/* ==========================================================================
+   Oreo Theme — Light Mode (Figma: Oreo)
+   66 Theme Variables + 4 Shadow Levels + 12 Typography Scales
+   ========================================================================== */
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
 
-  --font-ui-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Noto Sans SC", "Helvetica Neue", sans-serif;
-  --font-ui-mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Monaco, Consolas, monospace;
+  /* Font Stacks (Figma: Noto Sans SC + Inter + Fragment Mono) */
+  --font-ui-sans: "Inter", "Noto Sans SC", -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
+  --font-ui-mono: "Fragment Mono", "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Monaco, Consolas, monospace;
 
-  --font-weight-normal: 400;
-  --font-weight-medium: 500;
-  --font-weight-semibold: 600;
-
+  /* Z-Index Layers */
   --z-dropdown: 100;
   --z-drawer: 150;
   --z-modal: 200;
   --z-tooltip: 300;
   --z-toast: 400;
 
-  /* shadcn/ui + AI Elements semantic tokens (Light Mode) */
-  --background: #ffffff;
-  --foreground: #17181a;
-  --card: #f8f9fa;
-  --card-foreground: #17181a;
-  --popover: #ffffff;
-  --popover-foreground: #17181a;
-  --primary: #16171a;
-  --primary-foreground: #ffffff;
-  --secondary: #eff2f5;
-  --secondary-foreground: #17181a;
-  --muted: #f1f3f5;
-  --muted-foreground: #6e737e;
-  --accent: rgba(15, 23, 42, 0.06);
-  --accent-foreground: #17181a;
-  --destructive: #cf222e;
-  --border: rgba(15, 23, 42, 0.09);
-  --input: rgba(15, 23, 42, 0.12);
-  --ring: #2563eb;
+  /* Oreo Radius Scale (7 levels) */
+  --oreo-radius-tiny: 4px;
+  --oreo-radius-control: 8px;
+  --oreo-radius-card-sm: 12px;
+  --oreo-radius-card-md: 16px;
+  --oreo-radius-card-lg: 20px;
+  --oreo-radius-container: 24px;
+  --oreo-radius-capsule: 999px;
 
-  /* Sololab workspace tokens (Light Mode) */
-  --color-bg-sidebar: #f4f5f6;
-  --color-bg-canvas: #ffffff;
-  --color-bg-elevated: #ffffff;
-  --color-bg-card: #f8f9fa;
-  --color-bg-subtle: #f1f3f5;
-  --color-bg-code: #f6f8fa;
-  --color-bg-composer: #f3f4f6;
-  --color-bg-user-bubble: #eff2f5;
-  --color-bg-hover: rgba(15, 23, 42, 0.048);
-  --color-bg-selected: rgba(15, 23, 42, 0.082);
+  /* Oreo Spacing Scale (15 levels) */
+  --oreo-space-1: 2px;
+  --oreo-space-2: 4px;
+  --oreo-space-3: 6px;
+  --oreo-space-4: 8px;
+  --oreo-space-5: 10px;
+  --oreo-space-6: 12px;
+  --oreo-space-7: 14px;
+  --oreo-space-8: 16px;
+  --oreo-space-10: 20px;
+  --oreo-space-12: 24px;
+  --oreo-space-18: 36px;
+  --oreo-space-24: 48px;
+  --oreo-space-32: 64px;
+  --oreo-space-48: 96px;
+  --oreo-space-64: 128px;
 
-  --color-text-primary: #17181a;
-  --color-text-secondary: #5f636e;
-  --color-text-muted: #8e939e;
-  --color-text-code-accent: #0969da;
+  /* Oreo Colors — Light (Oreo) */
+  --oreo-bg-base: #ffffff;
+  --oreo-bg-elevated: #f9f9f9;
+  --oreo-bg-surface: #ffffff;
+  --oreo-bg-subtle: rgba(0, 0, 0, 0.05);
+  --oreo-bg-dismiss: rgba(0, 0, 0, 0.03);
+  --oreo-bg-inverse: #202020;
 
-  --color-border-subtle: rgba(15, 23, 42, 0.085);
-  --color-border-strong: rgba(15, 23, 42, 0.16);
-  --color-border-composer: rgba(15, 23, 42, 0.13);
+  --oreo-text-primary: #000000;
+  --oreo-text-secondary: #646464;
+  --oreo-text-tertiary: #838383;
+  --oreo-text-placeholder: #8d8d8d;
+  --oreo-text-disabled: #bbbbbb;
+  --oreo-text-waiting: #d9d9d9;
+  --oreo-text-on-inverse: #ffffff;
 
-  --color-send-active-bg: #16171a;
-  --color-send-active-fg: #ffffff;
-  --color-send-disabled-bg: #e5e7eb;
-  --color-send-disabled-fg: #9ca3af;
+  --oreo-border-default: rgba(0, 0, 0, 0.12);
+  --oreo-border-subtle: rgba(0, 0, 0, 0.09);
+  --oreo-border-focus: rgba(0, 0, 0, 0.87);
+  --oreo-border-inverse: rgba(255, 255, 255, 0.15);
 
-  --color-accent: #2563eb;
-  --color-accent-hover: #1d4ed8;
-  --color-accent-fg: #ffffff;
-  --color-accent-soft: rgba(37, 99, 235, 0.1);
+  --oreo-interaction-hover: rgba(0, 0, 0, 0.02);
+  --oreo-interaction-press: rgba(0, 0, 0, 0.05);
+  --oreo-interaction-hover-inverse: rgba(255, 255, 255, 0.06);
+  --oreo-interaction-press-inverse: rgba(255, 255, 255, 0.1);
 
-  --color-status-ready: #1a7f37;
-  --color-status-ready-soft: #e6ffec;
-  --color-status-warn: #9a6700;
-  --color-status-warn-soft: #fff8c5;
-  --color-border-warn: rgba(154, 103, 0, 0.35);
-  --color-status-danger: #cf222e;
-  --color-status-danger-soft: #ffebe9;
-  --color-border-danger: rgba(207, 34, 46, 0.35);
+  --oreo-overlay-strong: rgba(0, 0, 0, 0.61);
+  --oreo-overlay-subtle: rgba(0, 0, 0, 0.27);
 
-  --color-diff-add-bg: #e6ffec;
-  --color-diff-add-fg: #1a7f37;
-  --color-diff-del-bg: #ffebe9;
-  --color-diff-del-fg: #cf222e;
-  --color-diff-hunk-bg: #f0f4f8;
+  --oreo-status-progress: #3e63dd;
+  --oreo-status-progress-subtle: rgba(62, 99, 221, 0.12);
+  --oreo-status-success: #12a594;
+  --oreo-status-success-subtle: rgba(18, 165, 148, 0.12);
+  --oreo-status-warning: #ef5f00;
+  --oreo-status-warning-subtle: rgba(239, 95, 0, 0.12);
+  --oreo-status-error: #dc3e42;
+  --oreo-status-error-subtle: rgba(220, 62, 66, 0.12);
 
-  --shadow-popover:
-    0 1px 2px rgba(15, 23, 42, 0.06),
-    0 8px 24px rgba(15, 23, 42, 0.1),
-    0 20px 44px rgba(15, 23, 42, 0.08);
+  --oreo-palette-white: #ffffff;
+  --oreo-palette-purple-bg: #f4f0fe;
+  --oreo-palette-purple-text: #6550b9;
+  --oreo-palette-blue-bg: #def7f9;
+  --oreo-palette-blue-text: #107d98;
+  --oreo-palette-mint-bg: #ddf9f2;
+  --oreo-palette-mint-text: #027864;
+  --oreo-palette-pink-bg: #fee9f5;
+  --oreo-palette-pink-text: #c2298a;
+  --oreo-palette-brown-bg: #fffab8;
+  --oreo-palette-brown-text: #7d5e54;
+  --oreo-palette-orange-bg: #ffefd6;
+  --oreo-palette-orange-text: #cc4e00;
 
-  --radius-xs: 5px;
-  --radius-sm: 7px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
-  --radius-pill: 25px;
+  /* Oreo Elevation Shadows — Light */
+  --oreo-shadow-default: 0 4px 16px rgba(0, 0, 0, 0.04);
+  --oreo-shadow-active: 0 6px 12px rgba(0, 0, 0, 0.06);
+  --oreo-shadow-floating: 0 0 1px rgba(0, 0, 0, 0.2), 0 4px 24px rgba(0, 0, 0, 0.08);
+  --oreo-shadow-overlay: 0 0 1px rgba(0, 0, 0, 0.2), 0 4px 48px rgba(0, 0, 0, 0.06);
+
+  /* shadcn/ui v4 Semantic Bindings -> Oreo Tokens */
+  --radius: 0.5rem;
+  --background: var(--oreo-bg-base);
+  --foreground: var(--oreo-text-primary);
+  --card: var(--oreo-bg-surface);
+  --card-foreground: var(--oreo-text-primary);
+  --popover: var(--oreo-bg-surface);
+  --popover-foreground: var(--oreo-text-primary);
+  --primary: var(--oreo-bg-inverse);
+  --primary-foreground: var(--oreo-text-on-inverse);
+  --secondary: var(--oreo-bg-elevated);
+  --secondary-foreground: var(--oreo-text-primary);
+  --muted: var(--oreo-bg-elevated);
+  --muted-foreground: var(--oreo-text-secondary);
+  --accent: var(--oreo-bg-subtle);
+  --accent-foreground: var(--oreo-text-primary);
+  --destructive: var(--oreo-status-error);
+  --destructive-foreground: var(--oreo-palette-white);
+  --border: var(--oreo-border-subtle);
+  --input: var(--oreo-border-default);
+  --ring: var(--oreo-border-focus);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --background: #171717;
-    --foreground: #ececec;
-    --card: #18191c;
-    --card-foreground: #ececec;
-    --popover: #1e1f23;
-    --popover-foreground: #ececec;
-    --primary: #ffffff;
-    --primary-foreground: #111215;
-    --secondary: #25262a;
-    --secondary-foreground: #ececec;
-    --muted: #202125;
-    --muted-foreground: #9e9ea4;
-    --accent: rgba(255, 255, 255, 0.08);
-    --accent-foreground: #ececec;
-    --destructive: #f87171;
-    --border: #27282d;
-    --input: #34353a;
-    --ring: #93c5fd;
-
-    --color-bg-sidebar: #1f1f1f;
-    --color-bg-canvas: #171717;
-    --color-bg-elevated: #1e1f23;
-    --color-bg-card: #18191c;
-    --color-bg-subtle: #202125;
-    --color-bg-code: #111215;
-    --color-bg-composer: #1e1e20;
-    --color-bg-user-bubble: #25262a;
-    --color-bg-hover: rgba(255, 255, 255, 0.052);
-    --color-bg-selected: rgba(255, 255, 255, 0.092);
-
-    --color-text-primary: #ececec;
-    --color-text-secondary: #9e9ea4;
-    --color-text-muted: #6a6a72;
-    --color-text-code-accent: #93c5fd;
-
-    --color-border-subtle: #27282d;
-    --color-border-strong: #383a42;
-    --color-border-composer: #34353a;
-
-    --color-send-active-bg: #ffffff;
-    --color-send-active-fg: #111215;
-    --color-send-disabled-bg: #2f3036;
-    --color-send-disabled-fg: #6b6c74;
-
-    --color-accent: #93c5fd;
-    --color-accent-hover: #bfdbfe;
-    --color-accent-fg: #111215;
-    --color-accent-soft: rgba(147, 197, 253, 0.14);
-
-    --color-status-ready: #4ade80;
-    --color-status-ready-soft: #12261a;
-    --color-status-warn: #fbbf24;
-    --color-status-warn-soft: #241d11;
-    --color-border-warn: #634619;
-    --color-status-danger: #f87171;
-    --color-status-danger-soft: #271416;
-    --color-border-danger: #682328;
-
-    --color-diff-add-bg: #12261a;
-    --color-diff-add-fg: #4ade80;
-    --color-diff-del-bg: #2a1517;
-    --color-diff-del-fg: #f87171;
-    --color-diff-hunk-bg: rgba(148, 163, 184, 0.1);
-
-    --shadow-popover:
-      0 2px 6px rgba(0, 0, 0, 0.45),
-      0 14px 34px rgba(0, 0, 0, 0.58);
-  }
-}
-
+/* ==========================================================================
+   Oreo Theme — Dark Mode (Figma: Dark Oreo)
+   ========================================================================== */
+:root.dark,
 :root[data-theme="dark"] {
-  --background: #171717;
-  --foreground: #ececec;
-  --card: #18191c;
-  --card-foreground: #ececec;
-  --popover: #1e1f23;
-  --popover-foreground: #ececec;
-  --primary: #ffffff;
-  --primary-foreground: #111215;
-  --secondary: #25262a;
-  --secondary-foreground: #ececec;
-  --muted: #202125;
-  --muted-foreground: #9e9ea4;
-  --accent: rgba(255, 255, 255, 0.08);
-  --accent-foreground: #ececec;
-  --destructive: #f87171;
-  --border: #27282d;
-  --input: #34353a;
-  --ring: #93c5fd;
+  color-scheme: dark;
 
-  --color-bg-sidebar: #1f1f1f;
-  --color-bg-canvas: #171717;
-  --color-bg-elevated: #1e1f23;
-  --color-bg-card: #18191c;
-  --color-bg-subtle: #202125;
-  --color-bg-code: #111215;
-  --color-bg-composer: #1e1e20;
-  --color-bg-user-bubble: #25262a;
-  --color-bg-hover: rgba(255, 255, 255, 0.052);
-  --color-bg-selected: rgba(255, 255, 255, 0.092);
+  --oreo-bg-base: #111111;
+  --oreo-bg-elevated: #191919;
+  --oreo-bg-surface: #222222;
+  --oreo-bg-subtle: rgba(255, 255, 255, 0.06);
+  --oreo-bg-dismiss: rgba(255, 255, 255, 0.04);
+  --oreo-bg-inverse: #fcfcfc;
 
-  --color-text-primary: #ececec;
-  --color-text-secondary: #9e9ea4;
-  --color-text-muted: #6a6a72;
-  --color-text-code-accent: #93c5fd;
+  --oreo-text-primary: #ffffff;
+  --oreo-text-secondary: #b4b4b4;
+  --oreo-text-tertiary: #7b7b7b;
+  --oreo-text-placeholder: #6e6e6e;
+  --oreo-text-disabled: #606060;
+  --oreo-text-waiting: #3a3a3a;
+  --oreo-text-on-inverse: #000000;
 
-  --color-border-subtle: #27282d;
-  --color-border-strong: #383a42;
-  --color-border-composer: #34353a;
+  --oreo-border-default: rgba(255, 255, 255, 0.15);
+  --oreo-border-subtle: rgba(255, 255, 255, 0.11);
+  --oreo-border-focus: rgba(255, 255, 255, 0.93);
+  --oreo-border-inverse: rgba(0, 0, 0, 0.12);
 
-  --color-send-active-bg: #ffffff;
-  --color-send-active-fg: #111215;
-  --color-send-disabled-bg: #2f3036;
-  --color-send-disabled-fg: #6b6c74;
+  --oreo-interaction-hover: rgba(255, 255, 255, 0.06);
+  --oreo-interaction-press: rgba(255, 255, 255, 0.1);
+  --oreo-interaction-hover-inverse: rgba(0, 0, 0, 0.02);
+  --oreo-interaction-press-inverse: rgba(0, 0, 0, 0.05);
 
-  --color-accent: #93c5fd;
-  --color-accent-hover: #bfdbfe;
-  --color-accent-fg: #111215;
-  --color-accent-soft: rgba(147, 197, 253, 0.14);
+  --oreo-overlay-strong: rgba(255, 255, 255, 0.69);
+  --oreo-overlay-subtle: rgba(255, 255, 255, 0.33);
 
-  --color-status-ready: #4ade80;
-  --color-status-ready-soft: #12261a;
-  --color-status-warn: #fbbf24;
-  --color-status-warn-soft: #241d11;
-  --color-border-warn: #634619;
-  --color-status-danger: #f87171;
-  --color-status-danger-soft: #271416;
-  --color-border-danger: #682328;
+  --oreo-status-progress: #3e63dd;
+  --oreo-status-progress-subtle: rgba(62, 99, 221, 0.16);
+  --oreo-status-success: #12a594;
+  --oreo-status-success-subtle: rgba(18, 165, 148, 0.16);
+  --oreo-status-warning: #ef5f00;
+  --oreo-status-warning-subtle: rgba(239, 95, 0, 0.16);
+  --oreo-status-error: #dc3e42;
+  --oreo-status-error-subtle: rgba(220, 62, 66, 0.16);
 
-  --color-diff-add-bg: #12261a;
-  --color-diff-add-fg: #4ade80;
-  --color-diff-del-bg: #2a1517;
-  --color-diff-del-fg: #f87171;
-  --color-diff-hunk-bg: rgba(148, 163, 184, 0.1);
+  --oreo-palette-white: #ffffff;
+  --oreo-palette-purple-bg: #4b21f6;
+  --oreo-palette-purple-text: #f4f0fe;
+  --oreo-palette-blue-bg: #0088f1;
+  --oreo-palette-blue-text: #def7f9;
+  --oreo-palette-mint-bg: #03dba5;
+  --oreo-palette-mint-text: #115949;
+  --oreo-palette-pink-bg: #fd177f;
+  --oreo-palette-pink-text: #fee9f5;
+  --oreo-palette-brown-bg: #7d5e54;
+  --oreo-palette-brown-text: #ffe629;
+  --oreo-palette-orange-bg: #ff6202;
+  --oreo-palette-orange-text: #ffefd6;
 
-  --shadow-popover:
-    0 2px 6px rgba(0, 0, 0, 0.45),
-    0 14px 34px rgba(0, 0, 0, 0.58);
+  /* Oreo Elevation Shadows — Dark */
+  --oreo-shadow-default: 0 4px 16px rgba(0, 0, 0, 0.28);
+  --oreo-shadow-active: 0 6px 12px rgba(0, 0, 0, 0.36);
+  --oreo-shadow-floating: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 8px 28px rgba(0, 0, 0, 0.52);
+  --oreo-shadow-overlay: 0 0 0 1px rgba(255, 255, 255, 0.1), 0 12px 48px rgba(0, 0, 0, 0.64);
 }
 
-html,
-body,
-#root {
-  height: 100%;
-  margin: 0;
-  padding: 0;
-  font-family: var(--font-ui-sans);
-  background: var(--color-bg-canvas);
-  color: var(--color-text-primary);
-  -webkit-font-smoothing: antialiased;
-  text-rendering: optimizeLegibility;
-}
-
+/* ==========================================================================
+   Subtle Scrollbars, Streaming Motion & Concentric Streamdown Code Styling
+   ========================================================================== */
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
 
-/* Streamdown code & prose refinements for Codex aesthetic */
-[data-streamdown="code-block"] {
-  border-radius: 10px !important;
-  border-color: var(--color-border-subtle) !important;
-  background: var(--color-bg-code) !important;
-}
-
-/* Reusable button & control primitives */
-.sl-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 29px;
-  padding: 4px 11px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--color-border-subtle);
-  background: var(--color-bg-elevated);
-  color: var(--color-text-primary);
-  font-family: var(--font-ui-sans);
-  font-size: 12px;
-  font-weight: var(--font-weight-medium);
-  line-height: 1.2;
-  cursor: pointer;
-  user-select: none;
-  white-space: nowrap;
-  transition:
-    background-color 130ms ease-out,
-    border-color 130ms ease-out,
-    color 130ms ease-out,
-    transform 100ms ease-out;
-}
-
-.sl-btn:hover:not(:disabled) {
-  background: var(--color-bg-hover);
-  border-color: var(--color-border-strong);
-}
-
-.sl-btn:disabled {
-  color: var(--color-text-muted);
-  cursor: not-allowed;
-  opacity: 0.65;
-}
-
-.sl-btn-primary {
-  background: var(--color-send-active-bg);
-  border-color: transparent;
-  color: var(--color-send-active-fg);
-  font-weight: var(--font-weight-semibold);
-}
-
-.sl-btn-primary:hover:not(:disabled) {
-  opacity: 0.92;
-  background: var(--color-send-active-bg);
-  border-color: transparent;
-}
-
-.sl-btn-ghost {
-  background: transparent;
-  border-color: transparent;
-  color: var(--color-text-secondary);
-}
-
-.sl-btn-ghost:hover:not(:disabled) {
-  background: var(--color-bg-hover);
-  border-color: transparent;
-  color: var(--color-text-primary);
-}
-
-.sl-btn-danger {
-  background: var(--color-status-danger-soft);
-  border-color: var(--color-border-danger);
-  color: var(--color-status-danger);
-}
-
-.sl-btn-danger:hover:not(:disabled) {
-  background: var(--color-status-danger-soft);
-  border-color: var(--color-status-danger);
-}
-
-.sl-icon-btn {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border-radius: var(--radius-sm);
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--color-text-secondary);
-  cursor: pointer;
-  transition:
-    background-color 130ms ease-out,
-    color 130ms ease-out,
-    transform 100ms ease-out;
-}
-
-.sl-icon-btn::before {
-  content: "";
-  position: absolute;
-  inset: -4px;
-}
-
-.sl-icon-btn:hover:not(:disabled) {
-  background: var(--color-bg-hover);
-  color: var(--color-text-primary);
-}
-
-.sl-footer-trigger {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 26px;
-  padding: 0 7px;
-  border-radius: 6px;
-  border: none;
-  background: transparent;
-  color: var(--color-text-secondary);
-  font-family: var(--font-ui-sans);
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  user-select: none;
-  transition:
-    background-color 120ms ease-out,
-    color 120ms ease-out;
-}
-
-.sl-footer-trigger:hover,
-.sl-footer-trigger[data-state="open"] {
-  background: var(--color-bg-hover);
-  color: var(--color-text-primary);
-}
-
-.sl-menu-popover {
-  position: absolute;
-  bottom: calc(100% + 8px);
-  z-index: var(--z-dropdown);
-  border-radius: 12px;
-  border: 1px solid var(--color-border-strong);
-  background: var(--color-bg-elevated);
-  box-shadow: var(--shadow-popover);
-  padding: 5px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.sl-menu-item {
-  width: 100%;
-  min-height: 33px;
-  padding: 6px 10px;
-  border-radius: 8px;
-  border: none;
-  background: transparent;
-  color: var(--color-text-primary);
-  font-family: var(--font-ui-sans);
-  font-size: 12.5px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  cursor: pointer;
-  text-align: left;
-  transition: background-color 100ms ease-out;
-}
-
-.sl-menu-item:hover,
-.sl-menu-item[data-active="true"] {
-  background: var(--color-bg-selected);
-}
-
-.sl-btn:focus-visible,
-.sl-icon-btn:focus-visible,
-.sl-footer-trigger:focus-visible,
-.sl-menu-item:focus-visible,
-.sl-select:focus-visible,
-.sl-input:focus-visible {
-  outline: 1.5px solid var(--color-border-strong);
-  outline-offset: 2px;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .sl-btn:active:not(:disabled),
-  .sl-icon-btn:active:not(:disabled) {
-    transform: scale(0.97);
-  }
-}
-
-.sl-select,
-.sl-input {
-  height: 30px;
-  padding: 0 9px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--color-border-subtle);
-  background: var(--color-bg-elevated);
-  color: var(--color-text-primary);
-  font-family: var(--font-ui-sans);
-  font-size: 12.5px;
-  transition: border-color 130ms ease-out;
-}
-
-.sl-select:hover:not(:disabled),
-.sl-input:hover:not(:disabled) {
-  border-color: var(--color-border-strong);
-}
-
 .sl-code-scroll::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
 }
 
 .sl-code-scroll::-webkit-scrollbar-thumb {
-  background: rgba(135, 138, 148, 0.25);
-  border-radius: 4px;
+  background: var(--oreo-border-default);
+  border-radius: 999px;
+}
+
+.sl-code-scroll::-webkit-scrollbar-track {
+  background: transparent;
 }
 
 @keyframes sl-pulse {
@@ -508,16 +344,27 @@ body,
     opacity: 1;
   }
   50% {
-    opacity: 0.35;
+    opacity: 0.3;
   }
 }
 
 @keyframes sl-diff-flash {
   0% {
-    box-shadow: 0 0 0 2px var(--color-accent);
+    box-shadow: 0 0 0 2px var(--oreo-status-progress);
   }
   100% {
     box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+@keyframes oreo-dot-bounce {
+  0%,
+  80%,
+  100% {
+    opacity: 0.25;
+  }
+  40% {
+    opacity: 1;
   }
 }
 
@@ -525,13 +372,13 @@ body,
   width: 6px;
   height: 6px;
   border-radius: 999px;
-  background: var(--color-accent);
+  background: var(--oreo-status-progress);
   animation: sl-pulse 1.4s ease-in-out infinite;
   flex-shrink: 0;
 }
 
 .sl-diff-focused {
-  border-color: var(--color-accent) !important;
+  border-color: var(--oreo-status-progress) !important;
   animation: sl-diff-flash 1.6s ease-out 1;
 }
 
@@ -540,4 +387,42 @@ body,
   .sl-diff-focused {
     animation: none;
   }
+}
+
+/* Streamdown code blocks share one surface with their toolbar. */
+[data-streamdown="code-block"] {
+  border-radius: 12px !important;
+  background: var(--oreo-bg-elevated) !important;
+  border: none !important;
+  padding: 8px 0 !important;
+  gap: 0 !important;
+  overflow: hidden;
+}
+
+[data-streamdown="code-block-header"] {
+  display: flex;
+  align-items: center;
+  height: 34px;
+  padding: 0 14px !important;
+  font-family: inherit !important;
+  font-size: 13px !important;
+  font-weight: 500;
+  color: var(--oreo-text-secondary) !important;
+  background: transparent !important;
+  border: none !important;
+}
+
+[data-streamdown="code-block-actions"] {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+
+[data-streamdown="code-block-body"] {
+  background: transparent !important;
+  border: none !important;
+  padding: 0 14px !important;
+  font-family: var(--font-ui-mono) !important;
+  font-size: 13px !important;
+  line-height: 25px !important;
 }

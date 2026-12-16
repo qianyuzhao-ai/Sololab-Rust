@@ -1,6 +1,6 @@
 /**
- * Structural types matching AI Elements' UI contracts without requiring
- * the cloud Vercel `ai` runtime package in our pure-ACP workbench.
+ * Structural types matching Vercel `ai` UI contracts used by official AI Elements
+ * without requiring the cloud runtime package in our pure-ACP workbench.
  */
 export type UIMessageRole = "system" | "user" | "assistant";
 
@@ -9,10 +9,25 @@ export interface UIMessageTextPart {
   text: string;
 }
 
+export interface FileUIPart {
+  type: "file";
+  url: string;
+  mediaType: string;
+  filename?: string;
+}
+
+export interface SourceDocumentUIPart {
+  type: "source-document";
+  sourceId: string;
+  mediaType: string;
+  title: string;
+  filename?: string;
+}
+
 export interface UIMessage {
   id: string;
   role: UIMessageRole;
-  parts: Array<UIMessageTextPart | { type: string; [key: string]: unknown }>;
+  parts: Array<UIMessageTextPart | FileUIPart | SourceDocumentUIPart>;
 }
 
 export type ToolUIState =

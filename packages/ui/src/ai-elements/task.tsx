@@ -19,7 +19,7 @@ export const TaskItemFile = ({
   <div
     className={cn(
       "inline-flex items-center gap-1 rounded-md border bg-secondary px-1.5 py-0.5 text-foreground text-xs",
-      className,
+      className
     )}
     {...props}
   >
@@ -75,12 +75,12 @@ export const TaskContent = ({
 }: TaskContentProps) => (
   <CollapsibleContent
     className={cn(
-      "text-popover-foreground outline-none",
-      className,
+      "data-[state=closed]:fade-out-0 data-[state=closed]:slide-out-to-top-2 data-[state=open]:slide-in-from-top-2 text-popover-foreground outline-none data-[state=closed]:animate-out data-[state=open]:animate-in",
+      className
     )}
     {...props}
   >
-    <div className="mt-2 space-y-1.5 border-border border-l-2 pl-3.5">
+    <div className="mt-4 space-y-2 border-muted border-l-2 pl-4">
       {children}
     </div>
   </CollapsibleContent>
