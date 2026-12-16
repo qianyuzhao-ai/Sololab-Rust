@@ -41,7 +41,7 @@ function DropdownMenuContent({
         data-slot="dropdown-menu-content"
         sideOffset={sideOffset}
         className={cn(
-          "z-50 flex max-h-(--radix-dropdown-menu-content-available-height) min-w-[11rem] origin-(--radix-dropdown-menu-content-transform-origin) flex-col gap-0.5 overflow-x-hidden overflow-y-auto rounded-oreo-card-md border border-oreo-border-subtle bg-popover p-1.5 text-popover-foreground shadow-oreo-overlay data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95",
+          "z-50 flex max-h-(--radix-dropdown-menu-content-available-height) min-w-[11rem] origin-(--radix-dropdown-menu-content-transform-origin) flex-col overflow-x-hidden overflow-y-auto rounded-oreo-card-md border border-oreo-border-subtle bg-popover p-1.5 text-popover-foreground shadow-oreo-overlay data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95",
           className
         )}
         {...props}
@@ -62,6 +62,7 @@ function DropdownMenuItem({
   className,
   inset,
   variant = "default",
+  disabled,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Item> & {
   inset?: boolean
@@ -71,9 +72,10 @@ function DropdownMenuItem({
     <DropdownMenuPrimitive.Item
       data-slot="dropdown-menu-item"
       data-inset={inset}
-      data-variant={variant}
+      disabled={disabled}
+      data-variant={disabled ? "default" : variant}
       className={cn(
-        "relative flex min-h-9 cursor-pointer items-center gap-2 rounded-[10px] px-2.5 py-2 text-[13px] font-medium text-foreground outline-hidden select-none transition-colors focus:bg-oreo-subtle focus:text-foreground data-[disabled]:pointer-events-none data-[disabled]:text-oreo-disabled data-[inset]:pl-8 data-[variant=destructive]:text-status-error data-[variant=destructive]:focus:bg-status-error-subtle data-[variant=destructive]:focus:text-status-error [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 [&_svg:not([class*='text-'])]:text-oreo-secondary data-[variant=destructive]:*:[svg]:text-status-error!",
+        "relative flex min-h-8 cursor-pointer items-center gap-2 rounded-[10px] px-2.5 py-1.5 text-[13px] font-medium text-foreground outline-hidden select-none transition-colors focus:bg-oreo-subtle focus:text-foreground data-[disabled]:pointer-events-none data-[disabled]:text-oreo-disabled data-[disabled]:[&_svg]:text-inherit! data-[inset]:pl-8 data-[variant=destructive]:text-status-error data-[variant=destructive]:focus:bg-status-error-subtle data-[variant=destructive]:focus:text-status-error [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 [&_svg:not([class*='text-'])]:text-oreo-secondary data-[variant=destructive]:*:[svg]:text-status-error!",
         className
       )}
       {...props}
@@ -91,7 +93,7 @@ function DropdownMenuCheckboxItem({
     <DropdownMenuPrimitive.CheckboxItem
       data-slot="dropdown-menu-checkbox-item"
       className={cn(
-        "relative flex min-h-9 cursor-pointer items-center gap-2 rounded-[10px] py-2 pr-2.5 pl-8 text-[13px] font-medium text-foreground outline-hidden select-none transition-colors focus:bg-oreo-subtle focus:text-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        "relative flex min-h-8 cursor-pointer items-center gap-2 rounded-[10px] py-1.5 pr-2.5 pl-8 text-[13px] font-medium text-foreground outline-hidden select-none transition-colors focus:bg-oreo-subtle focus:text-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
         className
       )}
       checked={checked}
@@ -127,7 +129,7 @@ function DropdownMenuRadioItem({
     <DropdownMenuPrimitive.RadioItem
       data-slot="dropdown-menu-radio-item"
       className={cn(
-        "relative flex min-h-9 cursor-pointer items-center gap-2 rounded-[10px] py-2 pr-2.5 pl-8 text-[13px] font-medium text-foreground outline-hidden select-none transition-colors focus:bg-oreo-subtle focus:text-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        "relative flex min-h-8 cursor-pointer items-center gap-2 rounded-[10px] py-1.5 pr-2.5 pl-8 text-[13px] font-medium text-foreground outline-hidden select-none transition-colors focus:bg-oreo-subtle focus:text-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
         className
       )}
       {...props}
@@ -210,7 +212,7 @@ function DropdownMenuSubTrigger({
       data-slot="dropdown-menu-sub-trigger"
       data-inset={inset}
       className={cn(
-        "flex min-h-9 cursor-pointer items-center gap-2 rounded-[10px] px-2.5 py-2 text-[13px] font-medium text-foreground outline-hidden select-none transition-colors focus:bg-oreo-subtle focus:text-foreground data-[inset]:pl-8 data-[state=open]:bg-oreo-subtle data-[state=open]:text-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 [&_svg:not([class*='text-'])]:text-oreo-secondary",
+        "flex min-h-8 cursor-pointer items-center gap-2 rounded-[10px] px-2.5 py-1.5 text-[13px] font-medium text-foreground outline-hidden select-none transition-colors focus:bg-oreo-subtle focus:text-foreground data-[inset]:pl-8 data-[state=open]:bg-oreo-subtle data-[state=open]:text-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 [&_svg:not([class*='text-'])]:text-oreo-secondary",
         className
       )}
       {...props}
@@ -231,7 +233,7 @@ function DropdownMenuSubContent({
       data-slot="dropdown-menu-sub-content"
       sideOffset={sideOffset}
       className={cn(
-        "z-50 flex min-w-[9.5rem] origin-(--radix-dropdown-menu-content-transform-origin) flex-col gap-0.5 overflow-hidden rounded-oreo-card-md border border-oreo-border-subtle bg-popover p-1.5 text-popover-foreground shadow-oreo-overlay data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95",
+        "z-50 flex min-w-[9.5rem] origin-(--radix-dropdown-menu-content-transform-origin) flex-col overflow-hidden rounded-oreo-card-md border border-oreo-border-subtle bg-popover p-1.5 text-popover-foreground shadow-oreo-overlay data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95",
         className
       )}
       {...props}

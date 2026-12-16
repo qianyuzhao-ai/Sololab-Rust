@@ -1,4 +1,10 @@
-import { useEffect, useState, type CSSProperties, type FormEvent } from "react";
+import {
+  useContext,
+  useEffect,
+  useState,
+  type CSSProperties,
+  type FormEvent,
+} from "react";
 import {
   ArchiveIcon,
   ChevronRightIcon,
@@ -28,7 +34,10 @@ import {
   CliBrandLogo,
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuItem,
+  ActionMenu,
+  MenuItems,
+  NativeMenuContext,
+  type MenuEntry,
   DropdownMenuTrigger,
   Input,
   ScrollShadow,
@@ -38,16 +47,7 @@ import type { WorkspaceProject } from "@sololab/shared-types";
 import { canArchive, sessionKey } from "../stores/sessionArchive";
 import type { SessionViewModel } from "../stores/workbenchStore";
 
-import { isTauriRuntime } from "../bridge/tauriBridge";
-import {
-  SidebarMenuItems,
-  showNativeMenu,
-  type MenuStyle,
-  type SidebarMenuEntry,
-} from "./SidebarMenu";
-
 export interface SidebarProps {
-  menuStyle: MenuStyle;
   open: boolean;
   inspectorOpen: boolean;
   onToggleOpen: () => void;
@@ -196,7 +196,6 @@ function GroupToggle({
 }
 
 export function Sidebar({
-  menuStyle,
   open,
   inspectorOpen,
   onToggleOpen,
@@ -288,6 +287,8 @@ export function Sidebar({
     };
   }
 
+  const showNativeMenu = useContext(NativeMenuContext);
+
   function openRowMenu(
     event: React.MouseEvent<HTMLDivElement>,
     kind: "project" | "session",
@@ -295,7 +296,7 @@ export function Sidebar({
   ) {
     if (!event.currentTarget.contains(event.target as Node)) return;
     const target = { kind, id, x: event.clientX, y: event.clientY };
-    if (menuStyle === "system" && isTauriRuntime()) {
+    if (showNativeMenu) {
       const ws =
         kind === "project" && workspaces.find((item) => item.id === id);
       const session =
@@ -326,7 +327,7 @@ export function Sidebar({
     };
   }
 
-  function sessionActions(session: SessionViewModel): SidebarMenuEntry[] {
+  function sessionActions(session: SessionViewModel): MenuEntry[] {
     const destinations = workspaces.filter(
       (ws) => ws.id !== session.workspaceId,
     );
@@ -354,15 +355,16 @@ export function Sidebar({
     ];
   }
 
-  function projectActions(ws: WorkspaceProject): SidebarMenuEntry[] {
+  function projectActions(ws: WorkspaceProject): MenuEntry[] {
     const rows = sessions.filter((s) => s.workspaceId === ws.id);
     const eligible = rows.filter(canArchive);
     const skipped = rows.length - eligible.length;
+    const nativeSeparator = showNativeMenu ? [null] : [];
     return [
       pinMenuItem(ws.id),
-      null,
+      ...nativeSeparator,
       { label: "在 Finder 中显示", icon: FolderOpenIcon },
-      null,
+      ...nativeSeparator,
       {
         label: "归档项目下的所有聊天",
         icon: ArchiveIcon,
@@ -408,11 +410,9 @@ export function Sidebar({
 
   function renderSession(session: SessionViewModel) {
     const pinKey = sessionPinKey(session);
-    const actions: NonNullable<SidebarMenuEntry>[] = [
-      pinMenuItem(pinKey),
-      archiveSessionItem(session),
-    ];
+    const actions = [pinMenuItem(pinKey), archiveSessionItem(session)];
     const selected = session.id === activeSessionId;
+    const menuOpen = contextSession === session;
     const waiting = session.pendingPermissions.length > 0;
     return (
       <div
@@ -421,6 +421,7 @@ export function Sidebar({
         className={cn(
           "group/session relative rounded-lg",
           selected ? "bg-oreo-subtle" : "hover:bg-oreo-hover",
+          menuOpen && !selected && "bg-oreo-hover",
         )}
       >
         <button
@@ -432,8 +433,9 @@ export function Sidebar({
           className={cn(
             "flex h-[31px] w-full cursor-pointer items-center gap-[9px] pr-8 text-left text-[12.5px] group-hover/session:pr-14 group-focus-within/session:pr-14",
             session.workspaceId && !pins.has(pinKey) ? "pl-[33px]" : "pl-3",
-            selected
-              ? "font-medium text-foreground"
+            selected && "font-medium",
+            selected || menuOpen
+              ? "text-foreground"
               : "text-oreo-secondary hover:text-foreground",
           )}
         >
@@ -485,7 +487,10 @@ export function Sidebar({
       <div key={ws.id} className="flex flex-col gap-0.5">
         <div
           onContextMenu={(event) => openRowMenu(event, "project", ws.id)}
-          className="group flex h-[34px] items-center gap-1 rounded-lg pr-1.5 pl-2.5 hover:bg-oreo-subtle focus-within:bg-oreo-subtle"
+          className={cn(
+            "group flex h-[34px] items-center gap-1 rounded-lg pr-1.5 pl-2.5 hover:bg-oreo-subtle has-[[data-state=open]]:bg-oreo-subtle",
+            contextProject === ws && "bg-oreo-subtle",
+          )}
         >
           <button
             className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 text-[13px] font-medium"
@@ -514,21 +519,16 @@ export function Sidebar({
             )}
             <span className="truncate">{ws.name}</span>
           </button>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                aria-label={`项目 ${ws.name} 操作`}
-                className="size-[22px] opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 data-[state=open]:opacity-100"
-                variant="ghost"
-                size="icon-xs"
-              >
-                <MoreHorizontalIcon />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <SidebarMenuItems items={projectActions(ws)} />
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <ActionMenu align="end" items={projectActions(ws)}>
+            <Button
+              aria-label={`项目 ${ws.name} 操作`}
+              className="size-[22px] opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 data-[state=open]:opacity-100"
+              variant="ghost"
+              size="icon-xs"
+            >
+              <MoreHorizontalIcon />
+            </Button>
+          </ActionMenu>
           <Button
             aria-label={`在 ${ws.name} 中新聊天`}
             title="新聊天"
@@ -582,7 +582,10 @@ export function Sidebar({
       >
         <div className="-mr-3 flex min-h-0 flex-1 flex-col gap-4 overflow-hidden">
           <div className="mb-1 h-7 shrink-0" data-tauri-drag-region />
-          <nav aria-label="主导航" className="mr-3 flex shrink-0 flex-col gap-[3px]">
+          <nav
+            aria-label="主导航"
+            className="mr-3 flex shrink-0 flex-col gap-[3px]"
+          >
             <button
               className="flex h-[34px] w-full cursor-pointer items-center justify-between rounded-oreo-control px-2.5 text-[13px] font-medium text-foreground transition-colors hover:bg-oreo-hover focus-visible:bg-oreo-hover"
               onClick={onStartNewChat}
@@ -638,40 +641,39 @@ export function Sidebar({
                   expanded={projectsOpen}
                   onToggle={() => setProjectsOpen(!projectsOpen)}
                 />
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button
-                      aria-label="添加本地项目"
-                      className="size-5 rounded-[5px] text-oreo-tertiary hover:bg-oreo-subtle hover:text-foreground opacity-0 group-hover/header:opacity-100 focus-visible:opacity-100"
-                      size="icon-xs"
-                      title="添加本地项目"
-                      type="button"
-                      variant="ghost"
-                    >
-                      <FolderPlusIcon className="size-4" strokeWidth={1.75} />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="start" className="w-48">
-                    <DropdownMenuItem
-                      onClick={() => {
+                <ActionMenu
+                  align="start"
+                  className="w-48"
+                  items={[
+                    {
+                      label: "打开项目文件夹…",
+                      icon: FolderOpenIcon,
+                      action: () => {
                         setProjectsOpen(true);
                         onPickWorkspace();
-                      }}
-                    >
-                      <FolderOpenIcon className="size-4" />
-                      <span>打开项目文件夹…</span>
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      onClick={() => {
+                      },
+                    },
+                    {
+                      label: "手动输入路径",
+                      icon: TextCursorInputIcon,
+                      action: () => {
                         setProjectsOpen(true);
                         setShowPathInput(!projectsOpen || !showPathInput);
-                      }}
-                    >
-                      <TextCursorInputIcon className="size-4" />
-                      <span>手动输入路径</span>
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
+                      },
+                    },
+                  ]}
+                >
+                  <Button
+                    aria-label="添加本地项目"
+                    className="size-5 rounded-[5px] text-oreo-tertiary hover:bg-oreo-subtle hover:text-foreground opacity-0 group-hover/header:opacity-100 focus-visible:opacity-100"
+                    size="icon-xs"
+                    title="添加本地项目"
+                    type="button"
+                    variant="ghost"
+                  >
+                    <FolderPlusIcon className="size-4" strokeWidth={1.75} />
+                  </Button>
+                </ActionMenu>
               </div>
 
               {projectsOpen && showPathInput ? (
@@ -787,10 +789,10 @@ export function Sidebar({
             onCloseAutoFocus={(event) => event.preventDefault()}
           >
             {contextProject && (
-              <SidebarMenuItems items={projectActions(contextProject)} />
+              <MenuItems items={projectActions(contextProject)} />
             )}
             {contextSession && (
-              <SidebarMenuItems items={sessionActions(contextSession)} />
+              <MenuItems items={sessionActions(contextSession)} />
             )}
           </DropdownMenuContent>
         </DropdownMenu>

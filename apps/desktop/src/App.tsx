@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
-import { TooltipProvider } from "@sololab/ui";
+import { NativeMenuContext } from "@sololab/ui";
 import { SettingsDialog } from "./views/SettingsDialog";
-import { tauriBridge } from "./bridge/tauriBridge";
+import { isTauriRuntime, tauriBridge } from "./bridge/tauriBridge";
 import { useWorkbenchController } from "./stores/workbenchStore";
-import { readMenuStyle, saveMenuStyle } from "./views/SidebarMenu";
+import { readMenuStyle, saveMenuStyle, showNativeMenu } from "./bridge/menu";
 import { Sidebar } from "./views/Sidebar";
 import { SessionStage } from "./views/SessionStage";
 import { Inspector } from "./views/Inspector";
@@ -59,13 +59,14 @@ export function App() {
   }
 
   return (
-    <TooltipProvider delayDuration={250}>
+    <NativeMenuContext.Provider
+      value={menuStyle === "system" && isTauriRuntime() ? showNativeMenu : undefined}
+    >
       <div
         className="sl-workbench flex h-full w-full overflow-hidden text-foreground"
         data-sidebar-open={sidebarOpen}
       >
         <Sidebar
-          menuStyle={menuStyle}
           inspectorOpen={wb.inspectorOpen}
           activeSessionId={wb.activeSessionId}
           onAddWorkspacePath={openProject}
@@ -202,6 +203,6 @@ export function App() {
           open={doctorOpen}
         />
       </div>
-    </TooltipProvider>
+    </NativeMenuContext.Provider>
   );
 }

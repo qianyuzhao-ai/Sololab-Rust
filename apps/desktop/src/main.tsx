@@ -2,6 +2,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { TooltipProvider } from "@sololab/ui";
 import "@sololab/ui/tokens.css";
 import "./desktop.css";
 import { App } from "./App";
@@ -31,6 +32,8 @@ if ("__TAURI_INTERNALS__" in window && navigator.platform.startsWith("Mac")) {
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <App />
+    <TooltipProvider delayDuration={250}>
+      <App />
+    </TooltipProvider>
   </StrictMode>,
 );

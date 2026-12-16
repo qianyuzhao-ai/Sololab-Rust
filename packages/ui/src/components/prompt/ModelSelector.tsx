@@ -1,17 +1,6 @@
 import type { PromptComposerProps } from "../PromptComposer";
-import type { ThinkingEffortLevel } from "@sololab/shared-types";
+import { ActionMenu, type MenuEntry } from "../../ui/action-menu";
 import { Badge } from "../../ui/badge";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
-  DropdownMenuTrigger,
-} from "../../ui/dropdown-menu";
 import {
   CliBrandLogo,
   providerDisplayName,
@@ -39,147 +28,117 @@ export function ModelSelector({
   const name =
     agents.find((a) => providerKey(a.provider) === pKey)?.displayName ??
     providerDisplayName(provider);
+  const modelItems: MenuEntry[] = models.map((m) => ({
+    label: [m.name, defaultModel === m.modelId && "默认", m.badge]
+      .filter(Boolean)
+      .join(" · "),
+    title: m.description ?? m.name,
+    checked: m.modelId === activeModel?.modelId,
+    action: () => onSelectModel(m.modelId),
+    content: (
+      <>
+        <span className="truncate">{m.name}</span>
+        {defaultModel === m.modelId && (
+          <span className="ml-auto text-xs text-oreo-tertiary">默认</span>
+        )}
+        {m.badge && <Badge variant="blue">{m.badge}</Badge>}
+      </>
+    ),
+  }));
+  if (activeModel?.supportsThinkingEffort) {
+    const levels = [
+      ["low", "低"],
+      ["medium", "中"],
+      ["high", "高"],
+    ] as const;
+    modelItems.push({
+      label: "思考强度",
+      children: levels.map(([level, label]) => ({
+        label,
+        checked: thinkingEffort === level,
+        action: () => onSelectThinkingEffort(level),
+      })),
+    });
+  }
   return (
     <div className="flex min-w-0 items-center gap-1">
-      {/* 1. Left Segment: CLI Engine Picker */}
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          asChild
-          disabled={disabled || running || !agents.length}
-        >
-          <button
-            aria-label="切换 Coding CLI"
-            className="inline-flex h-6 w-8 shrink-0 cursor-pointer items-center justify-center rounded-[6px] transition-colors hover:bg-oreo-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20"
-            title={`当前 CLI: ${providerDisplayName(provider)}`}
-            type="button"
-          >
-            <CliBrandLogo provider={provider} size={15} />
-          </button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent
-          align="start"
-          sideOffset={8}
-          className="w-[232px]"
-          side="top"
-        >
-          <DropdownMenuLabel>切换 CLI</DropdownMenuLabel>
-          <DropdownMenuRadioGroup
-            onValueChange={(val) => {
-              const matched = agents.find(
-                (a) => providerKey(a.provider) === val,
-              );
-              if (matched && val !== pKey) onSelectProvider(matched.provider);
-            }}
-            value={pKey}
-          >
-            {agents.map((ag) => {
-              const key = providerKey(ag.provider);
-              return (
-                <DropdownMenuRadioItem
-                  key={key}
-                  value={key}
-                  disabled={!ag.acpReady || ag.handshakeOk === false}
-                >
-                  <CliBrandLogo provider={ag.provider} size={15} />
-                  <span className="truncate">{ag.displayName}</span>
-                  <span className="ml-auto text-xs text-oreo-tertiary">
-                    {!ag.acpReady || ag.handshakeOk === false
-                      ? "未就绪"
-                      : defaultProvider === key
-                        ? "默认"
-                        : ""}
-                  </span>
-                </DropdownMenuRadioItem>
-              );
-            })}
-          </DropdownMenuRadioGroup>
-        </DropdownMenuContent>
-      </DropdownMenu>
-
-      {/* 2. Middle Segment: Model + Thinking Effort (Cascading Submenu) */}
-      <DropdownMenu
-        onOpenChange={(open) => {
-          if (open) onLoadOptions?.();
-        }}
+      <ActionMenu
+        align="start"
+        side="top"
+        sideOffset={8}
+        className="w-[232px]"
+        label="切换 CLI"
+        disabled={disabled || running || !agents.length}
+        items={agents.map((agent) => {
+          const key = providerKey(agent.provider);
+          const unavailable = !agent.acpReady || agent.handshakeOk === false;
+          const status = unavailable
+            ? "未就绪"
+            : defaultProvider === key
+              ? "默认"
+              : "";
+          return {
+            label: status
+              ? `${agent.displayName} · ${status}`
+              : agent.displayName,
+            checked: key === pKey,
+            disabled: unavailable,
+            action: () => {
+              if (key !== pKey) onSelectProvider(agent.provider);
+            },
+            content: (
+              <>
+                <CliBrandLogo provider={agent.provider} size={15} />
+                <span className="truncate">{agent.displayName}</span>
+                <span className="ml-auto text-xs text-oreo-tertiary">
+                  {status}
+                </span>
+              </>
+            ),
+          };
+        })}
       >
-        <DropdownMenuTrigger
-          asChild
-          disabled={disabled || running || (!models.length && !onLoadOptions)}
+        <button
+          aria-label="切换 Coding CLI"
+          className="inline-flex h-6 w-8 shrink-0 cursor-pointer items-center justify-center rounded-[6px] transition-colors hover:bg-oreo-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20"
+          title={`当前 CLI: ${providerDisplayName(provider)}`}
+          type="button"
         >
-          <button
-            aria-label="选择模型与思考强度"
-            className="-mx-1 inline-flex h-6 min-w-0 cursor-pointer items-center gap-[5px] rounded-[6px] px-1 whitespace-nowrap transition-colors hover:bg-oreo-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20"
-            type="button"
-          >
-            <span className="truncate font-medium text-foreground">
-              {activeModel?.name ?? currentModelId ?? "默认模型"}
-            </span>
-            {activeModel?.supportsThinkingEffort && (
-              <span className="font-normal text-oreo-tertiary capitalize">
-                {thinkingEffort}
-              </span>
-            )}
-          </button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent
-          align="start"
-          sideOffset={8}
-          className="w-[232px]"
-          side="top"
+          <CliBrandLogo provider={provider} size={15} />
+        </button>
+      </ActionMenu>
+      <ActionMenu
+        align="start"
+        side="top"
+        sideOffset={8}
+        className="w-[232px]"
+        disabled={disabled || running || (!models.length && !onLoadOptions)}
+        label={
+          loadingOptions
+            ? "正在读取模型…"
+            : optionsError ||
+              (models.length ? `${name} 模型` : "此 CLI 使用内置默认模型")
+        }
+        onLoad={onLoadOptions}
+        loading={loadingOptions}
+        error={optionsError}
+        items={modelItems}
+      >
+        <button
+          aria-label="选择模型与思考强度"
+          className="-mx-1 inline-flex h-6 min-w-0 cursor-pointer items-center gap-[5px] rounded-[6px] px-1 whitespace-nowrap transition-colors hover:bg-oreo-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20"
+          type="button"
         >
-          <DropdownMenuLabel>{name} 模型</DropdownMenuLabel>
-          {loadingOptions && (
-            <DropdownMenuLabel>正在读取模型…</DropdownMenuLabel>
-          )}
-          {optionsError && (
-            <DropdownMenuLabel className="break-words text-status-error">
-              {optionsError}
-            </DropdownMenuLabel>
-          )}
-          {!loadingOptions && !optionsError && !models.length && (
-            <DropdownMenuLabel>此 CLI 使用内置默认模型</DropdownMenuLabel>
-          )}
-          <DropdownMenuRadioGroup
-            value={activeModel?.modelId}
-            onValueChange={onSelectModel}
-          >
-            {models.map((m) => (
-              <DropdownMenuRadioItem
-                key={m.modelId}
-                value={m.modelId}
-                title={m.description ?? m.name}
-              >
-                <span className="truncate">{m.name}</span>
-                {defaultModel === m.modelId && (
-                  <span className="ml-auto text-xs text-oreo-tertiary">
-                    默认
-                  </span>
-                )}
-                {m.badge && <Badge variant="blue">{m.badge}</Badge>}
-              </DropdownMenuRadioItem>
-            ))}
-          </DropdownMenuRadioGroup>
+          <span className="truncate font-medium text-foreground">
+            {activeModel?.name ?? currentModelId ?? "默认模型"}
+          </span>
           {activeModel?.supportsThinkingEffort && (
-            <DropdownMenuSub>
-              <DropdownMenuSubTrigger>思考强度</DropdownMenuSubTrigger>
-              <DropdownMenuSubContent>
-                <DropdownMenuRadioGroup
-                  value={thinkingEffort}
-                  onValueChange={(level) =>
-                    onSelectThinkingEffort(level as ThinkingEffortLevel)
-                  }
-                >
-                  <DropdownMenuRadioItem value="low">低</DropdownMenuRadioItem>
-                  <DropdownMenuRadioItem value="medium">
-                    中
-                  </DropdownMenuRadioItem>
-                  <DropdownMenuRadioItem value="high">高</DropdownMenuRadioItem>
-                </DropdownMenuRadioGroup>
-              </DropdownMenuSubContent>
-            </DropdownMenuSub>
+            <span className="font-normal text-oreo-tertiary capitalize">
+              {thinkingEffort}
+            </span>
           )}
-        </DropdownMenuContent>
-      </DropdownMenu>
+        </button>
+      </ActionMenu>
     </div>
   );
 }
@@ -196,55 +155,49 @@ export function ModeSelector({
   const activeMode = modes.find((m) => m.id === currentModeId) ?? modes[0];
   return (
     <div className="-mx-1 min-w-0 max-w-[35%] shrink-0">
-      <DropdownMenu
-        onOpenChange={(open) => {
-          if (open) onLoadOptions?.();
-        }}
+      <ActionMenu
+        align="end"
+        className="w-72"
+        side="top"
+        disabled={disabled || running || (!modes.length && !onLoadOptions)}
+        label={
+          loadingOptions
+            ? "正在读取权限模式…"
+            : optionsError ||
+              (modes.length ? "权限与执行模式" : "此 CLI 使用默认权限")
+        }
+        onLoad={onLoadOptions}
+        loading={loadingOptions}
+        error={optionsError}
+        items={modes.map((mode) => ({
+          label: mode.description
+            ? `${mode.name} — ${mode.description}`
+            : mode.name,
+          checked: mode.id === activeMode?.id,
+          action: () => onSelectMode(mode.id),
+          className: mode.description ? "items-start" : undefined,
+          content: (
+            <div className="flex min-w-0 flex-col gap-0.5">
+              <span className="text-[13px] font-medium text-foreground">
+                {mode.name}
+              </span>
+              {mode.description && (
+                <span className="text-[11px] leading-snug font-normal text-oreo-tertiary">
+                  {mode.description}
+                </span>
+              )}
+            </div>
+          ),
+        }))}
       >
-        <DropdownMenuTrigger
-          asChild
-          disabled={disabled || running || (!modes.length && !onLoadOptions)}
+        <button
+          aria-label="选择 Agent 权限模式"
+          className="flex h-6 max-w-full cursor-pointer items-center rounded-md px-1 hover:bg-oreo-subtle focus-visible:ring-2 focus-visible:ring-ring/20"
+          type="button"
         >
-          <button
-            aria-label="选择 Agent 权限模式"
-            className="flex h-6 max-w-full cursor-pointer items-center rounded-md px-1 hover:bg-oreo-subtle focus-visible:ring-2 focus-visible:ring-ring/20"
-            type="button"
-          >
-            <span className="truncate">{activeMode?.name ?? "默认权限"}</span>
-          </button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-72" side="top">
-          <DropdownMenuLabel>
-            {loadingOptions
-              ? "正在读取权限模式…"
-              : optionsError ||
-                (modes.length ? "权限与执行模式" : "此 CLI 使用默认权限")}
-          </DropdownMenuLabel>
-          <DropdownMenuRadioGroup
-            onValueChange={onSelectMode}
-            value={activeMode?.id ?? "default"}
-          >
-            {modes.map((mode) => (
-              <DropdownMenuRadioItem
-                className="h-auto items-start py-2"
-                key={mode.id}
-                value={mode.id}
-              >
-                <div className="flex min-w-0 flex-col gap-0.5">
-                  <span className="text-[13px] font-medium text-foreground">
-                    {mode.name}
-                  </span>
-                  {mode.description ? (
-                    <span className="text-[11px] leading-snug font-normal text-oreo-tertiary">
-                      {mode.description}
-                    </span>
-                  ) : null}
-                </div>
-              </DropdownMenuRadioItem>
-            ))}
-          </DropdownMenuRadioGroup>
-        </DropdownMenuContent>
-      </DropdownMenu>
+          <span className="truncate">{activeMode?.name ?? "默认权限"}</span>
+        </button>
+      </ActionMenu>
     </div>
   );
 }

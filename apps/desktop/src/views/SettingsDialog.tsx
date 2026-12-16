@@ -21,7 +21,7 @@ import {
   providerKey,
 } from "@sololab/ui";
 import type { AgentHealthStatus, ThemePreference } from "@sololab/shared-types";
-import type { MenuStyle } from "./SidebarMenu";
+import type { MenuStyle } from "../bridge/menu";
 import type { ChatOptions } from "../stores/useChatOptions";
 import {
   ArchivedSessions,
@@ -89,9 +89,9 @@ export function SettingsDialog({
       id: "appearance",
       group: "个人偏好",
       label: "外观",
-      description: "调整颜色模式和右键菜单样式，切换后立即生效。",
+      description: "调整颜色模式和菜单样式，切换后立即生效。",
       icon: Sun,
-      keywords: "颜色模式 浅色 深色 跟随系统 右键菜单样式 应用样式",
+      keywords: "颜色模式 浅色 深色 跟随系统 菜单样式 右键菜单 下拉菜单 应用样式",
     },
     {
       id: "archive",
@@ -254,8 +254,8 @@ export function SettingsDialog({
                 ))}
               </div>
               <AppearanceChoice
-                label="右键菜单样式"
-                name="contextMenu"
+                label="菜单样式"
+                name="menuStyle"
                 options={menuStyles}
                 selected={menuStyle}
                 onChange={onMenuStyle}
