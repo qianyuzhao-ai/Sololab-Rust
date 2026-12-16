@@ -1,10 +1,10 @@
 import { useComposer } from "./useComposer";
 import {
   AlertCircleIcon,
-  FolderPlusIcon,
-  PanelLeftOpenIcon,
+  FolderIcon,
+  ChevronRightIcon,
   PanelRightIcon,
-  TerminalIcon,
+  SquareTerminalIcon,
   XIcon,
 } from "lucide-react";
 import {
@@ -12,7 +12,7 @@ import {
   PromptComposer,
   MessageStream,
   cn,
-  type PromptQuickSuggestion,
+  providerKey,
 } from "@sololab/ui";
 import type {
   AgentHealthStatus,
@@ -24,37 +24,24 @@ import type {
 } from "@sololab/shared-types";
 import type { SessionViewModel } from "../stores/workbenchStore";
 
-const PROJECT_SUGGESTIONS: PromptQuickSuggestion[] = [
-  { label: "了解项目结构", prompt: "介绍当前项目的目录结构和主要入口。" },
-  {
-    label: "审查当前 Git 变更",
-    prompt: "审查当前项目未提交的变更并指出潜在问题。",
-  },
-  {
-    label: "检查测试覆盖",
-    prompt: "分析当前项目的测试覆盖情况，建议优先补充哪些测试。",
-  },
-];
+import type { ChatOptions } from "../stores/useChatOptions";
 
 export interface SessionStageProps {
-  sidebarOpen: boolean;
-  onOpenSidebar: () => void;
+  loading: boolean;
   agents: AgentHealthStatus[];
   activeWorkspace: WorkspaceProject | null;
   activeSession: SessionViewModel | null;
-  selectedProvider: AgentProviderId;
+  options: ChatOptions;
   defaultThinkingEffort: ThinkingEffortLevel;
   inspectorOpen: boolean;
   totalPendingPermissions: number;
   bannerError: string | null;
   onDismissError: () => void;
   onOpenDoctor: () => void;
-  onPickWorkspace: () => void;
   onSelectProvider: (provider: AgentProviderId) => void;
   onSelectThinkingEffort: (effort: ThinkingEffortLevel) => void;
-  onNewSession: (provider?: AgentProviderId) => void;
   projects: WorkspaceProject[];
-  onProject: (id?: string) => void;
+  onProject: (id?: string | null) => void;
   onSendPrompt: (
     text: string,
     attachments: PromptAttachment[],
@@ -76,22 +63,19 @@ export interface SessionStageProps {
 }
 
 export function SessionStage({
-  sidebarOpen,
-  onOpenSidebar,
+  loading,
   agents,
   activeWorkspace,
   activeSession,
-  selectedProvider,
+  options,
   defaultThinkingEffort,
   inspectorOpen,
   totalPendingPermissions,
   bannerError,
   onDismissError,
   onOpenDoctor,
-  onPickWorkspace,
   onSelectProvider,
   onSelectThinkingEffort,
-  onNewSession,
   onSendPrompt,
   projects,
   onProject,
@@ -112,7 +96,7 @@ export function SessionStage({
     onCancelTurn,
   );
 
-  const effectiveProvider = activeSession?.provider ?? selectedProvider;
+  const effectiveProvider = activeSession?.provider ?? options.provider;
   const effectiveEffort =
     activeSession?.thinkingEffort ?? defaultThinkingEffort;
 
@@ -128,43 +112,27 @@ export function SessionStage({
     }
   };
 
-  const canSendInStage = Boolean(activeWorkspace);
-
+  const draft = !activeSession;
+  const catalog = draft ? options.catalog : undefined;
   return (
-    <main className="flex min-w-0 flex-1 flex-col bg-oreo-base">
-      {/* Clean 48px Center Top Bar (Figma: 01 & 02 Workbench) */}
+    <main className="flex min-h-0 min-w-[380px] flex-1 flex-col bg-oreo-base">
       <header
-        className={cn(
-          "flex h-12 shrink-0 items-center justify-between gap-3 px-4",
-          hasConversation && "border-b border-oreo-border-subtle",
-        )}
+        className="sl-chat-titlebar flex h-14 shrink-0 items-center justify-between gap-3 pr-6 pb-3"
         data-tauri-drag-region
       >
         <div className="flex min-w-0 items-center gap-2">
-          {!sidebarOpen ? (
-            <Button
-              aria-label="展开左侧栏"
-              className="size-7 rounded-[7px] text-oreo-secondary hover:bg-oreo-subtle hover:text-foreground"
-              onClick={onOpenSidebar}
-              size="icon-sm"
-              title="展开左侧栏"
-              type="button"
-              variant="ghost"
-            >
-              <PanelLeftOpenIcon className="size-[15px]" strokeWidth={1.75} />
-            </Button>
-          ) : null}
-
-          {hasConversation && activeSession ? (
+          {activeWorkspace && (
             <>
-              <span className="truncate text-[13px] font-medium text-foreground">
-                {activeSession.title}
+              <FolderIcon className="size-[15px] shrink-0 text-oreo-secondary" />
+              <span className="max-w-44 truncate text-[13px] text-oreo-secondary">
+                {activeWorkspace.name}
               </span>
-              <span className="shrink-0 rounded-oreo-control border border-oreo-border-subtle bg-oreo-elevated px-2 py-0.5 font-mono text-[11px] text-oreo-tertiary">
-                {activeWorkspace?.name ?? "ACP"}
-              </span>
+              <ChevronRightIcon className="size-[13px] shrink-0 text-oreo-tertiary" />
             </>
-          ) : null}
+          )}
+          <span className="truncate text-[13px] font-medium">
+            {activeSession?.title ?? "新聊天"}
+          </span>
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
@@ -226,36 +194,26 @@ export function SessionStage({
 
       {/* Main Content Area: Empty Focus Hero OR Live Streaming Conversation */}
       {!activeSession || !hasConversation ? (
-        <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-6 pb-8">
+        <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-6">
           <div className="flex flex-col items-center gap-4">
             {/* Figma: Prompt Glyph (46x46 rounded-14px border-default) */}
             <div className="flex size-[46px] items-center justify-center rounded-[14px] border-[1.2px] border-oreo-border bg-oreo-base text-foreground shadow-oreo-default">
-              <TerminalIcon className="size-[22px]" strokeWidth={1.75} />
+              <SquareTerminalIcon
+                className="size-[22px] text-oreo-secondary"
+                strokeWidth={1.75}
+              />
             </div>
 
             <h1 className="m-0 text-[24px] leading-8 font-medium tracking-[-0.015em] text-foreground">
-              我们要构建什么？
+              {activeSession
+                ? "此会话已离线"
+                : activeWorkspace
+                  ? "想在这个项目里做什么？"
+                  : "今天想聊些什么？"}
             </h1>
-
-            {!activeWorkspace ? (
-              <div className="mt-1 flex items-center gap-2">
-                <Button
-                  onClick={onPickWorkspace}
-                  size="sm"
-                  type="button"
-                  variant="outline"
-                >
-                  <FolderPlusIcon className="size-3.5" />
-                  <span>打开项目文件夹…</span>
-                </Button>
-              </div>
-            ) : (
-              <p className="m-0 text-xs text-oreo-tertiary">
-                已关联工作区{" "}
-                <span className="font-mono text-oreo-secondary">
-                  {activeWorkspace.name}
-                </span>
-                ，发送任意开发任务即可启动 ACP 流式会话
+            {activeSession && (
+              <p className="text-sm text-oreo-secondary">
+                发送消息将开启新会话，之前的上下文不会恢复。
               </p>
             )}
           </div>
@@ -285,7 +243,7 @@ export function SessionStage({
         />
       )}
 
-      <div className="@container shrink-0 pt-2 pb-5">
+      <div className="@container shrink-0 pt-5 pb-[17px]">
         <PromptComposer
           key={composer.id}
           draft={composer.draft}
@@ -297,7 +255,11 @@ export function SessionStage({
           }}
           updateQueue={(queue) => composer.patch({ queue })}
           notice={
-            composer.error || composer.recovery ? (
+            composer.pending && !activeSession?.live ? (
+              <p role="status" className="px-2 text-xs text-oreo-secondary">
+                正在连接 CLI…
+              </p>
+            ) : composer.error || composer.recovery ? (
               <div
                 role="alert"
                 className="flex justify-between gap-2 rounded-xl bg-status-warning-subtle p-2 text-xs"
@@ -329,49 +291,61 @@ export function SessionStage({
             ) : null
           }
           references={composer.context?.files}
-          workspace={
-            !hasConversation
-              ? {
-                  project: activeWorkspace,
-                  projects,
-                  selectProject: onProject,
-                  context: composer.context,
-                  selectBranch: composer.selectBranch,
-                }
-              : undefined
-          }
+          workspace={{
+            project: activeWorkspace,
+            projects,
+            selectProject: onProject,
+            context: composer.context,
+            selectBranch: draft ? composer.selectBranch : undefined,
+            locked: !draft || !!composer.pending,
+          }}
           stopping={composer.stopping}
           onCancel={composer.stop}
           onSend={(d) => void composer.submit(d)}
           agents={agents}
           availableCommands={activeSession?.availableCommands}
           contextUsage={activeSession?.contextUsage}
-          currentModeId={activeSession?.modes?.currentModeId}
-          currentModelId={activeSession?.models?.currentModelId}
+          currentModeId={
+            draft
+              ? (options.modeId ?? catalog?.modes?.currentModeId)
+              : activeSession.modes?.currentModeId
+          }
+          currentModelId={
+            draft
+              ? (options.modelId ?? catalog?.models?.currentModelId)
+              : activeSession.models?.currentModelId
+          }
           disabled={
-            !canSendInStage ||
+            loading ||
             composer.switching ||
             (!activeSession?.runningTurn && composer.pending)
           }
-          modes={activeSession?.modes?.availableModes}
-          models={activeSession?.models?.availableModels}
-          onSelectMode={onChangeMode}
-          onSelectModel={onChangeModel}
-          onSelectProvider={(prov) => {
-            onSelectProvider(prov);
-            if (activeWorkspace && activeSession) {
-              onNewSession(prov);
-            }
-          }}
+          modes={
+            draft
+              ? catalog?.modes?.availableModes
+              : activeSession.modes?.availableModes
+          }
+          models={
+            draft ? options.models : activeSession.models?.availableModels
+          }
+          onLoadOptions={
+            draft ? () => void options.load(effectiveProvider) : undefined
+          }
+          loadingOptions={catalog?.loading}
+          optionsError={catalog?.error}
+          defaultProvider={options.preferred && providerKey(options.preferred)}
+          defaultModel={
+            options.defaults.models[providerKey(effectiveProvider)]?.modelId
+          }
+          onSelectMode={draft ? options.setMode : onChangeMode}
+          onSelectModel={draft ? options.setModel : onChangeModel}
+          onSelectProvider={onSelectProvider}
           onSelectThinkingEffort={onSelectThinkingEffort}
-          placeholder={!canSendInStage ? "请先打开本地项目文件夹…" : undefined}
+          placeholder={draft ? "输入消息，或按 / 使用命令" : undefined}
           planEntries={
             hasConversation ? (activeSession?.planEntries ?? []) : []
           }
           provider={effectiveProvider}
-          quickSuggestions={
-            activeWorkspace && !hasConversation ? PROJECT_SUGGESTIONS : []
-          }
           running={Boolean(activeSession?.runningTurn)}
           thinkingEffort={effectiveEffort}
         />

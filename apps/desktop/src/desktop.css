@@ -1,0 +1,112 @@
+/* Keep WKWebView's rubber-band scrolling out of the window chrome.
+   Only the individual panes should scroll. */
+html,
+body {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+#root {
+  position: fixed;
+  inset: 0;
+  overflow: clip;
+}
+
+/* Animate only the window inset, never the header when the sidebar toggles. */
+@property --sidebar-toggle-inset {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 16px;
+}
+
+:root.mac-vibrancy:not(.mac-fullscreen) {
+  --sidebar-toggle-inset: 80px;
+}
+
+/* Slide the full-width panel without squeezing its contents or moving the toggle. */
+@property --sidebar-closed {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+
+.sl-workbench {
+  --sidebar-closed: 0;
+}
+
+.sl-workbench[data-sidebar-open="false"] {
+  --sidebar-closed: 1;
+}
+
+.sl-sidebar-toggle {
+  left: var(--sidebar-toggle-inset, 16px);
+}
+
+.sl-sidebar {
+  width: var(--sidebar-width);
+  margin-left: calc(-1 * var(--sidebar-width) * var(--sidebar-closed));
+}
+
+.sl-chat-titlebar {
+  /* Closed: toggle inset + 28px button + 8px gap. */
+  padding-left: calc(24px + (var(--sidebar-toggle-inset, 16px) + 12px) * var(--sidebar-closed));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .sl-workbench {
+    transition: --sidebar-closed 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  :root.mac-vibrancy {
+    transition: --sidebar-toggle-inset 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+}
+
+/* Only the sidebar exposes the native NSVisualEffectView behind the webview. */
+:root.mac-vibrancy,
+.mac-vibrancy body,
+.mac-vibrancy #root {
+  background-color: transparent;
+}
+
+.mac-vibrancy .sl-sidebar {
+  background-color: rgb(255 255 255 / 12%);
+  --oreo-text-secondary: rgb(0 0 0 / 70%);
+  --oreo-text-tertiary: rgb(0 0 0 / 58%);
+}
+
+.mac-vibrancy.dark .sl-sidebar {
+  background-color: rgb(12 12 16 / 16%);
+  --oreo-text-secondary: rgb(255 255 255 / 80%);
+  --oreo-text-tertiary: rgb(255 255 255 / 63%);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root.mac-vibrancy .sl-sidebar {
+    background-color: var(--oreo-bg-elevated);
+  }
+}
+
+.sl-sidebar-resizer {
+  position: absolute;
+  inset-block: 0;
+  right: -6px;
+  z-index: 10;
+  width: 10px;
+  cursor: col-resize;
+  touch-action: none;
+  outline: none;
+}
+
+.sl-sidebar-resizer::before {
+  content: "";
+  position: absolute;
+  inset: 0 4px;
+  background: var(--oreo-status-progress);
+  opacity: 0;
+  transition: opacity 120ms;
+}
+
+.sl-sidebar-resizer:is(:hover, :focus-visible, [data-dragging="true"])::before {
+  opacity: 0.8;
+}

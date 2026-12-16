@@ -80,7 +80,7 @@ pub struct WorkspaceProject {
 pub struct SavedSessionRecord {
     pub id: String,
     pub acp_session_id: Option<String>,
-    pub workspace_id: String,
+    pub workspace_id: Option<String>,
     pub provider: AgentProviderId,
     pub title: String,
     pub cwd: String,

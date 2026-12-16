@@ -11,7 +11,8 @@ import type { ProjectContext, WorkspaceProject } from "@sololab/shared-types";
 export interface WorkspaceControls {
   project?: WorkspaceProject | null;
   projects: WorkspaceProject[];
-  selectProject: (id?: string) => void;
+  locked?: boolean;
+  selectProject: (id?: string | null) => void;
   context?: ProjectContext;
   selectBranch?: (branch: string) => void;
 }
@@ -20,19 +21,21 @@ export function PromptWorkspace({
   project,
   projects,
   selectProject,
+  locked,
   context,
   selectBranch,
 }: WorkspaceControls) {
   return (
-    <div className="-mb-4 flex min-w-0 items-center gap-2 rounded-t-oreo-card-md border border-oreo-border-subtle bg-oreo-elevated px-3 pt-1.5 pb-[22px] text-[13px] font-medium">
+    <div className="flex min-w-0 items-center gap-2 text-[12.5px] text-oreo-secondary">
       <DropdownMenu>
         <DropdownMenuTrigger
-          className="flex h-8 min-w-0 cursor-pointer items-center gap-1.5 rounded-lg px-1 hover:bg-oreo-hover"
+          disabled={locked}
+          className="flex h-8 min-w-0 enabled:cursor-pointer items-center gap-1.5 rounded-lg px-1 hover:bg-oreo-hover"
           title={project?.rootPath}
         >
           <Folder size={16} className="shrink-0 text-oreo-secondary" />
-          <span className="truncate">{project?.name ?? "选择项目"}</span>
-          <ChevronDown size={13} />
+          <span className="truncate">{project?.name ?? "无项目"}</span>
+          {!locked && <ChevronDown size={13} />}
         </DropdownMenuTrigger>
         <DropdownMenuContent
           side="top"
@@ -40,6 +43,10 @@ export function PromptWorkspace({
           className="max-h-72 w-72 overflow-auto"
         >
           <DropdownMenuLabel>项目文件夹</DropdownMenuLabel>
+          <DropdownMenuItem onSelect={() => selectProject(null)}>
+            <FolderOpen />
+            无项目
+          </DropdownMenuItem>
           {projects.map((p) => (
             <DropdownMenuItem
               key={p.id}
@@ -66,7 +73,7 @@ export function PromptWorkspace({
             >
               <GitBranch className="shrink-0 text-oreo-secondary" size={16} />
               <span className="truncate">{context.branch}</span>
-              <ChevronDown size={13} />
+              {!locked && <ChevronDown size={13} />}
             </DropdownMenuTrigger>
             <DropdownMenuContent
               align="start"

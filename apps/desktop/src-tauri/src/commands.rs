@@ -1,7 +1,5 @@
 use sololab_acp::session::{AcpSessionManager, ActiveSessionSummary, StartSessionRequest};
-use sololab_env::detector::{
-    build_transport_for_agent, detect_all_agents, verify_agent_handshake,
-};
+use sololab_env::detector::{build_transport_for_agent, detect_all_agents, verify_agent_handshake};
 use sololab_env::installer::{install_isolated_adapter, AdapterInstallOutcome};
 use sololab_env::shell_path::build_acp_child_env;
 use sololab_protocol::{
@@ -41,9 +39,7 @@ pub async fn list_agent_presets(
 }
 
 #[tauri::command]
-pub async fn probe_agent_handshake(
-    agent: AgentHealthStatus,
-) -> Result<AgentHealthStatus, String> {
+pub async fn probe_agent_handshake(agent: AgentHealthStatus) -> Result<AgentHealthStatus, String> {
     Ok(verify_agent_handshake(&agent).await)
 }
 
@@ -61,7 +57,9 @@ pub async fn launch_cli_login_in_terminal(login_command: String) -> Result<(), S
         "agy login" | "grok login" | "codex login" | "pi auth login"
     );
     if !allowed {
-        return Err(format!("不允许在终端自动执行非白名单登录命令: {login_command}"));
+        return Err(format!(
+            "不允许在终端自动执行非白名单登录命令: {login_command}"
+        ));
     }
 
     #[cfg(target_os = "macos")]
@@ -118,7 +116,9 @@ pub async fn pick_workspace_directory() -> Result<Option<String>, String> {
 }
 
 #[tauri::command]
-pub fn list_workspaces(state: State<'_, DesktopHostState>) -> Result<Vec<WorkspaceProject>, String> {
+pub fn list_workspaces(
+    state: State<'_, DesktopHostState>,
+) -> Result<Vec<WorkspaceProject>, String> {
     Ok(state
         .store
         .lock()
@@ -202,17 +202,34 @@ pub fn get_theme_preference(state: State<'_, DesktopHostState>) -> Result<String
         .to_string())
 }
 
+#[cfg(target_os = "macos")]
+pub(crate) fn native_theme(preference: &str) -> Option<tauri::Theme> {
+    match preference {
+        "light" => Some(tauri::Theme::Light),
+        "dark" => Some(tauri::Theme::Dark),
+        _ => None,
+    }
+}
+
 #[tauri::command]
 pub fn set_theme_preference(
     theme: String,
+    window: tauri::WebviewWindow,
     state: State<'_, DesktopHostState>,
 ) -> Result<(), String> {
     state
         .store
         .lock()
         .map_err(|_| "Store lock poisoned".to_string())?
-        .set_theme_preference(theme)
-        .map_err(|e| e.to_string())
+        .set_theme_preference(theme.clone())
+        .map_err(|e| e.to_string())?;
+    #[cfg(target_os = "macos")]
+    window
+        .set_theme(native_theme(&theme))
+        .map_err(|e| e.to_string())?;
+    #[cfg(not(target_os = "macos"))]
+    let _ = window;
+    Ok(())
 }
 
 #[tauri::command]
@@ -228,20 +245,61 @@ pub fn upsert_custom_agent(
         .map_err(|e| e.to_string())
 }
 
-#[tauri::command]
-pub async fn start_acp_session(
-    workspace_id: String,
-    workspace_root: String,
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionOptions {
+    workspace_id: Option<String>,
     provider: AgentProviderId,
     title: Option<String>,
+    model_id: Option<String>,
+    mode_id: Option<String>,
+    #[serde(default)]
     auto_approve: bool,
+    #[serde(default)]
+    preview: bool,
+}
+
+#[tauri::command]
+pub async fn start_acp_session(
+    options: SessionOptions,
     state: State<'_, DesktopHostState>,
 ) -> Result<ActiveSessionSummary, String> {
-    let custom_agents = state
-        .store
-        .lock()
-        .map_err(|_| "Store lock poisoned".to_string())?
-        .list_custom_agents();
+    let SessionOptions {
+        workspace_id,
+        provider,
+        title,
+        model_id,
+        mode_id,
+        auto_approve,
+        preview,
+    } = options;
+    let id = uuid::Uuid::new_v4().to_string();
+    let (workspace_root, custom_agents) = {
+        let store = state
+            .store
+            .lock()
+            .map_err(|_| "Store lock poisoned".to_string())?;
+        let root = match &workspace_id {
+            Some(wid) => {
+                store
+                    .list_workspaces()
+                    .into_iter()
+                    .find(|w| &w.id == wid)
+                    .ok_or("项目已被移除")?
+                    .root_path
+            }
+            None => {
+                let dir =
+                    store
+                        .root_dir()
+                        .join("chats")
+                        .join(if preview { "preview" } else { &id });
+                std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+                dir.to_string_lossy().into_owned()
+            }
+        };
+        (root, store.list_custom_agents())
+    };
 
     let detected = detect_all_agents(&custom_agents).await;
     let agent_status = detected
@@ -258,19 +316,57 @@ pub async fn start_acp_session(
         _ => HashMap::new(),
     };
 
-    let transport = build_transport_for_agent(&agent_status, Some(workspace_root.clone()), extra_env)?;
+    let transport =
+        build_transport_for_agent(&agent_status, Some(workspace_root.clone()), extra_env)?;
 
-    let summary = state
+    let mut summary = state
         .session_manager
         .start_session(StartSessionRequest {
-            workbench_session_id: None,
+            workbench_session_id: Some(id),
             provider: provider.clone(),
             transport,
             workspace_root: PathBuf::from(&workspace_root),
-            auto_approve,
+            auto_approve: auto_approve && !preview,
         })
         .await
         .map_err(|e| e.to_string())?;
+
+    // Capability queries must never create a sidebar entry or keep a CLI running.
+    let manager = &state.session_manager;
+    if preview {
+        manager.close_session(&summary.session_id).await;
+        return Ok(summary);
+    }
+    let configure = async {
+        if let Some(model) = model_id {
+            let models = summary.models.as_mut().ok_or("此 CLI 不支持切换模型")?;
+            if models.current_model_id != model {
+                manager
+                    .set_model(&summary.session_id, model.clone())
+                    .await
+                    .map_err(|e| e.to_string())?;
+                models.current_model_id = model;
+            }
+        }
+        if let Some(mode) = mode_id {
+            let modes = summary.modes.as_mut().ok_or("此 CLI 不支持切换权限模式")?;
+            if modes.current_mode_id != mode {
+                manager
+                    .set_mode(&summary.session_id, mode.clone())
+                    .await
+                    .map_err(|e| e.to_string())?;
+                modes.current_mode_id = mode;
+            }
+        }
+        Ok::<_, String>(())
+    };
+    let configured = tokio::time::timeout(std::time::Duration::from_secs(20), configure)
+        .await
+        .unwrap_or_else(|_| Err("设置模型或权限超时".into()));
+    if let Err(e) = configured {
+        manager.close_session(&summary.session_id).await;
+        return Err(e);
+    }
 
     let now = chrono::Utc::now().to_rfc3339();
     let record = SavedSessionRecord {
@@ -286,11 +382,15 @@ pub async fn start_acp_session(
         updated_at: now,
     };
 
-    let _ = state
+    let saved = state
         .store
         .lock()
-        .map_err(|_| "Store lock poisoned".to_string())?
-        .upsert_session(record);
+        .map_err(|_| "Store lock poisoned".to_string())
+        .and_then(|mut store| store.upsert_session(record).map_err(|e| e.to_string()));
+    if let Err(error) = saved {
+        manager.close_session(&summary.session_id).await;
+        return Err(error);
+    }
 
     Ok(summary)
 }
@@ -309,6 +409,12 @@ pub async fn send_acp_prompt(
     blocks.extend(attachments.unwrap_or_default());
     if blocks.is_empty() {
         return Err("消息不能为空".into());
+    }
+    // Preserve recent ordering across restarts without storing prompt contents.
+    if let Ok(mut store) = state.store.lock() {
+        if let Err(error) = store.touch_session(&session_id) {
+            tracing::warn!(%error, "Failed to update session activity");
+        }
     }
     state
         .session_manager
@@ -360,9 +466,7 @@ pub fn set_session_auto_approve(
     enabled: bool,
     state: State<'_, DesktopHostState>,
 ) {
-    state
-        .session_manager
-        .set_auto_approve(&session_id, enabled);
+    state.session_manager.set_auto_approve(&session_id, enabled);
 }
 
 #[tauri::command]

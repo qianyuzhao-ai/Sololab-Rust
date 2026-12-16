@@ -2665,7 +2665,10 @@ dependencies = [
 name = "sololab-desktop"
 version = "0.1.0"
 dependencies = [
+ "block2",
  "chrono",
+ "objc2-app-kit",
+ "objc2-foundation",
  "serde",
  "serde_json",
  "sololab-acp",
@@ -2677,6 +2680,7 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "uuid",
 ]
 
 [[package]]

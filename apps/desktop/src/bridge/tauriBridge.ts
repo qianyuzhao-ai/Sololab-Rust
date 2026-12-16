@@ -125,11 +125,7 @@ export const tauriBridge: HostBridge = {
       throw new Error("请在 macOS Tauri 桌面客户端中启动真实 ACP 会话");
     }
     return invoke<ActiveSessionSummary>("start_acp_session", {
-      workspaceId: params.workspaceId,
-      workspaceRoot: params.workspaceRoot,
-      provider: params.provider,
-      title: params.title ?? null,
-      autoApprove: params.autoApprove ?? false,
+      options: params,
     });
   },
 

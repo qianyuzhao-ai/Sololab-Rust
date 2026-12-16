@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useReducer } from "react";
+import { useChatOptions } from "./useChatOptions";
+import { useCallback, useEffect, useMemo, useReducer, useRef } from "react";
 import type {
   ActiveSessionSummary,
   AgentHealthStatus,
@@ -30,7 +31,7 @@ export type { TimelineEntry } from "@sololab/ui";
 export interface SessionViewModel {
   id: string;
   acpSessionId: string | null;
-  workspaceId: string;
+  workspaceId: string | null;
   cwd: string;
   provider: AgentProviderId;
   title: string;
@@ -63,7 +64,6 @@ interface WorkbenchState {
   sessions: Record<string, SessionViewModel>;
   sessionOrder: string[];
   activeSessionId: string | null;
-  selectedProvider: AgentProviderId;
   defaultThinkingEffort: ThinkingEffortLevel;
   theme: ThemePreference;
   inspectorOpen: boolean;
@@ -85,7 +85,6 @@ type Action =
   | { type: "SET_AGENTS"; agents: AgentHealthStatus[] }
   | { type: "UPDATE_ONE_AGENT"; agent: AgentHealthStatus }
   | { type: "SET_THEME"; theme: ThemePreference }
-  | { type: "SET_SELECTED_PROVIDER"; provider: AgentProviderId }
   | {
       type: "SET_THINKING_EFFORT";
       sessionId: string | null;
@@ -98,7 +97,8 @@ type Action =
   | {
       type: "UPSERT_LIVE_SESSION";
       summary: ActiveSessionSummary;
-      workspaceId: string;
+      focus: boolean;
+      workspaceId: string | null;
       title: string;
       autoApprove: boolean;
     }
@@ -110,8 +110,8 @@ type Action =
       attachments?: string[];
     }
   | { type: "SET_TURN_RUNNING"; sessionId: string; running: boolean }
-  | { type: "SET_SESSION_MODE_OPTIMISTIC"; sessionId: string; modeId: string }
-  | { type: "SET_SESSION_MODEL_OPTIMISTIC"; sessionId: string; modelId: string }
+  | { type: "SET_SESSION_MODE"; sessionId: string; modeId: string }
+  | { type: "SET_SESSION_MODEL"; sessionId: string; modelId: string }
   | { type: "SET_SESSION_AUTO_APPROVE"; sessionId: string; enabled: boolean }
   | {
       type: "ANSWER_QUESTION";
@@ -137,7 +137,6 @@ const initialState: WorkbenchState = {
   sessions: {},
   sessionOrder: [],
   activeSessionId: null,
-  selectedProvider: "agy",
   defaultThinkingEffort: "high",
   theme: "light",
   inspectorOpen: false,
@@ -507,39 +506,21 @@ function reducer(state: WorkbenchState, action: Action): WorkbenchState {
         order.push(rec.id);
       }
 
-      const readyAgent = action.agents.find((a) => a.acpReady);
-      const firstWs = action.workspaces[0]?.id ?? null;
-
       return {
         ...state,
         loading: false,
         agents: action.agents,
         workspaces: action.workspaces,
-        activeWorkspaceId: firstWs,
+        activeWorkspaceId: null,
         sessions: sessionsMap,
         sessionOrder: order,
         activeSessionId: null,
-        selectedProvider: readyAgent?.provider ?? state.selectedProvider,
         theme: action.theme,
       };
     }
 
-    case "SET_AGENTS": {
-      const currentReady = action.agents.some(
-        (a) =>
-          providerKey(a.provider) === providerKey(state.selectedProvider) &&
-          a.acpReady,
-      );
-      const fallbackReady = action.agents.find((a) => a.acpReady);
-      return {
-        ...state,
-        agents: action.agents,
-        selectedProvider:
-          currentReady || !fallbackReady
-            ? state.selectedProvider
-            : fallbackReady.provider,
-      };
-    }
+    case "SET_AGENTS":
+      return { ...state, agents: action.agents };
 
     case "UPDATE_ONE_AGENT":
       return {
@@ -553,10 +534,6 @@ function reducer(state: WorkbenchState, action: Action): WorkbenchState {
 
     case "SET_THEME":
       return { ...state, theme: action.theme };
-
-    case "SET_SELECTED_PROVIDER": {
-      return { ...state, selectedProvider: action.provider };
-    }
 
     case "SET_THINKING_EFFORT": {
       if (action.sessionId && state.sessions[action.sessionId]) {
@@ -573,17 +550,13 @@ function reducer(state: WorkbenchState, action: Action): WorkbenchState {
       return { ...state, defaultThinkingEffort: action.effort };
     }
 
-    case "SELECT_WORKSPACE": {
-      const matchingSession =
-        state.sessionOrder.find(
-          (id) => state.sessions[id]?.workspaceId === action.workspaceId,
-        ) ?? null;
+    case "SELECT_WORKSPACE":
       return {
         ...state,
         activeWorkspaceId: action.workspaceId,
-        activeSessionId: matchingSession,
+        activeSessionId: null,
+        bannerError: null,
       };
-    }
 
     case "UPSERT_WORKSPACE": {
       const exists = state.workspaces.some((w) => w.id === action.workspace.id);
@@ -595,7 +568,6 @@ function reducer(state: WorkbenchState, action: Action): WorkbenchState {
       return {
         ...state,
         workspaces: nextWorkspaces,
-        activeWorkspaceId: action.workspace.id,
       };
     }
 
@@ -614,7 +586,7 @@ function reducer(state: WorkbenchState, action: Action): WorkbenchState {
       }
       const nextActiveWs =
         state.activeWorkspaceId === action.workspaceId
-          ? (nextWorkspaces[0]?.id ?? null)
+          ? null
           : state.activeWorkspaceId;
       const nextActiveSession =
         state.activeSessionId && nextSessions[state.activeSessionId]
@@ -674,8 +646,10 @@ function reducer(state: WorkbenchState, action: Action): WorkbenchState {
         ...state,
         sessions: { ...state.sessions, [id]: vm },
         sessionOrder: nextOrder,
-        activeSessionId: id,
-        activeWorkspaceId: action.workspaceId,
+        activeSessionId: action.focus ? id : state.activeSessionId,
+        activeWorkspaceId: action.focus
+          ? action.workspaceId
+          : state.activeWorkspaceId,
       };
     }
 
@@ -750,7 +724,7 @@ function reducer(state: WorkbenchState, action: Action): WorkbenchState {
       };
     }
 
-    case "SET_SESSION_MODE_OPTIMISTIC": {
+    case "SET_SESSION_MODE": {
       const s = state.sessions[action.sessionId];
       if (!s?.modes) return state;
       return {
@@ -765,7 +739,7 @@ function reducer(state: WorkbenchState, action: Action): WorkbenchState {
       };
     }
 
-    case "SET_SESSION_MODEL_OPTIMISTIC": {
+    case "SET_SESSION_MODEL": {
       const s = state.sessions[action.sessionId];
       if (!s?.models) return state;
       return {
@@ -894,6 +868,8 @@ function applyDocumentTheme(theme: ThemePreference) {
 
 export function useWorkbenchController(bridge: HostBridge) {
   const [state, dispatch] = useReducer(reducer, initialState);
+  const options = useChatOptions(bridge, state.agents);
+  const navigation = useRef(0);
   useEffect(() => {
     applyDocumentTheme(state.theme);
   }, [state.theme]);
@@ -1017,13 +993,11 @@ export function useWorkbenchController(bridge: HostBridge) {
     [bridge],
   );
 
-  const selectWorkspace = useCallback((workspaceId: string | null) => {
+  function newChat(workspaceId: string | null, provider?: AgentProviderId) {
+    navigation.current++;
+    options.reset(provider);
     dispatch({ type: "SELECT_WORKSPACE", workspaceId });
-  }, []);
-
-  const setSelectedProvider = useCallback((provider: AgentProviderId) => {
-    dispatch({ type: "SET_SELECTED_PROVIDER", provider });
-  }, []);
+  }
 
   const activeWorkspace = useMemo(
     () =>
@@ -1050,57 +1024,8 @@ export function useWorkbenchController(bridge: HostBridge) {
     [activeSession?.id],
   );
 
-  const createNewSession = useCallback(
-    async (
-      providerOverride?: AgentProviderId,
-      autoApprove = false,
-      workspaceIdOverride?: string,
-    ) => {
-      const targetWorkspace = workspaceIdOverride
-        ? (state.workspaces.find((w) => w.id === workspaceIdOverride) ??
-          activeWorkspace)
-        : activeWorkspace;
-
-      if (!targetWorkspace) {
-        dispatch({
-          type: "SET_BANNER_ERROR",
-          message: "请先在左侧添加或选择一个本地项目目录",
-        });
-        return null;
-      }
-
-      const provider = providerOverride ?? state.selectedProvider;
-      const title = `${providerDisplayName(provider)} 会话`;
-
-      try {
-        dispatch({ type: "SET_BANNER_ERROR", message: null });
-        const summary = await bridge.startSession({
-          workspaceId: targetWorkspace.id,
-          workspaceRoot: targetWorkspace.rootPath,
-          provider,
-          title,
-          autoApprove,
-        });
-        dispatch({
-          type: "UPSERT_LIVE_SESSION",
-          summary,
-          workspaceId: targetWorkspace.id,
-          title,
-          autoApprove,
-        });
-        return summary;
-      } catch (err) {
-        dispatch({
-          type: "SET_BANNER_ERROR",
-          message: err instanceof Error ? err.message : String(err),
-        });
-        return null;
-      }
-    },
-    [activeWorkspace, bridge, state.selectedProvider, state.workspaces],
-  );
-
   const selectSession = useCallback((sessionId: string | null) => {
+    navigation.current++;
     dispatch({ type: "SELECT_SESSION", sessionId });
   }, []);
 
@@ -1124,14 +1049,36 @@ export function useWorkbenchController(bridge: HostBridge) {
 
       let targetSessionId = activeSession?.live ? activeSession.id : null;
       if (!targetSessionId) {
-        const providerToUse = activeSession?.provider ?? state.selectedProvider;
-        const created = await createNewSession(
-          providerToUse,
-          activeSession?.autoApprove ?? false,
-        );
-        if (!created) return false;
-        targetSessionId = created.sessionId;
-        onTarget?.(targetSessionId);
+        const provider = activeSession?.provider ?? options.provider;
+        const workspaceId = activeWorkspace?.id ?? null;
+        const title =
+          text.split("\n")[0].slice(0, 38) ||
+          attachments[0] ||
+          providerDisplayName(provider);
+        const position = navigation.current;
+        try {
+          dispatch({ type: "SET_BANNER_ERROR", message: null });
+          const summary = await bridge.startSession({
+            workspaceId,
+            provider,
+            title,
+            modelId: activeSession ? undefined : options.modelId,
+            modeId: activeSession ? undefined : options.modeId,
+          });
+          targetSessionId = summary.sessionId;
+          dispatch({
+            type: "UPSERT_LIVE_SESSION",
+            summary,
+            workspaceId,
+            title,
+            autoApprove: false,
+            focus: position === navigation.current,
+          });
+          onTarget?.(targetSessionId);
+        } catch (err) {
+          dispatch({ type: "SET_BANNER_ERROR", message: String(err) });
+          return false;
+        }
       }
 
       dispatch({
@@ -1157,7 +1104,7 @@ export function useWorkbenchController(bridge: HostBridge) {
         return false;
       }
     },
-    [activeSession, bridge, createNewSession, state.selectedProvider],
+    [activeSession, activeWorkspace, bridge, options],
   );
 
   const cancelTurn = useCallback(async () => {
@@ -1169,15 +1116,14 @@ export function useWorkbenchController(bridge: HostBridge) {
 
   const changeMode = useCallback(
     async (modeId: string) => {
-      if (!activeSession) return;
-      dispatch({
-        type: "SET_SESSION_MODE_OPTIMISTIC",
-        sessionId: activeSession.id,
-        modeId,
-      });
-      if (!activeSession.live) return;
+      if (!activeSession?.live) return;
       try {
         await bridge.setMode(activeSession.id, modeId);
+        dispatch({
+          type: "SET_SESSION_MODE",
+          sessionId: activeSession.id,
+          modeId,
+        });
       } catch (err) {
         dispatch({
           type: "SET_BANNER_ERROR",
@@ -1190,15 +1136,14 @@ export function useWorkbenchController(bridge: HostBridge) {
 
   const changeModel = useCallback(
     async (modelId: string) => {
-      if (!activeSession) return;
-      dispatch({
-        type: "SET_SESSION_MODEL_OPTIMISTIC",
-        sessionId: activeSession.id,
-        modelId,
-      });
-      if (!activeSession.live) return;
+      if (!activeSession?.live) return;
       try {
         await bridge.setModel(activeSession.id, modelId);
+        dispatch({
+          type: "SET_SESSION_MODEL",
+          sessionId: activeSession.id,
+          modelId,
+        });
       } catch (err) {
         dispatch({
           type: "SET_BANNER_ERROR",
@@ -1304,7 +1249,8 @@ export function useWorkbenchController(bridge: HostBridge) {
     () =>
       state.sessionOrder
         .map((id) => state.sessions[id])
-        .filter((s): s is SessionViewModel => Boolean(s)),
+        .filter((s): s is SessionViewModel => Boolean(s))
+        .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)),
     [state.sessionOrder, state.sessions],
   );
 
@@ -1322,13 +1268,12 @@ export function useWorkbenchController(bridge: HostBridge) {
     refreshAgents,
     updateOneAgent,
     setTheme,
-    setSelectedProvider,
+    options,
     setThinkingEffort,
     pickAndAddWorkspace,
     addWorkspaceByPath,
     removeWorkspace,
-    selectWorkspace,
-    createNewSession,
+    newChat,
     selectSession,
     deleteSession,
     sendPrompt,

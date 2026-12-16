@@ -65,6 +65,7 @@ export function VoiceButton({
       report("无法启动语音输入，请使用系统听写。");
     }
   }
+  if (!Speech || !("processLocally" in Speech.prototype)) return null;
   return (
     <Button
       type="button"
@@ -76,7 +77,7 @@ export function VoiceButton({
       className={
         recording
           ? "rounded-full bg-status-progress-subtle text-status-progress ring-4 ring-status-progress/10"
-          : "rounded-full text-foreground"
+          : "rounded-full text-foreground opacity-0 group-hover/input:opacity-100 group-focus-within/input:opacity-100"
       }
     >
       <Mic strokeWidth={1.55} />

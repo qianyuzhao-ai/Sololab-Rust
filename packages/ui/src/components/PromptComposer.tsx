@@ -1,7 +1,7 @@
 import { conversationColumn } from "./conversationLayout";
 import { useState, useEffect, useRef, type ReactNode } from "react";
 import {
-  Paperclip,
+  Plus,
   Square,
   ArrowUp,
   X,
@@ -24,7 +24,7 @@ import type {
 import { Button } from "../ui/button";
 import { Chip } from "../ui/chip";
 import { ContextUsageRing } from "./ContextUsageRing";
-import { ModelSelector } from "./prompt/ModelSelector";
+import { ModelSelector, ModeSelector } from "./prompt/ModelSelector";
 import { PromptStatus } from "./prompt/PromptStatus";
 import { PromptEditor } from "./prompt/PromptEditor";
 import { VoiceButton } from "./prompt/VoiceButton";
@@ -47,6 +47,11 @@ export interface PromptComposerProps {
   agents: AgentHealthStatus[];
   provider: AgentProviderId;
   models?: SessionModelInfo[];
+  defaultProvider?: string;
+  defaultModel?: string;
+  onLoadOptions?: () => void;
+  loadingOptions?: boolean;
+  optionsError?: string;
   currentModelId?: string | null;
   thinkingEffort: ThinkingEffortLevel;
   modes?: SessionModeInfo[];
@@ -268,11 +273,9 @@ export function PromptComposer(props: PromptComposerProps) {
       <div className="flex flex-col">
         {planEntries.length > 0 ? (
           <PromptStatus planEntries={planEntries} running={running} />
-        ) : workspace ? (
-          <PromptWorkspace {...workspace} />
         ) : null}
         <form
-          className="relative flex w-full flex-col gap-4 rounded-oreo-card-md border border-oreo-border bg-oreo-base p-[11px] shadow-oreo-default focus-within:border-oreo-border-focus"
+          className="group/input relative flex w-full flex-col gap-3 rounded-[18px] border border-oreo-border bg-oreo-surface p-[13px] shadow-[0_4px_16px_rgba(0,0,0,0.07)] focus-within:border-oreo-border-focus"
           onSubmit={(e) => {
             e.preventDefault();
             submit();
@@ -347,25 +350,25 @@ export function PromptComposer(props: PromptComposerProps) {
             <Button
               type="button"
               size="icon"
-              variant="outline"
+              variant="ghost"
               aria-label="添加附件"
-              className="rounded-full border-oreo-border-subtle shadow-none"
+              className="size-8 rounded-full shadow-none"
               disabled={busy}
               onClick={() => picker.current?.click()}
             >
-              <Paperclip />
+              <Plus />
             </Button>
-            <div className="flex min-w-0 items-center gap-1 @[490px]:gap-2">
+            <ModelSelector {...props} />
+            <div className="ml-auto flex shrink-0 items-center gap-1">
               {contextUsage && contextUsage.size > 0 && (
                 <ContextUsageRing usage={contextUsage} />
               )}
-              <ModelSelector {...props} />
               <VoiceButton insert={insert} report={report} />
               {running ? (
                 <Button
                   aria-label="停止任务"
                   size="icon"
-                  className="rounded-full"
+                  className="size-8 rounded-full"
                   type="button"
                   key="stop"
                   disabled={props.stopping}
@@ -380,7 +383,7 @@ export function PromptComposer(props: PromptComposerProps) {
                   size="icon"
                   key="send"
                   disabled={!canSend}
-                  className="rounded-full disabled:border disabled:bg-oreo-elevated disabled:text-oreo-disabled disabled:opacity-100"
+                  className="size-8 rounded-full disabled:bg-oreo-border disabled:text-oreo-base disabled:opacity-100"
                 >
                   <ArrowUp />
                 </Button>
@@ -388,6 +391,10 @@ export function PromptComposer(props: PromptComposerProps) {
             </div>
           </div>
         </form>
+        <div className="mt-[7px] flex h-[34px] items-center justify-between gap-2 px-1">
+          {workspace && <PromptWorkspace {...workspace} />}
+          <ModeSelector {...props} />
+        </div>
       </div>
     </div>
   );

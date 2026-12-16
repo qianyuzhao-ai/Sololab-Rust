@@ -27,8 +27,10 @@ export interface ProjectContext {
 }
 
 export interface StartSessionParams {
-  workspaceId: string;
-  workspaceRoot: string;
+  workspaceId: string | null;
+  preview?: boolean;
+  modelId?: string;
+  modeId?: string;
   provider: AgentProviderId;
   title?: string;
   autoApprove?: boolean;

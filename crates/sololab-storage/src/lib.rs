@@ -8,7 +8,8 @@ mod tests {
 
     #[test]
     fn persists_workspaces_sessions_and_custom_agents_atomically() {
-        let temp_root = std::env::temp_dir().join(format!("sololab-store-test-{}", uuid::Uuid::new_v4()));
+        let temp_root =
+            std::env::temp_dir().join(format!("sololab-store-test-{}", uuid::Uuid::new_v4()));
         let project_dir = temp_root.join("demo-repo");
         std::fs::create_dir_all(&project_dir).unwrap();
 
@@ -30,7 +31,7 @@ mod tests {
                 .upsert_session(SavedSessionRecord {
                     id: "sess-1".into(),
                     acp_session_id: Some("acp-99".into()),
-                    workspace_id: ws1.id.clone(),
+                    workspace_id: Some(ws1.id.clone()),
                     provider: AgentProviderId::Agy,
                     title: "Refactor parser".into(),
                     cwd: ws1.root_path.clone(),
@@ -40,6 +41,10 @@ mod tests {
                     updated_at: "2026-12-15T00:00:00Z".into(),
                 })
                 .unwrap();
+            let mut independent = store.list_sessions(None).pop().unwrap();
+            independent.id = "independent".into();
+            independent.workspace_id = None;
+            store.upsert_session(independent).unwrap();
             store.set_theme_preference("dark".into()).unwrap();
         }
 
@@ -52,7 +57,10 @@ mod tests {
 
         // Removing workspace cascades to its sessions
         assert!(reloaded.remove_workspace(&workspaces[0].id).unwrap());
-        assert!(reloaded.list_sessions(None).is_empty());
+        let remaining = reloaded.list_sessions(None);
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0].id, "independent");
+        assert_eq!(remaining[0].workspace_id, None);
 
         let _ = std::fs::remove_dir_all(&temp_root);
     }

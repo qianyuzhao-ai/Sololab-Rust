@@ -39,7 +39,7 @@ export interface WorkspaceProject {
 export interface SavedSessionRecord {
   id: string;
   acpSessionId: string | null;
-  workspaceId: string;
+  workspaceId: string | null;
   provider: AgentProviderId;
   title: string;
   cwd: string;

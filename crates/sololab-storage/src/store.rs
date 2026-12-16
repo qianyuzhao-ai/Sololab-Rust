@@ -124,7 +124,7 @@ impl LocalStore {
         if removed {
             self.state
                 .sessions
-                .retain(|s| s.workspace_id != workspace_id);
+                .retain(|s| s.workspace_id.as_deref() != Some(workspace_id));
             self.persist()?;
         }
         Ok(removed)
@@ -134,7 +134,7 @@ impl LocalStore {
         self.state
             .sessions
             .iter()
-            .filter(|s| workspace_id.is_none_or(|wid| s.workspace_id == wid))
+            .filter(|s| workspace_id.is_none_or(|wid| s.workspace_id.as_deref() == Some(wid)))
             .cloned()
             .collect()
     }
@@ -148,6 +148,14 @@ impl LocalStore {
         }
         self.persist()?;
         Ok(record)
+    }
+
+    pub fn touch_session(&mut self, session_id: &str) -> Result<()> {
+        if let Some(record) = self.state.sessions.iter_mut().find(|s| s.id == session_id) {
+            record.updated_at = Utc::now().to_rfc3339();
+            self.persist()?;
+        }
+        Ok(())
     }
 
     pub fn remove_session(&mut self, session_id: &str) -> Result<bool> {
@@ -199,8 +207,9 @@ impl LocalStore {
     }
 
     fn persist(&self) -> Result<()> {
-        std::fs::create_dir_all(&self.root_dir)
-            .with_context(|| format!("Failed to create storage dir `{}`", self.root_dir.display()))?;
+        std::fs::create_dir_all(&self.root_dir).with_context(|| {
+            format!("Failed to create storage dir `{}`", self.root_dir.display())
+        })?;
 
         let target = self.root_dir.join(STATE_FILE_NAME);
         let tmp = self.root_dir.join(format!("{STATE_FILE_NAME}.tmp"));

@@ -1,4 +1,6 @@
 pub mod commands;
+#[cfg(target_os = "macos")]
+mod fullscreen;
 mod project_context;
 
 use commands::*;
@@ -18,9 +20,37 @@ pub fn run() {
     let session_mgr_for_events = Arc::clone(&host_state.session_manager);
     let session_mgr_for_exit = Arc::clone(&host_state.session_manager);
 
+    let context = tauri::generate_context!();
+    #[cfg(target_os = "macos")]
+    let context = {
+        use tauri::utils::{config::WindowEffectsConfig, WindowEffect, WindowEffectState};
+
+        let mut context = context;
+        if let Some(window) = context
+            .config_mut()
+            .app
+            .windows
+            .iter_mut()
+            .find(|w| w.label == "main")
+        {
+            window.transparent = true;
+            window.window_effects = Some(WindowEffectsConfig {
+                effects: vec![WindowEffect::Sidebar],
+                state: Some(WindowEffectState::Active),
+                ..Default::default()
+            });
+            if let Ok(store) = host_state.store.lock() {
+                window.theme = native_theme(store.theme_preference());
+            }
+        }
+        context
+    };
+
     tauri::Builder::default()
         .manage(host_state)
         .setup(move |app| {
+            #[cfg(target_os = "macos")]
+            fullscreen::observe(app)?;
             let app_handle = app.handle().clone();
             let mut rx = session_mgr_for_events.subscribe();
             tauri::async_runtime::spawn(async move {
@@ -57,7 +87,7 @@ pub fn run() {
             rollback_acp_file_change,
             close_acp_session,
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building Sololab desktop application")
         .run(move |_app_handle, event| {
             if let tauri::RunEvent::Exit = event {

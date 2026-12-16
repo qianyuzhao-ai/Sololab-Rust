@@ -146,13 +146,13 @@ export function Inspector({
   return (
     <aside
       className={cn(
-        "flex h-full shrink-0 flex-col border-l border-oreo-border-subtle bg-oreo-base transition-[width] duration-150",
+        "flex h-full min-w-[320px] flex-col border-l border-oreo-border-subtle bg-oreo-base transition-[width] duration-150",
         expanded ? "w-[600px]" : "w-[468px]",
       )}
     >
       {/* Extension Tab Bar (Figma: 02 · 基础框架 三栏扩展工作台) */}
       <div
-        className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-oreo-border-subtle px-3"
+        className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-oreo-border-subtle px-3 pb-[3px]"
         data-tauri-drag-region
       >
         <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">

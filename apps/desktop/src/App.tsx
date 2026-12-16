@@ -1,6 +1,6 @@
-import { useCallback, useState } from "react";
+import { useState } from "react";
 import { TooltipProvider } from "@sololab/ui";
-import type { ThemePreference } from "@sololab/shared-types";
+import { SettingsDialog } from "./views/SettingsDialog";
 import { tauriBridge } from "./bridge/tauriBridge";
 import { useWorkbenchController } from "./stores/workbenchStore";
 import { Sidebar } from "./views/Sidebar";
@@ -8,99 +8,52 @@ import { SessionStage } from "./views/SessionStage";
 import { Inspector } from "./views/Inspector";
 import { DoctorModal } from "./views/DoctorModal";
 
-const THEME_CYCLE: ThemePreference[] = ["light", "dark", "system"];
-
 export function App() {
   const wb = useWorkbenchController(tauriBridge);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [doctorOpen, setDoctorOpen] = useState(false);
 
-  // Simple session navigation history for Sidebar < > buttons
-  const [navHistory, setNavHistory] = useState<Array<string | null>>([null]);
-  const [navIndex, setNavIndex] = useState(0);
-
-  const navigateToSession = useCallback(
-    (sessionId: string | null) => {
-      wb.selectSession(sessionId);
-      setNavHistory((prev) => {
-        const sliced = prev.slice(0, navIndex + 1);
-        if (sliced[sliced.length - 1] === sessionId) return sliced;
-        const next = [...sliced, sessionId];
-        setNavIndex(next.length - 1);
-        return next;
-      });
-    },
-    [navIndex, wb],
+  const [settings, setSettings] = useState<"appearance" | "health" | null>(
+    null,
   );
-
-  const handleGoBack = useCallback(() => {
-    if (navIndex <= 0) return;
-    const nextIdx = navIndex - 1;
-    setNavIndex(nextIdx);
-    wb.selectSession(navHistory[nextIdx] ?? null);
-  }, [navHistory, navIndex, wb]);
-
-  const handleGoForward = useCallback(() => {
-    if (navIndex >= navHistory.length - 1) return;
-    const nextIdx = navIndex + 1;
-    setNavIndex(nextIdx);
-    wb.selectSession(navHistory[nextIdx] ?? null);
-  }, [navHistory, navIndex, wb]);
-
-  const handleCycleTheme = () => {
-    const idx = THEME_CYCLE.indexOf(wb.theme);
-    const next = THEME_CYCLE[(idx + 1) % THEME_CYCLE.length];
-    void wb.setTheme(next);
-  };
-
-  const handleStartNewChat = () => {
-    if (wb.activeWorkspaceId) {
-      void wb.createNewSession(undefined, false, wb.activeWorkspaceId);
-    } else {
-      navigateToSession(null);
-    }
-  };
+  async function openProject(path?: string) {
+    const ws = path
+      ? await wb.addWorkspaceByPath(path)
+      : await wb.pickAndAddWorkspace();
+    if (ws) wb.newChat(ws.id);
+    return ws;
+  }
 
   return (
     <TooltipProvider delayDuration={250}>
-      <div className="flex h-full w-full overflow-hidden bg-oreo-base text-foreground">
+      <div
+        className="sl-workbench flex h-full w-full overflow-hidden text-foreground"
+        data-sidebar-open={sidebarOpen}
+      >
         <Sidebar
+          inspectorOpen={wb.inspectorOpen}
           activeSessionId={wb.activeSessionId}
           activeWorkspaceId={wb.activeWorkspaceId}
-          agents={wb.agents}
-          canGoBack={navIndex > 0}
-          canGoForward={navIndex < navHistory.length - 1}
-          onAddWorkspacePath={(path) => wb.addWorkspaceByPath(path)}
-          onCreateSession={(wsId) => {
-            wb.selectWorkspace(wsId);
-            void wb.createNewSession(undefined, false, wsId);
-          }}
-          onCycleTheme={handleCycleTheme}
+          onAddWorkspacePath={openProject}
+          onCreateSession={(id) => wb.newChat(id)}
           onDeleteSession={(id) => void wb.deleteSession(id)}
-          onGoBack={handleGoBack}
-          onGoForward={handleGoForward}
-          onOpenDoctor={() => setDoctorOpen(true)}
-          onPickWorkspace={() => void wb.pickAndAddWorkspace()}
+          onSettings={() => setSettings("appearance")}
+          onPickWorkspace={() => void openProject()}
           onRemoveWorkspace={(id) => void wb.removeWorkspace(id)}
-          onSelectSession={navigateToSession}
-          onSelectWorkspace={wb.selectWorkspace}
-          onStartNewChat={handleStartNewChat}
+          onSelectSession={wb.selectSession}
+          onStartNewChat={() => wb.newChat(null)}
           onToggleOpen={() => setSidebarOpen((v) => !v)}
           open={sidebarOpen}
           sessions={wb.orderedSessions}
-          theme={wb.theme}
           workspaces={wb.workspaces}
         />
 
         <SessionStage
+          loading={wb.loading}
           projects={wb.workspaces}
-          onProject={async (id) => {
-            const target = id ?? (await wb.pickAndAddWorkspace())?.id;
-            if (target) {
-              wb.selectWorkspace(target);
-              wb.selectSession(null);
-            }
-          }}
+          onProject={(id) =>
+            id === undefined ? void openProject() : wb.newChat(id)
+          }
           activeSession={wb.activeSession}
           activeWorkspace={wb.activeWorkspace}
           agents={wb.agents}
@@ -114,18 +67,16 @@ export function App() {
           onDismissError={wb.clearBannerError}
           onDismissNotice={wb.dismissNotice}
           onJumpToDiff={wb.jumpToDiff}
-          onNewSession={(prov) => void wb.createNewSession(prov)}
-          onOpenDoctor={() => setDoctorOpen(true)}
-          onOpenSidebar={() => setSidebarOpen(true)}
+          onOpenDoctor={() => setSettings("health")}
           onOpenTerminalInInspector={wb.openTerminalInInspector}
-          onPickWorkspace={() => void wb.pickAndAddWorkspace()}
           onResolvePermission={wb.resolvePermission}
-          onSelectProvider={wb.setSelectedProvider}
+          onSelectProvider={(provider) =>
+            wb.newChat(wb.activeWorkspaceId, provider)
+          }
           onSelectThinkingEffort={wb.setThinkingEffort}
           onSendPrompt={wb.sendPrompt}
           onToggleInspector={() => wb.setInspectorOpen(!wb.inspectorOpen)}
-          selectedProvider={wb.selectedProvider}
-          sidebarOpen={sidebarOpen}
+          options={wb.options}
           totalPendingPermissions={wb.allPendingPermissions.length}
         />
 
@@ -146,6 +97,18 @@ export function App() {
           terminals={wb.activeSession?.terminals ?? {}}
         />
 
+        {settings && (
+          <SettingsDialog
+            initial={settings}
+            onClose={() => setSettings(null)}
+            agents={wb.agents}
+            options={wb.options}
+            theme={wb.theme}
+            setTheme={wb.setTheme}
+            refresh={wb.refreshAgents}
+            onDoctor={() => setDoctorOpen(true)}
+          />
+        )}
         <DoctorModal
           agents={wb.agents}
           bridge={tauriBridge}

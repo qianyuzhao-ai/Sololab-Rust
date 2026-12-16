@@ -98,7 +98,18 @@ export function useComposer(
     try {
       if (
         !(await send(value, (sid) => {
+          // Once the session exists, another draft can use the same entry point.
+          pending.current.delete(id);
+          patch({ pending: false });
           target = sid;
+          pending.current.add(target);
+          save((all) => ({
+            ...all,
+            [target]: {
+              ...(all[target] ?? { draft: blank(), queue: [] }),
+              pending: true,
+            },
+          }));
         }))
       )
         throw Error("发送未确认，请先核对会话再重试。");
@@ -117,8 +128,14 @@ export function useComposer(
         };
       });
     } finally {
-      pending.current.delete(id);
-      patch({ pending: false });
+      pending.current.delete(target);
+      save((all) => ({
+        ...all,
+        [target]: {
+          ...(all[target] ?? { draft: blank(), queue: [] }),
+          pending: false,
+        },
+      }));
     }
   }
   const previous = useRef({ id, running });
