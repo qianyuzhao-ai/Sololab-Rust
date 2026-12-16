@@ -1,18 +1,27 @@
 import { useEffect, useState, type CSSProperties, type FormEvent } from "react";
 import {
+  ArchiveIcon,
   ChevronRightIcon,
   SettingsIcon,
   FolderIcon,
   FolderOpenIcon,
   FolderPlusIcon,
   MoreHorizontalIcon,
+  NotebookPenIcon,
   PanelLeftCloseIcon,
   PanelLeftOpenIcon,
+  PinIcon,
+  PinOffIcon,
   TextCursorInputIcon,
+  PuzzleIcon,
+  ShapesIcon,
   SquarePenIcon,
-  FolderMinusIcon,
+  XIcon,
   RefreshCwIcon,
-  UnplugIcon,
+  CopyIcon,
+  EyeIcon,
+  ListIcon,
+  Trash2Icon,
 } from "lucide-react";
 import {
   Button,
@@ -23,16 +32,25 @@ import {
   DropdownMenuTrigger,
   Input,
   cn,
+  providerKey,
 } from "@sololab/ui";
 import type { WorkspaceProject } from "@sololab/shared-types";
 import type { SessionViewModel } from "../stores/workbenchStore";
 
+import { isTauriRuntime } from "../bridge/tauriBridge";
+import {
+  SidebarMenuItems,
+  showNativeMenu,
+  type MenuStyle,
+  type SidebarMenuEntry,
+} from "./SidebarMenu";
+
 export interface SidebarProps {
+  menuStyle: MenuStyle;
   open: boolean;
   inspectorOpen: boolean;
   onToggleOpen: () => void;
   workspaces: WorkspaceProject[];
-  activeWorkspaceId: string | null;
   sessions: SessionViewModel[];
   activeSessionId: string | null;
   onStartNewChat: () => void;
@@ -44,9 +62,30 @@ export interface SidebarProps {
   onRefresh: () => void;
   syncing: boolean;
   syncError: string;
-  onDisconnectSession: (sessionId: string) => void;
   onSettings: () => void;
 }
+
+const PINS_KEY = "sololab-sidebar-pins";
+
+function sessionPinKey(session: SessionViewModel) {
+  return JSON.stringify([providerKey(session.provider), session.acpSessionId]);
+}
+
+function readPins(): Set<string> {
+  try {
+    const saved = JSON.parse(localStorage.getItem(PINS_KEY) ?? "[]");
+    if (Array.isArray(saved))
+      return new Set(saved.filter((id) => typeof id === "string"));
+  } catch {
+    // Ignore invalid sidebar preferences.
+  }
+  return new Set();
+}
+
+const sessionPlaceholders = [
+  { label: "置顶", Icon: PinIcon },
+  { label: "归档", Icon: ArchiveIcon },
+];
 
 const WIDTH_KEY = "sololab-sidebar-width";
 const DEFAULT_WIDTH = 248;
@@ -158,11 +197,11 @@ function GroupToggle({
 }
 
 export function Sidebar({
+  menuStyle,
   open,
   inspectorOpen,
   onToggleOpen,
   workspaces,
-  activeWorkspaceId,
   sessions,
   activeSessionId,
   onStartNewChat,
@@ -171,7 +210,6 @@ export function Sidebar({
   onRemoveWorkspace,
   onCreateSession,
   onSelectSession,
-  onDisconnectSession,
   onRefresh,
   syncing,
   syncError,
@@ -180,19 +218,150 @@ export function Sidebar({
   const [showPathInput, setShowPathInput] = useState(false);
   const [manualPath, setManualPath] = useState("");
 
+  const [pins, setPins] = useState(readPins);
+  const [pinnedOpen, setPinnedOpen] = useState(true);
+  const [context, setContext] = useState<{
+    kind: "project" | "session";
+    id: string;
+    x: number;
+    y: number;
+  } | null>(null);
+  useEffect(() => {
+    const dismiss = () => setContext(null);
+    window.addEventListener("contextmenu", dismiss, true);
+    window.addEventListener("blur", dismiss);
+    return () => {
+      window.removeEventListener("contextmenu", dismiss, true);
+      window.removeEventListener("blur", dismiss);
+    };
+  }, []);
+
+  const contextProject =
+    context?.kind === "project" &&
+    workspaces.find((ws) => ws.id === context.id);
+  const contextSession =
+    context?.kind === "session" && sessions.find((s) => s.id === context.id);
   const [projectsOpen, setProjectsOpen] = useState(true);
   const [recentOpen, setRecentOpen] = useState(true);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const { width, handle } = useSidebarWidth(inspectorOpen);
   const ToggleIcon = open ? PanelLeftCloseIcon : PanelLeftOpenIcon;
-  const recent = sessions.filter((session) => session.workspaceId === null);
-  const isNewChatActive = !activeSessionId && !activeWorkspaceId;
+  const pinnedProjects = workspaces.filter((ws) => pins.has(ws.id));
+  const projects = workspaces.filter((ws) => !pins.has(ws.id));
+  const pinnedSessions = sessions.filter((s) => pins.has(sessionPinKey(s)));
+  const unpinned = sessions.filter((s) => !pins.has(sessionPinKey(s)));
+  const recent = unpinned.filter((session) => session.workspaceId === null);
+
+  function togglePin(key: string) {
+    const next = new Set(pins);
+    if (!next.delete(key)) {
+      next.add(key);
+      setPinnedOpen(true);
+    }
+    setPins(next);
+    try {
+      localStorage.setItem(PINS_KEY, JSON.stringify([...next]));
+    } catch {
+      // Keep the in-memory selection if storage is unavailable.
+    }
+  }
+
+  function pinMenuItem(key: string): SidebarMenuEntry {
+    const pinned = pins.has(key);
+    return {
+      label: pinned ? "取消置顶" : "置顶",
+      icon: pinned ? PinOffIcon : PinIcon,
+      action: () => togglePin(key),
+    };
+  }
+
+  function openRowMenu(
+    event: React.MouseEvent<HTMLDivElement>,
+    kind: "project" | "session",
+    id: string,
+  ) {
+    if (!event.currentTarget.contains(event.target as Node)) return;
+    const target = { kind, id, x: event.clientX, y: event.clientY };
+    if (menuStyle === "system" && isTauriRuntime()) {
+      const ws =
+        kind === "project" && workspaces.find((item) => item.id === id);
+      const session =
+        kind === "session" && sessions.find((item) => item.id === id);
+      const items = ws
+        ? projectActions(ws)
+        : session
+          ? sessionActions(session)
+          : null;
+      if (!items) return;
+      void showNativeMenu(items, target.x, target.y).catch((error) => {
+        console.warn("系统菜单不可用，使用应用菜单", error);
+        setContext(target);
+      });
+      return;
+    }
+    setContext(target);
+  }
+
+  function sessionActions(session: SessionViewModel): SidebarMenuEntry[] {
+    const destinations = workspaces.filter(
+      (ws) => ws.id !== session.workspaceId,
+    );
+    return [
+      pinMenuItem(sessionPinKey(session)),
+      { label: "标记为未读", icon: EyeIcon },
+      {
+        label: "移至分区",
+        icon: ListIcon,
+        children: destinations.length
+          ? destinations.map((ws) => ({ label: ws.name, icon: FolderIcon }))
+          : [{ label: "暂无其他项目", icon: FolderIcon }],
+      },
+      null,
+      {
+        label: "复制",
+        icon: CopyIcon,
+        children: ["复制深度链接", "复制为 Markdown", "复制工作目录"].map(
+          (label) => ({ label, icon: CopyIcon }),
+        ),
+      },
+      null,
+      { label: "归档", icon: ArchiveIcon },
+      { label: "永久删除", icon: Trash2Icon, destructive: true },
+    ];
+  }
+
+  function projectActions(ws: WorkspaceProject): SidebarMenuEntry[] {
+    return [
+      pinMenuItem(ws.id),
+      null,
+      { label: "在 Finder 中显示", icon: FolderOpenIcon },
+      null,
+      { label: "归档项目下的所有聊天", icon: ArchiveIcon },
+      null,
+      {
+        label: "移除项目",
+        icon: XIcon,
+        action: () => {
+          if (
+            window.confirm(
+              `移除「${ws.name}」？会话将移至最近，CLI 历史和本地文件都会保留。`,
+            )
+          ) {
+            if (pins.has(ws.id)) togglePin(ws.id);
+            onRemoveWorkspace(ws.id);
+          }
+        },
+      },
+    ];
+  }
+
   function renderSession(session: SessionViewModel) {
     const selected = session.id === activeSessionId;
     const waiting = session.pendingPermissions.length > 0;
     return (
       <div
         key={session.id}
+        onContextMenu={(event) => openRowMenu(event, "session", session.id)}
         className={cn(
           "group/session relative rounded-lg",
           selected ? "bg-oreo-subtle" : "hover:bg-oreo-hover",
@@ -205,8 +374,10 @@ export function Sidebar({
           title={session.title + "\n" + session.cwd}
           onClick={() => onSelectSession(session.id)}
           className={cn(
-            "flex h-[31px] w-full cursor-pointer items-center gap-[9px] pr-8 text-left text-[12.5px]",
-            session.workspaceId ? "pl-[33px]" : "pl-3",
+            "flex h-[31px] w-full cursor-pointer items-center gap-[9px] pr-8 text-left text-[12.5px] group-hover/session:pr-14 group-focus-within/session:pr-14",
+            session.workspaceId && !pins.has(sessionPinKey(session))
+              ? "pl-[33px]"
+              : "pl-3",
             selected
               ? "font-medium text-foreground"
               : "text-oreo-secondary hover:text-foreground",
@@ -234,21 +405,91 @@ export function Sidebar({
             />
           )}
         </button>
-        {session.live &&
-          !session.runningTurn &&
-          !waiting &&
-          typeof session.provider === "string" && (
+        <div className="pointer-events-none absolute inset-y-0 right-1 flex items-center gap-0.5 opacity-0 group-hover/session:pointer-events-auto group-hover/session:opacity-100 group-focus-within/session:pointer-events-auto group-focus-within/session:opacity-100">
+          {sessionPlaceholders.map(({ label, Icon }) => (
             <Button
+              key={label}
+              type="button"
               size="icon-xs"
               variant="ghost"
-              aria-label={`断开会话 ${session.title}`}
-              title="断开连接，保留 CLI 中的历史"
-              className="absolute top-1 right-1 size-6 opacity-0 group-hover/session:opacity-100 group-focus-within/session:opacity-100"
-              onClick={() => onDisconnectSession(session.id)}
+              className="size-[22px]"
+              aria-label={`${label} ${session.title}`}
+              title={label}
+              disabled
             >
-              <UnplugIcon className="size-3" />
+              <Icon className="size-[14px]" strokeWidth={1.75} />
             </Button>
-          )}
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  function renderProject(ws: WorkspaceProject) {
+    return (
+      <div key={ws.id} className="flex flex-col gap-0.5">
+        <div
+          onContextMenu={(event) => openRowMenu(event, "project", ws.id)}
+          className="group flex h-[34px] items-center gap-1 rounded-lg pr-1.5 pl-2.5 hover:bg-oreo-subtle focus-within:bg-oreo-subtle"
+        >
+          <button
+            className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 text-[13px] font-medium"
+            title={ws.rootPath}
+            aria-expanded={!collapsed[ws.id]}
+            onClick={() => {
+              if (collapsed[ws.id]) onRefresh();
+              setCollapsed((prev) => ({
+                ...prev,
+                [ws.id]: !prev[ws.id],
+              }));
+            }}
+          >
+            {collapsed[ws.id] ? (
+              <FolderIcon
+                className="size-[15px] shrink-0"
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
+            ) : (
+              <FolderOpenIcon
+                className="size-[15px] shrink-0"
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
+            )}
+            <span className="truncate">{ws.name}</span>
+          </button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                aria-label={`项目 ${ws.name} 操作`}
+                className="size-[22px] opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 data-[state=open]:opacity-100"
+                variant="ghost"
+                size="icon-xs"
+              >
+                <MoreHorizontalIcon />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <SidebarMenuItems items={projectActions(ws)} />
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <Button
+            aria-label={`在 ${ws.name} 中新聊天`}
+            title="新聊天"
+            className="size-[23px] opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 hover:bg-oreo-surface"
+            size="icon-xs"
+            variant="ghost"
+            onClick={() => {
+              setCollapsed((prev) => ({ ...prev, [ws.id]: false }));
+              onCreateSession(ws.id);
+            }}
+          >
+            <SquarePenIcon strokeWidth={1.75} />
+          </Button>
+        </div>
+        {!collapsed[ws.id] &&
+          unpinned.filter((s) => s.workspaceId === ws.id).map(renderSession)}
       </div>
     );
   }
@@ -288,12 +529,7 @@ export function Sidebar({
           <div className="mb-1 h-7 shrink-0" data-tauri-drag-region />
           <nav aria-label="主导航" className="flex shrink-0 flex-col gap-[3px]">
             <button
-              className={cn(
-                "flex h-[34px] w-full cursor-pointer items-center justify-between rounded-oreo-control px-2.5 text-[13px] transition-colors",
-                isNewChatActive
-                  ? "bg-oreo-subtle font-medium text-foreground"
-                  : "font-medium text-foreground hover:bg-oreo-hover hover:text-foreground",
-              )}
+              className="flex h-[34px] w-full cursor-pointer items-center justify-between rounded-oreo-control px-2.5 text-[13px] font-medium text-foreground transition-colors hover:bg-oreo-hover focus-visible:bg-oreo-hover"
               onClick={onStartNewChat}
               type="button"
             >
@@ -302,11 +538,42 @@ export function Sidebar({
                 <span>新聊天</span>
               </span>
             </button>
+            {[
+              { label: "笔记", Icon: NotebookPenIcon },
+              { label: "画布", Icon: ShapesIcon },
+              { label: "拓展", Icon: PuzzleIcon },
+            ].map(({ label, Icon }) => (
+              <button
+                key={label}
+                type="button"
+                disabled
+                className="flex h-[34px] w-full cursor-default items-center gap-[9px] px-2.5 text-[13px] font-medium text-oreo-tertiary"
+              >
+                <Icon
+                  className="size-[15px]"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
+                {label}
+              </button>
+            ))}
           </nav>
 
           {/* Scrollable Projects & Recent Sections */}
           <div className="sl-code-scroll flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
-            {/* Projects Section (Figma: 项目 +) */}
+            {(pinnedProjects.length > 0 || pinnedSessions.length > 0) && (
+              <section className="flex flex-col gap-0.5">
+                <div className="flex h-7 items-center pr-2.5">
+                  <GroupToggle
+                    label="置顶"
+                    expanded={pinnedOpen}
+                    onToggle={() => setPinnedOpen(!pinnedOpen)}
+                  />
+                </div>
+                {pinnedOpen && pinnedProjects.map(renderProject)}
+                {pinnedOpen && pinnedSessions.map(renderSession)}
+              </section>
+            )}
             <section className="flex flex-col gap-0.5">
               <div className="flex h-7 items-center pr-2.5">
                 <GroupToggle
@@ -372,7 +639,7 @@ export function Sidebar({
                 </form>
               ) : null}
 
-              {projectsOpen && !workspaces.length && (
+              {projectsOpen && !projects.length && (
                 <button
                   className="h-11 cursor-pointer rounded-lg border border-dashed border-oreo-border text-[13px] text-oreo-secondary hover:bg-oreo-hover"
                   onClick={onPickWorkspace}
@@ -380,85 +647,7 @@ export function Sidebar({
                   ＋ 添加本地项目
                 </button>
               )}
-              {projectsOpen &&
-                workspaces.map((ws) => (
-                  <div key={ws.id} className="flex flex-col gap-0.5">
-                    <div className="group flex h-[34px] items-center gap-1 rounded-lg pr-1.5 pl-2.5 hover:bg-oreo-subtle focus-within:bg-oreo-subtle">
-                      <button
-                        className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 text-[13px] font-medium"
-                        title={ws.rootPath}
-                        aria-expanded={!collapsed[ws.id]}
-                        onClick={() => {
-                          if (collapsed[ws.id]) onRefresh();
-                          setCollapsed((prev) => ({
-                            ...prev,
-                            [ws.id]: !prev[ws.id],
-                          }));
-                        }}
-                      >
-                        {collapsed[ws.id] ? (
-                          <FolderIcon
-                            className="size-[15px] shrink-0"
-                            strokeWidth={1.75}
-                            aria-hidden="true"
-                          />
-                        ) : (
-                          <FolderOpenIcon
-                            className="size-[15px] shrink-0"
-                            strokeWidth={1.75}
-                            aria-hidden="true"
-                          />
-                        )}
-                        <span className="truncate">{ws.name}</span>
-                      </button>
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button
-                            aria-label={`项目 ${ws.name} 操作`}
-                            className="size-[22px] opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 data-[state=open]:opacity-100"
-                            variant="ghost"
-                            size="icon-xs"
-                          >
-                            <MoreHorizontalIcon />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end">
-                          <DropdownMenuItem
-                            variant="destructive"
-                            onSelect={() => {
-                              if (
-                                window.confirm(
-                                  `移除「${ws.name}」？会话将移至最近，CLI 历史和本地文件都会保留。`,
-                                )
-                              )
-                                onRemoveWorkspace(ws.id);
-                            }}
-                          >
-                            <FolderMinusIcon />
-                            移除工作区
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                      <Button
-                        aria-label={`在 ${ws.name} 中新聊天`}
-                        title="新聊天"
-                        className="size-[23px] opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 hover:bg-oreo-surface"
-                        size="icon-xs"
-                        variant="ghost"
-                        onClick={() => {
-                          setCollapsed((prev) => ({ ...prev, [ws.id]: false }));
-                          onCreateSession(ws.id);
-                        }}
-                      >
-                        <SquarePenIcon strokeWidth={1.75} />
-                      </Button>
-                    </div>
-                    {!collapsed[ws.id] &&
-                      sessions
-                        .filter((s) => s.workspaceId === ws.id)
-                        .map(renderSession)}
-                  </div>
-                ))}
+              {projectsOpen && projects.map(renderProject)}
             </section>
             <section className="flex flex-col gap-0.5">
               <div className="flex h-7 items-center pr-2.5 text-oreo-tertiary">
@@ -517,6 +706,38 @@ export function Sidebar({
         </button>
         {handle}
       </aside>
+      {open && context && (contextProject || contextSession) && (
+        <DropdownMenu
+          key={context.kind + context.id}
+          modal={false}
+          open
+          onOpenChange={(visible) => {
+            if (!visible) setContext(null);
+          }}
+        >
+          <DropdownMenuTrigger asChild>
+            <span
+              aria-hidden="true"
+              tabIndex={-1}
+              className="pointer-events-none fixed size-0"
+              style={{ left: context.x, top: context.y }}
+            />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent
+            align="start"
+            sideOffset={2}
+            collisionPadding={6}
+            onCloseAutoFocus={(event) => event.preventDefault()}
+          >
+            {contextProject && (
+              <SidebarMenuItems items={projectActions(contextProject)} />
+            )}
+            {contextSession && (
+              <SidebarMenuItems items={sessionActions(contextSession)} />
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
     </>
   );
 }

@@ -3,6 +3,7 @@ import { TooltipProvider } from "@sololab/ui";
 import { SettingsDialog } from "./views/SettingsDialog";
 import { tauriBridge } from "./bridge/tauriBridge";
 import { useWorkbenchController } from "./stores/workbenchStore";
+import { readMenuStyle, saveMenuStyle } from "./views/SidebarMenu";
 import { Sidebar } from "./views/Sidebar";
 import { SessionStage } from "./views/SessionStage";
 import { Inspector } from "./views/Inspector";
@@ -10,6 +11,7 @@ import { DoctorModal } from "./views/DoctorModal";
 
 export function App() {
   const wb = useWorkbenchController(tauriBridge);
+  const [menuStyle, setMenuStyle] = useState(readMenuStyle);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [doctorOpen, setDoctorOpen] = useState(false);
 
@@ -31,12 +33,11 @@ export function App() {
         data-sidebar-open={sidebarOpen}
       >
         <Sidebar
+          menuStyle={menuStyle}
           inspectorOpen={wb.inspectorOpen}
           activeSessionId={wb.activeSessionId}
-          activeWorkspaceId={wb.activeWorkspaceId}
           onAddWorkspacePath={openProject}
           onCreateSession={(id) => wb.newChat(id)}
-          onDisconnectSession={(id) => void wb.disconnectSession(id)}
           onRefresh={wb.refreshSessions}
           syncing={wb.syncing}
           syncError={wb.syncError}
@@ -104,6 +105,11 @@ export function App() {
         {settings && (
           <SettingsDialog
             initial={settings}
+            menuStyle={menuStyle}
+            onMenuStyle={(value) => {
+              setMenuStyle(value);
+              saveMenuStyle(value);
+            }}
             onClose={() => setSettings(null)}
             agents={wb.agents}
             options={wb.options}

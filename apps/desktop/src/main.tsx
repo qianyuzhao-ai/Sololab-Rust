@@ -9,6 +9,9 @@ import { applyScrollbars, readScrollbars } from "./scrollbars";
 
 applyScrollbars(readScrollbars());
 
+// Suppress the WebView menu without blocking the sidebar's React handlers.
+document.addEventListener("contextmenu", (event) => event.preventDefault(), true);
+
 if ("__TAURI_INTERNALS__" in window && navigator.platform.startsWith("Mac")) {
   const root = document.documentElement;
   root.classList.add("mac-vibrancy");

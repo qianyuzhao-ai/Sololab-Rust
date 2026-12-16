@@ -25,6 +25,7 @@ import {
   providerKey,
 } from "@sololab/ui";
 import type { AgentHealthStatus, ThemePreference } from "@sololab/shared-types";
+import type { MenuStyle } from "./SidebarMenu";
 import type { ChatOptions } from "../stores/useChatOptions";
 
 type Tab = "appearance" | "health";
@@ -35,6 +36,8 @@ const themes = [
 ] as const;
 
 interface SettingsProps {
+  menuStyle: MenuStyle;
+  onMenuStyle: (value: MenuStyle) => void;
   initial: Tab;
   onClose: () => void;
   theme: ThemePreference;
@@ -46,6 +49,8 @@ interface SettingsProps {
 }
 
 export function SettingsDialog({
+  menuStyle,
+  onMenuStyle,
   initial,
   onClose,
   theme,
@@ -84,7 +89,8 @@ export function SettingsDialog({
       group: "个人偏好",
       label: "外观",
       icon: Sun,
-      keywords: "颜色模式 浅色 深色 跟随系统 滚动条 始终隐藏 仅在滚动时出现",
+      keywords:
+        "颜色模式 浅色 深色 跟随系统 右键菜单样式 应用样式 滚动条 始终隐藏 仅在滚动时出现",
     },
     {
       id: "health",
@@ -156,9 +162,9 @@ export function SettingsDialog({
           <DialogTitle className="text-[22px]">
             {appearance ? "外观" : agent ? "添加 ACP" : "环境健康"}
           </DialogTitle>
-          <DialogDescription className="mt-3 mb-8">
+          <DialogDescription className={appearance ? "mt-2 mb-5" : "mt-3 mb-8"}>
             {appearance
-              ? "调整颜色模式和滚动条样式，切换后立即生效。"
+              ? "调整颜色模式、滚动条和右键菜单样式，切换后立即生效。"
               : agent
                 ? "从本机检测到的 CLI 中选择一个，设置新对话使用的模型。"
                 : "检查本机 CLI 的安装情况和 ACP 连接状态。"}
@@ -234,30 +240,23 @@ export function SettingsDialog({
                   </button>
                 ))}
               </div>
-              <fieldset className="mt-7 border-t border-oreo-border-subtle pt-5">
-                <legend className="float-left mb-3 w-full text-oreo-secondary">
-                  滚动条样式
-                </legend>
-                <div className="clear-both flex rounded-[10px] bg-oreo-subtle p-1">
-                  {scrollbarOptions.map(([value, label]) => (
-                    <label key={value} className="flex-1 cursor-pointer">
-                      <input
-                        className="peer sr-only"
-                        type="radio"
-                        name="scrollbars"
-                        checked={scrollbars === value}
-                        onChange={() => {
-                          setScrollbars(value);
-                          saveScrollbars(value);
-                        }}
-                      />
-                      <span className="flex min-h-8 items-center justify-center rounded-lg px-1 text-center text-oreo-secondary peer-checked:bg-oreo-surface peer-checked:font-medium peer-checked:text-foreground peer-checked:shadow-sm peer-focus-visible:ring-2 peer-focus-visible:ring-ring">
-                        {label}
-                      </span>
-                    </label>
-                  ))}
-                </div>
-              </fieldset>
+              <AppearanceChoice
+                label="滚动条样式"
+                name="scrollbars"
+                options={scrollbarOptions}
+                selected={scrollbars}
+                onChange={(value) => {
+                  setScrollbars(value);
+                  saveScrollbars(value);
+                }}
+              />
+              <AppearanceChoice
+                label="右键菜单样式"
+                name="contextMenu"
+                options={menuStyles}
+                selected={menuStyle}
+                onChange={onMenuStyle}
+              />
             </>
           ) : agent && editing ? (
             <>
@@ -421,5 +420,48 @@ export function SettingsDialog({
         </section>
       </DialogContent>
     </Dialog>
+  );
+}
+
+const menuStyles = [
+  ["system", "跟随系统"],
+  ["app", "应用样式"],
+] as const;
+
+function AppearanceChoice<T extends string>({
+  label,
+  name,
+  options,
+  selected,
+  onChange,
+}: {
+  label: string;
+  name: string;
+  options: readonly (readonly [T, string])[];
+  selected: T;
+  onChange: (value: T) => void;
+}) {
+  return (
+    <fieldset className="mt-5 border-t border-oreo-border-subtle pt-4">
+      <legend className="float-left flex h-10 w-24 items-center text-oreo-secondary">
+        {label}
+      </legend>
+      <div className="flex rounded-[10px] bg-oreo-subtle p-1">
+        {options.map(([value, text]) => (
+          <label key={value} className="flex-1 cursor-pointer">
+            <input
+              className="peer sr-only"
+              type="radio"
+              name={name}
+              checked={selected === value}
+              onChange={() => onChange(value)}
+            />
+            <span className="flex min-h-8 items-center justify-center rounded-lg px-1 text-center text-oreo-secondary peer-checked:bg-oreo-surface peer-checked:font-medium peer-checked:text-foreground peer-checked:shadow-sm peer-focus-visible:ring-2 peer-focus-visible:ring-ring">
+              {text}
+            </span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
   );
 }
