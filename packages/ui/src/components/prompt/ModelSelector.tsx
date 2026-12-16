@@ -40,7 +40,7 @@ export function ModelSelector({
     agents.find((a) => providerKey(a.provider) === pKey)?.displayName ??
     providerDisplayName(provider);
   return (
-    <div className="flex min-w-0 items-center gap-[18px]">
+    <div className="flex min-w-0 items-center gap-1">
       {/* 1. Left Segment: CLI Engine Picker */}
       <DropdownMenu>
         <DropdownMenuTrigger
@@ -49,7 +49,7 @@ export function ModelSelector({
         >
           <button
             aria-label="切换 Coding CLI"
-            className="-mx-1 inline-flex h-6 shrink-0 cursor-pointer items-center justify-center rounded-[6px] px-1 transition-colors hover:bg-oreo-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20"
+            className="inline-flex h-6 w-8 shrink-0 cursor-pointer items-center justify-center rounded-[6px] transition-colors hover:bg-oreo-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20"
             title={`当前 CLI: ${providerDisplayName(provider)}`}
             type="button"
           >

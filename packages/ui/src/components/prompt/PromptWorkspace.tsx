@@ -27,11 +27,11 @@ export function PromptWorkspace({
 }: WorkspaceControls) {
   const ProjectIcon = project ? Folder : FolderX;
   return (
-    <div className="flex h-[18px] min-w-0 items-center gap-4 px-3 text-[13px] leading-[18px] font-medium">
+    <div className="flex h-[18px] min-w-0 items-center gap-4 pr-3 pl-[9px] text-[13px] leading-[18px] font-medium">
       <DropdownMenu>
         <DropdownMenuTrigger
           disabled={locked}
-          className="-mx-1 flex h-6 min-w-0 enabled:cursor-pointer items-center gap-1.5 rounded-lg px-1 hover:bg-oreo-hover"
+          className="-mr-1 flex h-6 min-w-0 items-center gap-3 rounded-lg pr-1 pl-2 enabled:cursor-pointer hover:bg-oreo-hover"
           title={project?.rootPath}
         >
           <ProjectIcon className="size-4 shrink-0" aria-hidden="true" />

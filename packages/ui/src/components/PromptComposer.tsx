@@ -343,7 +343,7 @@ export function PromptComposer(props: PromptComposerProps) {
             </div>
           </div>
         </form>
-        <div className="flex h-[18px] items-center gap-[18px] pr-2.5 pl-3 text-[13px] leading-[18px] font-medium">
+        <div className="flex h-[18px] items-center gap-[18px] pr-[15px] pl-[9px] text-[13px] leading-[18px] font-medium">
           <ModelSelector {...props} />
           <ModeSelector {...props} />
           <ContextUsageRing usage={contextUsage} />
