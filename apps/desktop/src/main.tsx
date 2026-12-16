@@ -5,9 +5,9 @@ import { createRoot } from "react-dom/client";
 import "@sololab/ui/tokens.css";
 import "./desktop.css";
 import { App } from "./App";
-import { applyScrollbars, readScrollbars } from "./scrollbars";
+import { installOverlayScrollbars } from "./scrollbars";
 
-applyScrollbars(readScrollbars());
+installOverlayScrollbars();
 
 // Suppress the WebView menu without blocking the sidebar's React handlers.
 document.addEventListener("contextmenu", (event) => event.preventDefault(), true);

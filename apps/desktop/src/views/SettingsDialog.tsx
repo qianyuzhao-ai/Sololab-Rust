@@ -1,10 +1,5 @@
 import { useState } from "react";
 import {
-  readScrollbars,
-  saveScrollbars,
-  scrollbarOptions,
-} from "../scrollbars";
-import {
   Check,
   Monitor,
   Moon,
@@ -60,7 +55,6 @@ export function SettingsDialog({
   refresh,
   onDoctor,
 }: SettingsProps) {
-  const [scrollbars, setScrollbars] = useState(readScrollbars);
   const [tab, setTab] = useState(initial);
   const [search, setSearch] = useState("");
   const [editing, setEditing] = useState<string>();
@@ -89,8 +83,7 @@ export function SettingsDialog({
       group: "个人偏好",
       label: "外观",
       icon: Sun,
-      keywords:
-        "颜色模式 浅色 深色 跟随系统 右键菜单样式 应用样式 滚动条 始终隐藏 仅在滚动时出现",
+      keywords: "颜色模式 浅色 深色 跟随系统 右键菜单样式 应用样式",
     },
     {
       id: "health",
@@ -164,7 +157,7 @@ export function SettingsDialog({
           </DialogTitle>
           <DialogDescription className={appearance ? "mt-2 mb-5" : "mt-3 mb-8"}>
             {appearance
-              ? "调整颜色模式、滚动条和右键菜单样式，切换后立即生效。"
+              ? "调整颜色模式和右键菜单样式，切换后立即生效。"
               : agent
                 ? "从本机检测到的 CLI 中选择一个，设置新对话使用的模型。"
                 : "检查本机 CLI 的安装情况和 ACP 连接状态。"}
@@ -240,16 +233,6 @@ export function SettingsDialog({
                   </button>
                 ))}
               </div>
-              <AppearanceChoice
-                label="滚动条样式"
-                name="scrollbars"
-                options={scrollbarOptions}
-                selected={scrollbars}
-                onChange={(value) => {
-                  setScrollbars(value);
-                  saveScrollbars(value);
-                }}
-              />
               <AppearanceChoice
                 label="右键菜单样式"
                 name="contextMenu"

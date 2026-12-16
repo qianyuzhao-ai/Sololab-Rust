@@ -526,9 +526,9 @@ export function Sidebar({
         style={{ "--sidebar-width": `${width}px` } as CSSProperties}
         className="sl-sidebar relative flex h-full shrink-0 flex-col justify-between border-r border-oreo-border-subtle bg-oreo-elevated px-3 pt-2 pb-3 select-none"
       >
-        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden">
+        <div className="-mr-3 flex min-h-0 flex-1 flex-col gap-4 overflow-hidden">
           <div className="mb-1 h-7 shrink-0" data-tauri-drag-region />
-          <nav aria-label="主导航" className="flex shrink-0 flex-col gap-[3px]">
+          <nav aria-label="主导航" className="mr-3 flex shrink-0 flex-col gap-[3px]">
             <button
               className="flex h-[34px] w-full cursor-pointer items-center justify-between rounded-oreo-control px-2.5 text-[13px] font-medium text-foreground transition-colors hover:bg-oreo-hover focus-visible:bg-oreo-hover"
               onClick={onStartNewChat}
@@ -561,7 +561,7 @@ export function Sidebar({
           </nav>
 
           <ScrollShadow
-            className="sl-code-scroll flex-1"
+            className="sl-code-scroll flex-1 pr-3"
             contentClassName="flex flex-col gap-4"
           >
             {(pinnedProjects.length > 0 || pinnedSessions.length > 0) && (

@@ -1,54 +1,89 @@
-export const scrollbarOptions = [
-  ["system", "跟随系统"],
-  ["hidden", "始终隐藏"],
-  ["scrolling", "仅在滚动时出现"],
-] as const;
-type Scrollbars = (typeof scrollbarOptions)[number][0];
-const storageKey = "sololab-scrollbars";
-const timers = new Map<HTMLElement, number>();
+// Keep the thumbs outside the panes so they neither affect layout nor inherit
+// the scroll shadows applied to the content.
+let active: HTMLElement | null = null;
+let timer: number;
+let dragging = false;
 
-export function readScrollbars(): Scrollbars {
-  try {
-    const saved = localStorage.getItem(storageKey);
-    return scrollbarOptions.find(([key]) => key === saved)?.[0] ?? "system";
-  } catch {
-    return "system";
-  }
+function hideThumbs() {
+  clearTimeout(timer);
+  vertical.remove();
+  horizontal.remove();
+  active = null;
+  dragging = false;
 }
+
+function scheduleHide() {
+  clearTimeout(timer);
+  if (!dragging) timer = window.setTimeout(hideThumbs, 750);
+}
+
+function createThumb(vertical: boolean) {
+  const thumb = document.createElement("div");
+  thumb.className = "sl-scroll-thumb";
+  thumb.setAttribute("aria-hidden", "true");
+  const offset = vertical ? "scrollTop" : "scrollLeft";
+  const coordinate = vertical ? "clientY" : "clientX";
+  let scale = 0;
+
+  thumb.onpointerdown = (event) => {
+    if (!active || event.button !== 0 || dragging) return;
+    event.preventDefault();
+    clearTimeout(timer);
+    dragging = true;
+    const pane = active;
+    const start = pane[offset];
+    const origin = event[coordinate];
+    thumb.setPointerCapture(event.pointerId);
+    thumb.onpointermove = (move) => {
+      pane[offset] = start + (move[coordinate] - origin) * scale;
+    };
+  };
+  thumb.onlostpointercapture = () => {
+    thumb.onpointermove = null;
+    dragging = false;
+    scheduleHide();
+  };
+  thumb.onwheel = (event) => {
+    if (!active || event.ctrlKey) return;
+    event.preventDefault();
+    const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? active.clientHeight : 1;
+    active.scrollBy(event.deltaX * unit, event.deltaY * unit);
+  };
+
+  function update(pane: HTMLElement, rect: DOMRect, overflow: string) {
+    const size = vertical ? pane.clientHeight : pane.clientWidth;
+    const extent = vertical ? pane.scrollHeight : pane.scrollWidth;
+    if (extent <= size || size <= 24 || overflow === "hidden" || overflow === "clip") {
+      thumb.remove();
+      return;
+    }
+    const length = Math.max(24, size * size / extent);
+    scale = (extent - size) / (size - length);
+    const position = Math.max(0, Math.min(size - length, pane[offset] / scale));
+    const x = rect.left + pane.clientLeft + (vertical ? pane.clientWidth - 12 : position);
+    const y = rect.top + pane.clientTop + (vertical ? position : pane.clientHeight - 12);
+    thumb.style[vertical ? "height" : "width"] = length + "px";
+    thumb.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+    if (!thumb.isConnected) document.body.append(thumb);
+  }
+
+  return { update, remove: () => thumb.remove() };
+}
+
+const vertical = createThumb(true);
+const horizontal = createThumb(false);
 
 function onScroll(event: Event) {
-  const target = event.target;
-  if (!(target instanceof HTMLElement)) return;
-  if (!timers.has(target)) target.dataset.scrolling = "";
-  clearTimeout(timers.get(target));
-  timers.set(
-    target,
-    window.setTimeout(() => {
-      delete target.dataset.scrolling;
-      timers.delete(target);
-    }, 750),
-  );
+  const pane = event.target;
+  if (!(pane instanceof HTMLElement) || (dragging && pane !== active)) return;
+  const style = getComputedStyle(pane);
+  const rect = pane.getBoundingClientRect();
+  active = pane;
+  vertical.update(pane, rect, style.overflowY);
+  horizontal.update(pane, rect, style.overflowX);
+  scheduleHide();
 }
 
-export function applyScrollbars(mode: Scrollbars) {
-  document.documentElement.dataset.scrollbars = mode;
-  if (mode === "scrolling") {
-    document.addEventListener("scroll", onScroll, true);
-  } else {
-    document.removeEventListener("scroll", onScroll, true);
-    for (const [target, timer] of timers) {
-      clearTimeout(timer);
-      delete target.dataset.scrolling;
-    }
-    timers.clear();
-  }
-}
-
-export function saveScrollbars(mode: Scrollbars) {
-  applyScrollbars(mode);
-  try {
-    localStorage.setItem(storageKey, mode);
-  } catch {
-    // Keep the preference for this window when storage is unavailable.
-  }
+export function installOverlayScrollbars() {
+  document.addEventListener("scroll", onScroll, true);
 }

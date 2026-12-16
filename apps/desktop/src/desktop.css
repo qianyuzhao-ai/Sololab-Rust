@@ -111,31 +111,28 @@ body {
   opacity: 0.8;
 }
 
-/* Keep the gutter stable while the thumb appears and disappears. */
-html[data-scrollbars="hidden"] * {
+/* Native gutters change the width of panes when their content overflows. */
+* {
   scrollbar-width: none;
 }
-html[data-scrollbars="hidden"] *::-webkit-scrollbar {
+
+*::-webkit-scrollbar {
   display: none;
 }
-html[data-scrollbars="scrolling"] *::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
-  background: transparent;
-}
-html[data-scrollbars="scrolling"] *::-webkit-scrollbar-thumb {
-  background: transparent;
+
+.sl-scroll-thumb {
+  inset: 0 auto auto 0;
+  position: fixed;
+  z-index: 51;
+  width: 12px;
+  height: 12px;
+  border: 3px solid transparent;
   border-radius: 999px;
+  background: color-mix(in srgb, var(--foreground) 32%, transparent) padding-box;
+  touch-action: none;
+  user-select: none;
 }
-html[data-scrollbars="scrolling"] [data-scrolling]::-webkit-scrollbar-thumb {
-  background: color-mix(in srgb, var(--foreground) 32%, transparent);
-}
-@supports not selector(::-webkit-scrollbar) {
-  html[data-scrollbars="scrolling"] * {
-    scrollbar-width: thin;
-    scrollbar-color: transparent transparent;
-  }
-  html[data-scrollbars="scrolling"] [data-scrolling] {
-    scrollbar-color: color-mix(in srgb, var(--foreground) 32%, transparent) transparent;
-  }
+
+.sl-scroll-thumb:is(:hover, :active) {
+  background-color: color-mix(in srgb, var(--foreground) 50%, transparent);
 }
