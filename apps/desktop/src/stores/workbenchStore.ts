@@ -1,5 +1,12 @@
 import { useChatOptions } from "./useChatOptions";
-import { useCallback, useEffect, useMemo, useReducer, useRef } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+} from "react";
 import type {
   ActiveSessionSummary,
   AgentHealthStatus,
@@ -11,7 +18,8 @@ import type {
   PendingPermissionRequest,
   PromptAttachment,
   PlanEntry,
-  SavedSessionRecord,
+  AcpSessionInfo,
+  LoadedSession,
   SessionModelsState,
   SessionModesState,
   ThemePreference,
@@ -30,7 +38,10 @@ import {
 export type { TimelineEntry } from "@sololab/ui";
 export interface SessionViewModel {
   id: string;
-  acpSessionId: string | null;
+  acpSessionId: string;
+  readOnly?: boolean;
+  indexed?: boolean;
+  stale?: boolean;
   workspaceId: string | null;
   cwd: string;
   provider: AgentProviderId;
@@ -62,7 +73,6 @@ interface WorkbenchState {
   workspaces: WorkspaceProject[];
   activeWorkspaceId: string | null;
   sessions: Record<string, SessionViewModel>;
-  sessionOrder: string[];
   activeSessionId: string | null;
   defaultThinkingEffort: ThinkingEffortLevel;
   theme: ThemePreference;
@@ -79,7 +89,6 @@ type Action =
       type: "BOOTSTRAPPED";
       agents: AgentHealthStatus[];
       workspaces: WorkspaceProject[];
-      savedSessions: SavedSessionRecord[];
       theme: ThemePreference;
     }
   | { type: "SET_AGENTS"; agents: AgentHealthStatus[] }
@@ -102,7 +111,15 @@ type Action =
       title: string;
       autoApprove: boolean;
     }
-  | { type: "REMOVE_SESSION"; sessionId: string }
+  | {
+      type: "SYNC_SESSIONS";
+      provider: AgentProviderId;
+      items: AcpSessionInfo[];
+      completedId?: string;
+    }
+  | { type: "LOAD_START"; sessionId: string }
+  | { type: "LOAD_SUCCESS"; result: LoadedSession }
+  | { type: "LOAD_FAILED"; sessionId: string; message: string }
   | {
       type: "APPEND_USER_TURN";
       sessionId: string;
@@ -135,7 +152,6 @@ const initialState: WorkbenchState = {
   workspaces: [],
   activeWorkspaceId: null,
   sessions: {},
-  sessionOrder: [],
   activeSessionId: null,
   defaultThinkingEffort: "high",
   theme: "light",
@@ -183,6 +199,7 @@ function stopStreamingBlocks(timeline: TimelineEntry[]): TimelineEntry[] {
 function reduceAcpEvent(
   state: WorkbenchState,
   event: WorkbenchEvent,
+  replay = false,
 ): WorkbenchState {
   const session = state.sessions[event.sessionId];
   if (!session) return state;
@@ -194,7 +211,10 @@ function reduceAcpEvent(
       [event.sessionId]: {
         ...session,
         ...patch,
-        updatedAt: new Date().toISOString(),
+        updatedAt:
+          replay || !session.runningTurn
+            ? session.updatedAt
+            : new Date().toISOString(),
       },
     },
   });
@@ -269,8 +289,24 @@ function reduceAcpEvent(
       return updateSession({ timeline: tl });
     }
 
-    case "user_message_delta":
-      return state;
+    case "user_message_delta": {
+      // Live sends already have an optimistic user bubble.
+      if (!replay && session.runningTurn) return state;
+      const timeline = [...session.timeline];
+      const last = timeline.at(-1);
+      const id = event.messageId
+        ? "user-" + event.messageId
+        : crypto.randomUUID();
+      if (last?.kind === "user" && last.id === id) {
+        timeline[timeline.length - 1] = {
+          ...last,
+          text: last.text + event.text,
+        };
+      } else {
+        timeline.push({ id, kind: "user", text: event.text, createdAt: "" });
+      }
+      return updateSession({ timeline });
+    }
 
     case "tool_call_updated": {
       const tl = session.timeline.map((item) =>
@@ -464,6 +500,7 @@ function reduceAcpEvent(
       });
 
     case "session_closed":
+      if (session.starting) return state;
       return updateSession({
         live: false,
         runningTurn: false,
@@ -473,51 +510,190 @@ function reduceAcpEvent(
   }
 }
 
+function workspaceFor(cwd: string, projects: WorkspaceProject[]) {
+  const path = cwd.replace(/\/+$/, "") || "/";
+  return projects.find((ws) => ws.rootPath === path)?.id ?? null;
+}
+
+function regroup(
+  state: WorkbenchState,
+  workspaces: WorkspaceProject[],
+): WorkbenchState {
+  const sessions = { ...state.sessions };
+  for (const session of Object.values(sessions)) {
+    sessions[session.id] = {
+      ...session,
+      workspaceId: workspaceFor(session.cwd, workspaces),
+    };
+  }
+  const activeWorkspaceId = state.activeSessionId
+    ? (sessions[state.activeSessionId]?.workspaceId ?? null)
+    : (workspaces.find((ws) => ws.id === state.activeWorkspaceId)?.id ?? null);
+  return { ...state, workspaces, sessions, activeWorkspaceId };
+}
+
+function restoreHistory(
+  state: WorkbenchState,
+  { summary, history }: LoadedSession,
+): WorkbenchState {
+  const id = summary.sessionId;
+  const original = state.sessions[id];
+  if (!original?.starting) return state;
+  // Rebuild in isolation, so replay never appends to an earlier view or
+  // triggers live side effects such as approval prompts or rollback actions.
+  const base: SessionViewModel = {
+    ...original,
+    timeline: [],
+    readOnly: summary.readOnly,
+    live: !summary.readOnly,
+    stale: false,
+    starting: false,
+    modes: summary.modes ?? null,
+    models: summary.models ?? null,
+    pendingPermissions: [],
+    terminals: {},
+    fileChanges: [],
+    availableCommands: [],
+    contextUsage: null,
+    planEntries: [],
+    stopReason: undefined,
+    autoApprove: false,
+  };
+  let replay = { ...initialState, sessions: { [id]: base } };
+  for (const event of history) {
+    replay = reduceAcpEvent(replay, event, true);
+  }
+  const restored = replay.sessions[id];
+  return {
+    ...state,
+    sessions: {
+      ...state.sessions,
+      [id]: {
+        ...restored,
+        updatedAt: original.updatedAt,
+        timeline: stopStreamingBlocks(restored.timeline),
+      },
+    },
+  };
+}
+
 function reducer(state: WorkbenchState, action: Action): WorkbenchState {
   switch (action.type) {
     case "BOOTSTRAPPED": {
-      const sessionsMap: Record<string, SessionViewModel> = {};
-      const order: string[] = [];
-
-      for (const rec of action.savedSessions) {
-        sessionsMap[rec.id] = {
-          id: rec.id,
-          acpSessionId: rec.acpSessionId,
-          workspaceId: rec.workspaceId,
-          cwd: rec.cwd,
-          provider: rec.provider,
-          title: rec.title,
-          live: false,
-          starting: false,
-          runningTurn: false,
-          autoApprove: false,
-          thinkingEffort: "medium",
-          contextUsage: null,
-          modes: null,
-          models: null,
-          availableCommands: [],
-          planEntries: [],
-          timeline: [],
-          terminals: {},
-          pendingPermissions: [],
-          fileChanges: [],
-          updatedAt: rec.updatedAt,
-        };
-        order.push(rec.id);
-      }
-
       return {
         ...state,
         loading: false,
         agents: action.agents,
         workspaces: action.workspaces,
-        activeWorkspaceId: null,
-        sessions: sessionsMap,
-        sessionOrder: order,
-        activeSessionId: null,
         theme: action.theme,
       };
     }
+
+    case "SYNC_SESSIONS": {
+      const sessions = { ...state.sessions };
+      const provider = action.provider;
+      const existing = new Map(
+        Object.values(sessions)
+          .filter((s) => providerKey(s.provider) === providerKey(provider))
+          .map((s) => [s.acpSessionId, s]),
+      );
+      const seen = new Set<string>();
+      for (const item of action.items) {
+        if (seen.has(item.sessionId)) continue;
+        seen.add(item.sessionId);
+        const prior = existing.get(item.sessionId);
+        const id = prior?.id ?? providerKey(provider) + ":" + item.sessionId;
+        const updatedAt =
+          item.updatedAt || prior?.updatedAt || new Date(0).toISOString();
+        const metadata = {
+          id,
+          provider,
+          acpSessionId: item.sessionId,
+          cwd: item.cwd,
+          workspaceId: workspaceFor(item.cwd, state.workspaces),
+          title:
+            item.title?.trim() ||
+            prior?.title ||
+            providerDisplayName(provider) + " 会话",
+          indexed: true,
+          updatedAt,
+        };
+        if (prior) {
+          if (prior.runningTurn || prior.starting) continue;
+          const changed =
+            action.completedId !== id &&
+            (prior.live || prior.readOnly) &&
+            prior.indexed &&
+            (prior.cwd !== item.cwd ||
+              Date.parse(updatedAt) > Date.parse(prior.updatedAt));
+          sessions[id] = {
+            ...prior,
+            ...metadata,
+            stale: prior.stale || changed,
+          };
+        } else {
+          sessions[id] = {
+            ...metadata,
+            live: false,
+            starting: false,
+            runningTurn: false,
+            autoApprove: false,
+            thinkingEffort: state.defaultThinkingEffort,
+            contextUsage: null,
+            modes: null,
+            models: null,
+            availableCommands: [],
+            planEntries: [],
+            timeline: [],
+            terminals: {},
+            pendingPermissions: [],
+            fileChanges: [],
+          };
+        }
+      }
+      for (const session of existing.values()) {
+        if (
+          session.indexed &&
+          !seen.has(session.acpSessionId) &&
+          !session.live &&
+          !session.starting &&
+          session.id !== state.activeSessionId
+        )
+          delete sessions[session.id];
+      }
+      const activeWorkspaceId = state.activeSessionId
+        ? (sessions[state.activeSessionId]?.workspaceId ?? null)
+        : state.activeWorkspaceId;
+      return { ...state, sessions, activeWorkspaceId };
+    }
+
+    case "LOAD_START":
+    case "LOAD_FAILED": {
+      const id = action.sessionId;
+      const session = state.sessions[id];
+      if (!session) return state;
+      return {
+        ...state,
+        bannerError:
+          id === state.activeSessionId
+            ? action.type === "LOAD_FAILED"
+              ? action.message
+              : null
+            : state.bannerError,
+        sessions: {
+          ...state.sessions,
+          [id]: {
+            ...session,
+            live: false,
+            readOnly: false,
+            starting: action.type === "LOAD_START",
+            stale: false,
+          },
+        },
+      };
+    }
+    case "LOAD_SUCCESS":
+      return restoreHistory(state, action.result);
 
     case "SET_AGENTS":
       return { ...state, agents: action.agents };
@@ -565,49 +741,21 @@ function reducer(state: WorkbenchState, action: Action): WorkbenchState {
             w.id === action.workspace.id ? action.workspace : w,
           )
         : [...state.workspaces, action.workspace];
-      return {
-        ...state,
-        workspaces: nextWorkspaces,
-      };
+      return regroup(state, nextWorkspaces);
     }
 
-    case "REMOVE_WORKSPACE": {
-      const nextWorkspaces = state.workspaces.filter(
-        (w) => w.id !== action.workspaceId,
+    case "REMOVE_WORKSPACE":
+      return regroup(
+        state,
+        state.workspaces.filter((w) => w.id !== action.workspaceId),
       );
-      const nextSessions: Record<string, SessionViewModel> = {};
-      const nextOrder: string[] = [];
-      for (const id of state.sessionOrder) {
-        const s = state.sessions[id];
-        if (s && s.workspaceId !== action.workspaceId) {
-          nextSessions[id] = s;
-          nextOrder.push(id);
-        }
-      }
-      const nextActiveWs =
-        state.activeWorkspaceId === action.workspaceId
-          ? null
-          : state.activeWorkspaceId;
-      const nextActiveSession =
-        state.activeSessionId && nextSessions[state.activeSessionId]
-          ? state.activeSessionId
-          : null;
-
-      return {
-        ...state,
-        workspaces: nextWorkspaces,
-        sessions: nextSessions,
-        sessionOrder: nextOrder,
-        activeWorkspaceId: nextActiveWs,
-        activeSessionId: nextActiveSession,
-      };
-    }
 
     case "SELECT_SESSION": {
       const target = action.sessionId ? state.sessions[action.sessionId] : null;
       return {
         ...state,
         activeSessionId: action.sessionId,
+        bannerError: null,
         activeWorkspaceId: target
           ? target.workspaceId
           : state.activeWorkspaceId,
@@ -640,36 +788,17 @@ function reducer(state: WorkbenchState, action: Action): WorkbenchState {
         fileChanges: existing?.fileChanges ?? [],
         updatedAt: new Date().toISOString(),
       };
-      const withoutId = state.sessionOrder.filter((sid) => sid !== id);
-      const nextOrder = [id, ...withoutId];
+      const sessions = { ...state.sessions };
+      // A background list may already have observed session/new.
+      delete sessions[providerKey(vm.provider) + ":" + vm.acpSessionId];
+      sessions[id] = vm;
       return {
         ...state,
-        sessions: { ...state.sessions, [id]: vm },
-        sessionOrder: nextOrder,
+        sessions,
         activeSessionId: action.focus ? id : state.activeSessionId,
         activeWorkspaceId: action.focus
           ? action.workspaceId
           : state.activeWorkspaceId,
-      };
-    }
-
-    case "REMOVE_SESSION": {
-      const nextSessions = { ...state.sessions };
-      delete nextSessions[action.sessionId];
-      const nextOrder = state.sessionOrder.filter(
-        (id) => id !== action.sessionId,
-      );
-      const nextActive =
-        state.activeSessionId === action.sessionId
-          ? (nextOrder.find(
-              (id) => nextSessions[id]?.workspaceId === state.activeWorkspaceId,
-            ) ?? null)
-          : state.activeSessionId;
-      return {
-        ...state,
-        sessions: nextSessions,
-        sessionOrder: nextOrder,
-        activeSessionId: nextActive,
       };
     }
 
@@ -870,6 +999,51 @@ export function useWorkbenchController(bridge: HostBridge) {
   const [state, dispatch] = useReducer(reducer, initialState);
   const options = useChatOptions(bridge, state.agents);
   const navigation = useRef(0);
+  const syncing = useRef(new Map<string, Promise<void>>());
+  const [syncErrors, setSyncErrors] = useState<Record<string, string>>({});
+  const [syncCount, setSyncCount] = useState(0);
+  const syncProvider = useCallback(
+    (provider: AgentProviderId, completedId?: string) => {
+      if (typeof provider !== "string") return;
+      const pending = syncing.current.get(provider);
+      if (pending && !completedId) return;
+      setSyncCount((n) => n + 1);
+      const task = (async () => {
+        if (pending) await pending;
+        try {
+          const items = await bridge.listSessions(provider);
+          dispatch({ type: "SYNC_SESSIONS", provider, items, completedId });
+          setSyncErrors((errors) => ({ ...errors, [provider]: "" }));
+        } catch (error) {
+          setSyncErrors((errors) => ({
+            ...errors,
+            [provider]: providerDisplayName(provider) + "：" + String(error),
+          }));
+        } finally {
+          setSyncCount((n) => n - 1);
+        }
+      })();
+      syncing.current.set(provider, task);
+      void task.then(() => {
+        if (syncing.current.get(provider) === task)
+          syncing.current.delete(provider);
+      });
+    },
+    [bridge],
+  );
+
+  const refreshSessions = useCallback(() => {
+    for (const agent of state.agents) {
+      if (agent.acpReady) syncProvider(agent.provider);
+    }
+  }, [state.agents, syncProvider]);
+
+  useEffect(() => {
+    refreshSessions();
+    window.addEventListener("focus", refreshSessions);
+    return () => window.removeEventListener("focus", refreshSessions);
+  }, [refreshSessions]);
+
   useEffect(() => {
     applyDocumentTheme(state.theme);
   }, [state.theme]);
@@ -895,17 +1069,15 @@ export function useWorkbenchController(bridge: HostBridge) {
     Promise.all([
       bridge.listAgentPresets(),
       bridge.listWorkspaces(),
-      bridge.listSavedSessions(),
       bridge.getThemePreference(),
     ])
-      .then(([agents, workspaces, savedSessions, theme]) => {
+      .then(([agents, workspaces, theme]) => {
         if (!mounted) return;
         applyDocumentTheme(theme);
         dispatch({
           type: "BOOTSTRAPPED",
           agents,
           workspaces,
-          savedSessions,
           theme,
         });
       })
@@ -916,7 +1088,6 @@ export function useWorkbenchController(bridge: HostBridge) {
           type: "BOOTSTRAPPED",
           agents: [],
           workspaces: [],
-          savedSessions: [],
           theme: "light",
         });
       });
@@ -1024,18 +1195,73 @@ export function useWorkbenchController(bridge: HostBridge) {
     [activeSession?.id],
   );
 
-  const selectSession = useCallback((sessionId: string | null) => {
-    navigation.current++;
-    dispatch({ type: "SELECT_SESSION", sessionId });
-  }, []);
-
-  const deleteSession = useCallback(
-    async (sessionId: string) => {
-      await bridge.removeSavedSession(sessionId);
-      dispatch({ type: "REMOVE_SESSION", sessionId });
+  const restoring = useRef(new Set<string>());
+  const restore = useCallback(
+    async (session: SessionViewModel) => {
+      const { id, provider, acpSessionId, cwd } = session;
+      if (
+        restoring.current.has(id) ||
+        session.runningTurn ||
+        session.starting ||
+        session.pendingPermissions.length
+      )
+        return;
+      restoring.current.add(id);
+      dispatch({ type: "LOAD_START", sessionId: id });
+      try {
+        if (session.live) await bridge.closeSession(id);
+        const result = await bridge.loadSession(
+          provider,
+          id,
+          acpSessionId,
+          cwd,
+        );
+        dispatch({ type: "LOAD_SUCCESS", result });
+      } catch (error) {
+        dispatch({
+          type: "LOAD_FAILED",
+          sessionId: id,
+          message: "无法恢复会话：" + String(error),
+        });
+      } finally {
+        restoring.current.delete(id);
+      }
     },
     [bridge],
   );
+
+  useEffect(() => {
+    if (activeSession?.stale) void restore(activeSession);
+  }, [activeSession, restore]);
+
+  const selectSession = useCallback(
+    (sessionId: string | null) => {
+      navigation.current++;
+      dispatch({ type: "SELECT_SESSION", sessionId });
+      const session = sessionId && state.sessions[sessionId];
+      if (!session) return;
+      if (!session.live || session.stale) void restore(session);
+      else if (!session.runningTurn) syncProvider(session.provider);
+    },
+    [state.sessions, restore, syncProvider],
+  );
+
+  async function disconnectSession(sessionId: string) {
+    const session = state.sessions[sessionId];
+    if (
+      !session?.live ||
+      session.runningTurn ||
+      session.pendingPermissions.length
+    )
+      return;
+    if (state.activeSessionId === sessionId) newChat(session.workspaceId);
+    try {
+      await bridge.closeSession(sessionId);
+      syncProvider(session.provider);
+    } catch (error) {
+      dispatch({ type: "SET_BANNER_ERROR", message: String(error) });
+    }
+  }
 
   const sendPrompt = useCallback(
     async (
@@ -1047,9 +1273,14 @@ export function useWorkbenchController(bridge: HostBridge) {
       const text = rawText.trim();
       if (!text && !files.length) return false;
 
-      let targetSessionId = activeSession?.live ? activeSession.id : null;
+      if (
+        activeSession &&
+        (!activeSession.live || activeSession.starting || activeSession.stale)
+      )
+        return false;
+      let targetSessionId = activeSession?.id ?? null;
+      const provider = activeSession?.provider ?? options.provider;
       if (!targetSessionId) {
-        const provider = activeSession?.provider ?? options.provider;
         const workspaceId = activeWorkspace?.id ?? null;
         const title =
           text.split("\n")[0].slice(0, 38) ||
@@ -1061,9 +1292,8 @@ export function useWorkbenchController(bridge: HostBridge) {
           const summary = await bridge.startSession({
             workspaceId,
             provider,
-            title,
-            modelId: activeSession ? undefined : options.modelId,
-            modeId: activeSession ? undefined : options.modeId,
+            modelId: options.modelId,
+            modeId: options.modeId,
           });
           targetSessionId = summary.sessionId;
           dispatch({
@@ -1090,6 +1320,7 @@ export function useWorkbenchController(bridge: HostBridge) {
 
       try {
         await bridge.sendPrompt(targetSessionId, text, files);
+        syncProvider(provider, targetSessionId);
         return true;
       } catch (err) {
         dispatch({
@@ -1104,7 +1335,7 @@ export function useWorkbenchController(bridge: HostBridge) {
         return false;
       }
     },
-    [activeSession, activeWorkspace, bridge, options],
+    [activeSession, activeWorkspace, bridge, options, syncProvider],
   );
 
   const cancelTurn = useCallback(async () => {
@@ -1247,11 +1478,10 @@ export function useWorkbenchController(bridge: HostBridge) {
 
   const orderedSessions = useMemo(
     () =>
-      state.sessionOrder
-        .map((id) => state.sessions[id])
-        .filter((s): s is SessionViewModel => Boolean(s))
-        .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)),
-    [state.sessionOrder, state.sessions],
+      Object.values(state.sessions).sort(
+        (a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt),
+      ),
+    [state.sessions],
   );
 
   const allPendingPermissions = useMemo(
@@ -1275,7 +1505,10 @@ export function useWorkbenchController(bridge: HostBridge) {
     removeWorkspace,
     newChat,
     selectSession,
-    deleteSession,
+    disconnectSession,
+    refreshSessions,
+    syncing: syncCount > 0,
+    syncError: Object.values(syncErrors).filter(Boolean).join("\n"),
     sendPrompt,
     cancelTurn,
     changeMode,

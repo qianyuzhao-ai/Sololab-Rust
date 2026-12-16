@@ -1,10 +1,10 @@
-//! Atomic local persistence for workspaces, session metadata index, custom ACP agents,
+//! Atomic local persistence for workspaces, custom ACP agents,
 //! and user preferences.
 
 use anyhow::{bail, Context, Result};
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
-use sololab_protocol::{CustomAgentConfig, SavedSessionRecord, WorkspaceProject};
+use sololab_protocol::{CustomAgentConfig, WorkspaceProject};
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
@@ -15,8 +15,6 @@ const STATE_FILE_NAME: &str = "workbench-state.json";
 pub struct WorkbenchStateSnapshot {
     #[serde(default)]
     pub workspaces: Vec<WorkspaceProject>,
-    #[serde(default)]
-    pub sessions: Vec<SavedSessionRecord>,
     #[serde(default)]
     pub custom_agents: Vec<CustomAgentConfig>,
     #[serde(default = "default_theme")]
@@ -31,7 +29,6 @@ impl Default for WorkbenchStateSnapshot {
     fn default() -> Self {
         Self {
             workspaces: Vec::new(),
-            sessions: Vec::new(),
             custom_agents: Vec::new(),
             theme_preference: default_theme(),
         }
@@ -121,47 +118,6 @@ impl LocalStore {
         let before = self.state.workspaces.len();
         self.state.workspaces.retain(|w| w.id != workspace_id);
         let removed = self.state.workspaces.len() != before;
-        if removed {
-            self.state
-                .sessions
-                .retain(|s| s.workspace_id.as_deref() != Some(workspace_id));
-            self.persist()?;
-        }
-        Ok(removed)
-    }
-
-    pub fn list_sessions(&self, workspace_id: Option<&str>) -> Vec<SavedSessionRecord> {
-        self.state
-            .sessions
-            .iter()
-            .filter(|s| workspace_id.is_none_or(|wid| s.workspace_id.as_deref() == Some(wid)))
-            .cloned()
-            .collect()
-    }
-
-    pub fn upsert_session(&mut self, mut record: SavedSessionRecord) -> Result<SavedSessionRecord> {
-        record.updated_at = Utc::now().to_rfc3339();
-        if let Some(slot) = self.state.sessions.iter_mut().find(|s| s.id == record.id) {
-            *slot = record.clone();
-        } else {
-            self.state.sessions.insert(0, record.clone());
-        }
-        self.persist()?;
-        Ok(record)
-    }
-
-    pub fn touch_session(&mut self, session_id: &str) -> Result<()> {
-        if let Some(record) = self.state.sessions.iter_mut().find(|s| s.id == session_id) {
-            record.updated_at = Utc::now().to_rfc3339();
-            self.persist()?;
-        }
-        Ok(())
-    }
-
-    pub fn remove_session(&mut self, session_id: &str) -> Result<bool> {
-        let before = self.state.sessions.len();
-        self.state.sessions.retain(|s| s.id != session_id);
-        let removed = self.state.sessions.len() != before;
         if removed {
             self.persist()?;
         }

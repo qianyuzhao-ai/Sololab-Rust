@@ -1,10 +1,12 @@
 use sololab_acp::session::{AcpSessionManager, ActiveSessionSummary, StartSessionRequest};
-use sololab_env::detector::{build_transport_for_agent, detect_all_agents, verify_agent_handshake};
+use sololab_env::detector::{
+    build_transport_for_agent, default_agent_presets, detect_all_agents, verify_agent_handshake,
+};
 use sololab_env::installer::{install_isolated_adapter, AdapterInstallOutcome};
 use sololab_env::shell_path::build_acp_child_env;
 use sololab_protocol::{
-    AgentHealthStatus, AgentProviderId, CustomAgentConfig, FileChangeRecord, PromptContentBlock,
-    PromptResult, RequestPermissionOutcome, SavedSessionRecord, WorkspaceProject,
+    AcpSessionInfo, AgentHealthStatus, AgentProviderId, CustomAgentConfig, FileChangeRecord,
+    PromptContentBlock, PromptResult, RequestPermissionOutcome, WorkbenchEvent, WorkspaceProject,
 };
 use sololab_storage::LocalStore;
 use std::collections::HashMap;
@@ -154,29 +156,57 @@ pub fn remove_workspace(
 }
 
 #[tauri::command]
-pub fn list_saved_sessions(
-    workspace_id: Option<String>,
-    state: State<'_, DesktopHostState>,
-) -> Result<Vec<SavedSessionRecord>, String> {
-    Ok(state
-        .store
-        .lock()
-        .map_err(|_| "Store lock poisoned".to_string())?
-        .list_sessions(workspace_id.as_deref()))
+pub async fn list_acp_sessions(provider: AgentProviderId) -> Result<Vec<AcpSessionInfo>, String> {
+    let agent = builtin_agent(&provider)?;
+    let config = build_transport_for_agent(&agent, None, HashMap::new())?;
+    let mut sessions = AcpSessionManager::list_sessions(&config)
+        .await
+        .map_err(|e| e.to_string())?;
+    let preview = LocalStore::default_data_dir().join("chats/preview");
+    sessions.retain(|s| !s.session_id.is_empty() && std::path::Path::new(&s.cwd) != preview);
+    Ok(sessions)
+}
+
+fn builtin_agent(provider: &AgentProviderId) -> Result<AgentHealthStatus, String> {
+    default_agent_presets()
+        .into_iter()
+        .find(|a| &a.provider == provider)
+        .ok_or_else(|| "仅内置 CLI 支持同步历史会话".to_string())
+}
+
+#[derive(serde::Serialize)]
+pub struct LoadedSession {
+    summary: ActiveSessionSummary,
+    history: Vec<WorkbenchEvent>,
 }
 
 #[tauri::command]
-pub async fn remove_saved_session(
+pub async fn load_acp_session(
+    provider: AgentProviderId,
     session_id: String,
+    acp_session_id: String,
+    cwd: String,
     state: State<'_, DesktopHostState>,
-) -> Result<bool, String> {
-    state.session_manager.close_session(&session_id).await;
-    state
-        .store
-        .lock()
-        .map_err(|_| "Store lock poisoned".to_string())?
-        .remove_session(&session_id)
-        .map_err(|e| e.to_string())
+) -> Result<LoadedSession, String> {
+    let workspace_root = PathBuf::from(&cwd);
+    if !workspace_root.is_absolute() || !workspace_root.is_dir() {
+        return Err(format!("原会话工作目录不可用：{cwd}"));
+    }
+    let agent = builtin_agent(&provider)?;
+    let transport = build_transport_for_agent(&agent, Some(cwd), HashMap::new())?;
+    let request = StartSessionRequest {
+        workbench_session_id: Some(session_id),
+        provider,
+        transport,
+        workspace_root,
+        auto_approve: false,
+    };
+    let (summary, history) = state
+        .session_manager
+        .load_session(request, acp_session_id)
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(LoadedSession { summary, history })
 }
 
 #[tauri::command]
@@ -250,7 +280,6 @@ pub fn upsert_custom_agent(
 pub struct SessionOptions {
     workspace_id: Option<String>,
     provider: AgentProviderId,
-    title: Option<String>,
     model_id: Option<String>,
     mode_id: Option<String>,
     #[serde(default)]
@@ -267,7 +296,6 @@ pub async fn start_acp_session(
     let SessionOptions {
         workspace_id,
         provider,
-        title,
         model_id,
         mode_id,
         auto_approve,
@@ -368,30 +396,6 @@ pub async fn start_acp_session(
         return Err(e);
     }
 
-    let now = chrono::Utc::now().to_rfc3339();
-    let record = SavedSessionRecord {
-        id: summary.session_id.clone(),
-        acp_session_id: Some(summary.acp_session_id.clone()),
-        workspace_id,
-        provider,
-        title: title.unwrap_or_else(|| format!("{} 会话", agent_status.display_name)),
-        cwd: workspace_root,
-        current_mode_id: summary.modes.as_ref().map(|m| m.current_mode_id.clone()),
-        current_model_id: summary.models.as_ref().map(|m| m.current_model_id.clone()),
-        created_at: now.clone(),
-        updated_at: now,
-    };
-
-    let saved = state
-        .store
-        .lock()
-        .map_err(|_| "Store lock poisoned".to_string())
-        .and_then(|mut store| store.upsert_session(record).map_err(|e| e.to_string()));
-    if let Err(error) = saved {
-        manager.close_session(&summary.session_id).await;
-        return Err(error);
-    }
-
     Ok(summary)
 }
 
@@ -409,12 +413,6 @@ pub async fn send_acp_prompt(
     blocks.extend(attachments.unwrap_or_default());
     if blocks.is_empty() {
         return Err("消息不能为空".into());
-    }
-    // Preserve recent ordering across restarts without storing prompt contents.
-    if let Ok(mut store) = state.store.lock() {
-        if let Err(error) = store.touch_session(&session_id) {
-            tracing::warn!(%error, "Failed to update session activity");
-        }
     }
     state
         .session_manager

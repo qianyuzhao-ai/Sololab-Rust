@@ -9,12 +9,18 @@
 - **可视化安全网关与 Unified Diff 审查**：实时拦截 `session/request_permission` 权限请求，自动捕获文件写入快照生成 Unified Diff 并支持一键回滚。
 - **CLI & ACP 环境健康中心**：自动提取 macOS 登录 Shell `$PATH`、一键执行 `initialize` 协议握手自检、应用专属目录隔离安装 `codex-acp` / `pi-acp`（不污染全局 `npm`）。
 
+## 本地会话
+
+SoloLab 通过各 CLI 的 ACP 接口列出、恢复和继续会话。聊天内容与历史索引由 CLI 保存。工作区目录匹配的会话显示在对应项目下，其他会话显示在「最近」。移除项目或断开连接均保留 CLI 历史。
+
+应用启动、窗口重新获得焦点、展开项目和完成对话后会同步列表，也可点击「最近」旁的刷新按钮。Codex 会话被其他客户端占用时，支持只读回放的适配器可先展示历史。关闭占用该会话的客户端后点击「重新连接」即可尝试续聊。
+
 ## 仓库结构
 
 - `crates/sololab-protocol`：ACP v1 协议结构、JSON-RPC 2.0 信封与归一化事件模型
 - `crates/sololab-acp`：全双工 `stdio` 多路复用传输层、权限网关、受控 FS Diff 快照与终端托管池
 - `crates/sololab-env`：macOS 登录环境变量补全、CLI 并发探测与隔离适配器安装器
-- `crates/sololab-storage`：工作区、会话索引与偏好设置原子持久化
+- `crates/sololab-storage`：工作区、自定义 Agent 与偏好设置原子持久化
 - `packages/shared-types`：跨宿主协议类型与 `HostBridge` 抽象接口
 - `packages/ui`：OKLCH 语义色彩令牌与核心会话/工具/权限/Diff UI 组件
 - `apps/desktop`：macOS 桌面工作台应用（Tauri v2 + React 19 + Vite + Tailwind v4）

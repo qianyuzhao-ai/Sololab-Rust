@@ -36,7 +36,10 @@ export function App() {
           activeWorkspaceId={wb.activeWorkspaceId}
           onAddWorkspacePath={openProject}
           onCreateSession={(id) => wb.newChat(id)}
-          onDeleteSession={(id) => void wb.deleteSession(id)}
+          onDisconnectSession={(id) => void wb.disconnectSession(id)}
+          onRefresh={wb.refreshSessions}
+          syncing={wb.syncing}
+          syncError={wb.syncError}
           onSettings={() => setSettings("appearance")}
           onPickWorkspace={() => void openProject()}
           onRemoveWorkspace={(id) => void wb.removeWorkspace(id)}
@@ -64,6 +67,7 @@ export function App() {
           onCancelTurn={wb.cancelTurn}
           onChangeMode={(modeId) => void wb.changeMode(modeId)}
           onChangeModel={(modelId) => void wb.changeModel(modelId)}
+          onRetrySession={wb.selectSession}
           onDismissError={wb.clearBannerError}
           onDismissNotice={wb.dismissNotice}
           onJumpToDiff={wb.jumpToDiff}

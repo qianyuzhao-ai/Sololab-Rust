@@ -116,6 +116,11 @@ pub enum WorkbenchEvent {
         exit_status: Option<TerminalExitStatus>,
     },
     #[serde(rename_all = "camelCase")]
+    SessionTitleUpdated {
+        session_id: String,
+        title: String,
+    },
+    #[serde(rename_all = "camelCase")]
     TurnCompleted {
         session_id: String,
         stop_reason: String,

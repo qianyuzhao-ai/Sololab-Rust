@@ -1,5 +1,14 @@
 # 四大 Coding CLI 流式输出调研与主对话区渲染规范
 
+## 本地历史与续聊
+
+- 四个内置 CLI 各自处理 `session/list`，按 `nextCursor` 分页。以提供方和原生 `sessionId` 去重。工作区通过 `cwd` 匹配，未添加的目录仍用原路径加载。单个 CLI 同步失败时保留其上次成功的内存列表。
+- 打开已有会话时，使用原生 ID 和原始工作目录调用 `session/load`。将返回前的 `session/update` 按顺序一次性交付界面，避免历史事件挤占实时广播队列。恢复后直接向同一进程发送 `session/prompt`。仅新对话和模型预览使用 `session/new`。
+- Codex 报告 `thread_active_writer` 时尝试 `codex-acp` 的 `_session/read` 只读扩展。只读进程在回放后退出，重新连接成功前禁用发送。原目录失效或加载失败时保留原 ID，禁止自动新建或切换目录。
+- `workbench-state.json` 只持久化工作区、自定义 Agent 和主题。旧版 `sessions` 字段在读取时忽略，下次保存偏好或工作区时随快照更新移除。CLI 未保存的历史无法从该旧索引恢复。
+- 可按需运行 `cargo test -p sololab-env --test cli_history -- --ignored --nocapture` 验证本机已配置的适配器。每个可用 CLI 会尝试加载一条工作目录有效的会话，测试不发送新消息。
+
+
 > **当前文档范围**：仅聚焦单轮及跨轮对话期间的**流式输出内容（Streaming Output）**与**主对话区（Main Stage）**的 UI 呈现映射，暂不涉及认证登录、进程安装与非流式配置管理。
 
 ---

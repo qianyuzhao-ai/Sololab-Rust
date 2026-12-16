@@ -1,0 +1,87 @@
+#![cfg(unix)]
+
+use sololab_acp::session::{AcpSessionManager, StartSessionRequest};
+use sololab_acp::transport::AcpTransportConfig;
+use sololab_protocol::{AgentProviderId, PromptContentBlock, WorkbenchEvent};
+
+// A strict NDJSON fixture: fail on session/new, a lost cursor or a changed native ID.
+fn transport() -> AcpTransportConfig {
+    let script = r#"
+read_request() { IFS= read -r line || exit 1; }
+reply() { printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$1" "$2"; }
+read_request
+reply 1 '{}'
+read_request
+case "$line" in
+  *session/list*)
+    reply 2 '{"sessions":[{"sessionId":"one","cwd":"/tmp"}],"nextCursor":"more"}'
+    read_request
+    case "$line" in *'"cursor":"more"'*) reply 3 '{"sessions":[{"sessionId":"two","cwd":"/tmp"}]}' ;; esac
+    ;;
+  *session/load*)
+    case "$line" in *'"sessionId":"two"'*) ;; *) exit 1 ;; esac
+    i=0
+    while [ "$i" -lt 600 ]; do
+      printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"two","update":{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"%s"}}}}\n' "$i"
+      i=$((i+1))
+    done
+    reply 2 '{"modes":{"currentModeId":"ask","availableModes":[]}}'
+    read_request
+    case "$line" in *session/prompt*) ;; *) exit 1 ;; esac
+    case "$line" in *'"sessionId":"two"'*) reply 3 '{"stopReason":"end_turn"}' ;; esac
+    ;;
+esac
+"#;
+    AcpTransportConfig {
+        program: "/bin/sh".into(),
+        args: vec!["-c".into(), script.into()],
+        cwd: None,
+        env: Default::default(),
+    }
+}
+
+#[tokio::test]
+async fn paginates_replays_beyond_broadcast_capacity_and_continues_the_native_session() {
+    let items = AcpSessionManager::list_sessions(&transport())
+        .await
+        .unwrap();
+    assert_eq!(items.len(), 2);
+    assert_eq!(items[1].session_id, "two");
+    let manager = AcpSessionManager::default();
+    let mut events = manager.subscribe();
+    let req = StartSessionRequest {
+        workbench_session_id: Some("pi:two".into()),
+        provider: AgentProviderId::Pi,
+        transport: transport(),
+        workspace_root: "/tmp".into(),
+        auto_approve: false,
+    };
+    let (summary, replay) = manager
+        .load_session(req, items[1].session_id.clone())
+        .await
+        .unwrap();
+    assert_eq!(summary.modes.unwrap().current_mode_id, "ask");
+    assert_eq!(replay.len(), 600);
+    for (idx, event) in replay.iter().enumerate() {
+        assert!(
+            matches!(event, WorkbenchEvent::UserMessageDelta {session_id, text, ..}
+            if session_id == "pi:two" && text == &idx.to_string())
+        );
+    }
+    assert!(events.is_empty());
+    let response = manager
+        .send_prompt(
+            &summary.session_id,
+            vec![PromptContentBlock::Text {
+                text: "next".into(),
+            }],
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.stop_reason, "end_turn");
+    assert!(matches!(
+        events.try_recv(),
+        Ok(WorkbenchEvent::TurnCompleted { .. })
+    ));
+    manager.close_session(&summary.session_id).await;
+}

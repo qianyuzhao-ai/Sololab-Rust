@@ -5,7 +5,8 @@ import type {
   AgentProviderId,
   CustomAgentConfig,
   FileChangeRecord,
-  SavedSessionRecord,
+  AcpSessionInfo,
+  LoadedSession,
   WorkbenchEvent,
   WorkspaceProject,
 } from "./protocol";
@@ -32,7 +33,6 @@ export interface StartSessionParams {
   modelId?: string;
   modeId?: string;
   provider: AgentProviderId;
-  title?: string;
   autoApprove?: boolean;
 }
 
@@ -50,7 +50,7 @@ export interface HostBridge {
   upsertCustomAgent(agent: CustomAgentConfig): Promise<CustomAgentConfig>;
   removeCustomAgent(agentId: string): Promise<boolean>;
 
-  // Workspaces & Saved Sessions
+  // Workspaces & CLI history
   pickWorkspaceDirectory(): Promise<string | null>;
   listWorkspaces(): Promise<WorkspaceProject[]>;
   addWorkspace(
@@ -58,8 +58,8 @@ export interface HostBridge {
     customName?: string,
   ): Promise<WorkspaceProject>;
   removeWorkspace(workspaceId: string): Promise<boolean>;
-  listSavedSessions(workspaceId?: string): Promise<SavedSessionRecord[]>;
-  removeSavedSession(sessionId: string): Promise<boolean>;
+  listSessions(provider: AgentProviderId): Promise<AcpSessionInfo[]>;
+  loadSession(provider: AgentProviderId, sessionId: string, acpSessionId: string, cwd: string): Promise<LoadedSession>;
 
   // Theme preference
   getThemePreference(): Promise<ThemePreference>;

@@ -31,7 +31,11 @@ pub enum TransportError {
     #[error("serialization error: {0}")]
     Serialization(#[from] serde_json::Error),
     #[error("JSON-RPC error ({code}): {message}")]
-    Rpc { code: i64, message: String },
+    Rpc {
+        code: i64,
+        message: String,
+        reason: Option<String>,
+    },
     #[error("ACP request `{method}` timed out")]
     Timeout { method: String },
 }
@@ -39,6 +43,11 @@ pub enum TransportError {
 impl From<RpcError> for TransportError {
     fn from(err: RpcError) -> Self {
         Self::Rpc {
+            reason: err
+                .data
+                .as_ref()
+                .and_then(|data| data["reason"].as_str())
+                .map(str::to_owned),
             code: err.code,
             message: err.message,
         }

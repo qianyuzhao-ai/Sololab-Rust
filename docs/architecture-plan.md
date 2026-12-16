@@ -53,7 +53,7 @@ Sololab-Rust/
 │   │   └── src/
 │   │       ├── lib.rs
 │   │       ├── transport.rs          # stdio NDJSON 异步读写与 Request/Response/Notification 多路复用
-│   │       ├── session.rs            # 会话生命周期管理（new / prompt / cancel / set_mode / set_model）
+│   │       ├── session.rs            # 会话生命周期管理（list / load / new / prompt / cancel / set_mode / set_model）
 │   │       ├── permissions.rs        # session/request_permission 挂起/放行网关与会话级信任策略
 │   │       ├── fs_guard.rs           # 受控 fs/read_text_file、fs/write_text_file 与写入前 Unified Diff 快照
 │   │       └── terminal.rs           # 受控 terminal/create、output、wait_for_exit、kill、release
@@ -70,7 +70,7 @@ Sololab-Rust/
 │       ├── Cargo.toml
 │       └── src/
 │           ├── lib.rs
-│           └── store.rs              # 工作区列表、会话元数据索引、Agent 启动参数与偏好持久化
+│           └── store.rs              # 工作区列表、Agent 启动参数与偏好持久化
 │
 ├── packages/                         # 跨端可复用的前端基础包（通过抽象 Bridge 解耦宿主通信）
 │   ├── shared-types/                 # 与 sololab-protocol 对齐的 TypeScript 类型与 HostBridge 接口契约

@@ -36,6 +36,7 @@ export interface SessionStageProps {
   inspectorOpen: boolean;
   totalPendingPermissions: number;
   bannerError: string | null;
+  onRetrySession: (id: string) => void;
   onDismissError: () => void;
   onOpenDoctor: () => void;
   onSelectProvider: (provider: AgentProviderId) => void;
@@ -73,6 +74,7 @@ export function SessionStage({
   totalPendingPermissions,
   bannerError,
   onDismissError,
+  onRetrySession,
   onOpenDoctor,
   onSelectProvider,
   onSelectThinkingEffort,
@@ -192,6 +194,23 @@ export function SessionStage({
         </div>
       ) : null}
 
+      {activeSession?.readOnly && (
+        <div
+          role="status"
+          className="flex items-center justify-between gap-3 bg-oreo-subtle px-5 py-2 text-xs text-oreo-secondary"
+        >
+          其他 Codex
+          客户端正在使用此会话。当前只读，关闭那里的会话后可继续聊天。
+          <Button
+            variant="outline"
+            size="xs"
+            onClick={() => onRetrySession(activeSession.id)}
+          >
+            重新连接
+          </Button>
+        </div>
+      )}
+
       {/* Main Content Area: Empty Focus Hero OR Live Streaming Conversation */}
       {!activeSession || !hasConversation ? (
         <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-6">
@@ -206,16 +225,23 @@ export function SessionStage({
 
             <h1 className="m-0 text-[24px] leading-8 font-medium tracking-[-0.015em] text-foreground">
               {activeSession
-                ? "此会话已离线"
+                ? activeSession.starting
+                  ? "正在恢复会话…"
+                  : activeSession.live || activeSession.readOnly
+                    ? "暂无消息"
+                    : "会话未连接"
                 : activeWorkspace
                   ? "想在这个项目里做什么？"
                   : "今天想聊些什么？"}
             </h1>
-            {activeSession && (
-              <p className="text-sm text-oreo-secondary">
-                发送消息将开启新会话，之前的上下文不会恢复。
-              </p>
-            )}
+            {activeSession &&
+              !activeSession.starting &&
+              !activeSession.live &&
+              !activeSession.readOnly && (
+                <p className="text-sm text-oreo-secondary">
+                  点击侧栏中的会话重试。
+                </p>
+              )}
           </div>
         </div>
       ) : (
@@ -317,6 +343,7 @@ export function SessionStage({
           }
           disabled={
             loading ||
+            !!(activeSession && (!activeSession.live || activeSession.stale)) ||
             composer.switching ||
             (!activeSession?.runningTurn && composer.pending)
           }

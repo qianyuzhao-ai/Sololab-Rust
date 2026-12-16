@@ -9,7 +9,8 @@ import type {
   HostBridge,
   PromptAttachment,
   ProjectContext,
-  SavedSessionRecord,
+  AcpSessionInfo,
+  LoadedSession,
   StartSessionParams,
   ThemePreference,
   UnsubscribeFn,
@@ -89,16 +90,18 @@ export const tauriBridge: HostBridge = {
     return invoke<boolean>("remove_workspace", { workspaceId });
   },
 
-  async listSavedSessions(workspaceId?: string): Promise<SavedSessionRecord[]> {
+  async listSessions(provider) {
     if (!isTauriRuntime()) return [];
-    return invoke<SavedSessionRecord[]>("list_saved_sessions", {
-      workspaceId: workspaceId ?? null,
-    });
+    return invoke<AcpSessionInfo[]>("list_acp_sessions", { provider });
   },
 
-  async removeSavedSession(sessionId: string): Promise<boolean> {
-    if (!isTauriRuntime()) return false;
-    return invoke<boolean>("remove_saved_session", { sessionId });
+  async loadSession(provider, sessionId, acpSessionId, cwd) {
+    return invoke<LoadedSession>("load_acp_session", {
+      provider,
+      sessionId,
+      acpSessionId,
+      cwd,
+    });
   },
 
   async getThemePreference(): Promise<ThemePreference> {

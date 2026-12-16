@@ -36,17 +36,16 @@ export interface WorkspaceProject {
   createdAt?: string;
 }
 
-export interface SavedSessionRecord {
-  id: string;
-  acpSessionId: string | null;
-  workspaceId: string | null;
-  provider: AgentProviderId;
-  title: string;
+export interface AcpSessionInfo {
+  sessionId: string;
   cwd: string;
-  currentModeId: string | null;
-  currentModelId: string | null;
-  createdAt: string;
-  updatedAt: string;
+  title: string | null;
+  updatedAt: string | null;
+}
+
+export interface LoadedSession {
+  summary: ActiveSessionSummary;
+  history: WorkbenchEvent[];
 }
 
 export interface SessionModeInfo {
@@ -74,6 +73,7 @@ export interface SessionModelsState {
 }
 
 export interface ActiveSessionSummary {
+  readOnly: boolean;
   sessionId: string;
   acpSessionId: string;
   provider: AgentProviderId;

@@ -10,6 +10,8 @@ import {
   PlusIcon,
   SquarePenIcon,
   Trash2Icon,
+  RefreshCwIcon,
+  UnplugIcon,
 } from "lucide-react";
 import {
   Button,
@@ -38,7 +40,10 @@ export interface SidebarProps {
   onRemoveWorkspace: (workspaceId: string) => void;
   onCreateSession: (workspaceId: string) => void;
   onSelectSession: (sessionId: string | null) => void;
-  onDeleteSession: (sessionId: string) => void;
+  onRefresh: () => void;
+  syncing: boolean;
+  syncError: string;
+  onDisconnectSession: (sessionId: string) => void;
   onSettings: () => void;
 }
 
@@ -135,7 +140,10 @@ export function Sidebar({
   onRemoveWorkspace,
   onCreateSession,
   onSelectSession,
-  onDeleteSession,
+  onDisconnectSession,
+  onRefresh,
+  syncing,
+  syncError,
   onSettings,
 }: SidebarProps) {
   const [showPathInput, setShowPathInput] = useState(false);
@@ -161,7 +169,7 @@ export function Sidebar({
           type="button"
           aria-label={session.title}
           aria-current={selected || undefined}
-          title={session.title}
+          title={session.title + "\n" + session.cwd}
           onClick={() => onSelectSession(session.id)}
           className={cn(
             "flex h-[31px] w-full cursor-pointer items-center gap-[9px] pr-8 text-left text-[12.5px]",
@@ -193,19 +201,21 @@ export function Sidebar({
             />
           )}
         </button>
-        <Button
-          size="icon-xs"
-          variant="ghost"
-          aria-label={`删除会话 ${session.title}`}
-          title="关闭并移除会话"
-          className="absolute top-1 right-1 size-6 opacity-0 group-hover/session:opacity-100 group-focus-within/session:opacity-100 hover:text-status-error"
-          onClick={() => {
-            if (window.confirm(`删除会话「${session.title}」？`))
-              onDeleteSession(session.id);
-          }}
-        >
-          <Trash2Icon className="size-3" />
-        </Button>
+        {session.live &&
+          !session.runningTurn &&
+          !waiting &&
+          typeof session.provider === "string" && (
+            <Button
+              size="icon-xs"
+              variant="ghost"
+              aria-label={`断开会话 ${session.title}`}
+              title="断开连接，保留 CLI 中的历史"
+              className="absolute top-1 right-1 size-6 opacity-0 group-hover/session:opacity-100 group-focus-within/session:opacity-100"
+              onClick={() => onDisconnectSession(session.id)}
+            >
+              <UnplugIcon className="size-3" />
+            </Button>
+          )}
       </div>
     );
   }
@@ -334,12 +344,13 @@ export function Sidebar({
                       className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-[13px] font-medium"
                       title={ws.rootPath}
                       aria-expanded={!collapsed[ws.id]}
-                      onClick={() =>
+                      onClick={() => {
+                        if (collapsed[ws.id]) onRefresh();
                         setCollapsed((prev) => ({
                           ...prev,
                           [ws.id]: !prev[ws.id],
-                        }))
-                      }
+                        }));
+                      }}
                     >
                       <ChevronDownIcon
                         className={cn(
@@ -370,7 +381,7 @@ export function Sidebar({
                           onSelect={() => {
                             if (
                               window.confirm(
-                                `移除「${ws.name}」及其会话记录？本地文件将保留。`,
+                                `移除「${ws.name}」？会话将移至最近，CLI 历史和本地文件都会保留。`,
                               )
                             )
                               onRemoveWorkspace(ws.id);
@@ -405,12 +416,38 @@ export function Sidebar({
             <section className="flex flex-col gap-0.5">
               <h2 className="flex h-7 items-center px-2.5 text-xs font-medium text-oreo-tertiary">
                 最近
+                <Button
+                  size="icon-xs"
+                  variant="ghost"
+                  className="ml-auto"
+                  aria-label="同步 CLI 会话"
+                  title={syncError || "同步 CLI 会话"}
+                  disabled={syncing}
+                  onClick={onRefresh}
+                >
+                  <RefreshCwIcon
+                    className={cn(
+                      "size-3.5",
+                      syncing && "motion-safe:animate-spin",
+                      syncError && "text-status-warning",
+                    )}
+                  />
+                </Button>
               </h2>
+              {syncError && (
+                <button
+                  className="px-3 py-1 text-left text-xs text-status-warning"
+                  title={syncError}
+                  onClick={onRefresh}
+                >
+                  部分 CLI 同步失败，点击重试
+                </button>
+              )}
               {recent.length ? (
                 recent.map(renderSession)
               ) : (
                 <span className="px-3 py-1 text-xs text-oreo-tertiary">
-                  暂无会话
+                  {syncing ? "正在同步…" : "暂无会话"}
                 </span>
               )}
             </section>

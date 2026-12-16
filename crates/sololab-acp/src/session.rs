@@ -1,4 +1,4 @@
-//! ACP session lifecycle orchestrator (`initialize`, `session/new`, `session/prompt`,
+//! ACP session lifecycle orchestrator (`initialize`, `session/list`, `session/load`, `session/new`, `session/prompt`,
 //! `session/cancel`, `session/set_mode`, `session/set_model`) and `session/update` normalizer.
 
 use crate::fs_guard::WorkspaceFsGuard;
@@ -8,14 +8,15 @@ use crate::transport::{AcpProcessTransport, AcpTransportConfig, TransportError};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sololab_protocol::{
-    AgentInfo, AgentProviderId, AvailableCommandInfo, CancelSessionParams, CreateTerminalParams,
-    FileChangeRecord, InitializeParams, InitializeResult, NewSessionParams, NewSessionResult,
-    PlanEntry, PromptContentBlock, PromptParams, PromptResult, ReadTextFileParams,
-    RequestPermissionOutcome, RequestPermissionParams, RpcError, SessionModelsState,
-    SessionModesState, SetSessionModeParams, SetSessionModelParams, TerminalRefParams,
-    ToolCallLocation, ToolCallSnapshot, WorkbenchEvent, WriteTextFileParams,
+    AcpSessionInfo, AgentInfo, AgentProviderId, AvailableCommandInfo, CancelSessionParams,
+    CreateTerminalParams, FileChangeRecord, InitializeParams, InitializeResult, NewSessionParams,
+    NewSessionResult, PlanEntry, PromptContentBlock, PromptParams, PromptResult,
+    ReadTextFileParams, RequestPermissionOutcome, RequestPermissionParams, RpcError,
+    SessionListPage, SessionModelsState, SessionModesState, SetSessionModeParams,
+    SetSessionModelParams, TerminalRefParams, ToolCallLocation, ToolCallSnapshot, WorkbenchEvent,
+    WriteTextFileParams,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -36,11 +37,17 @@ pub struct StartSessionRequest {
 pub struct ActiveSessionSummary {
     pub session_id: String,
     pub acp_session_id: String,
+    pub read_only: bool,
     pub provider: AgentProviderId,
     pub cwd: String,
     pub agent_info: Option<AgentInfo>,
     pub modes: Option<SessionModesState>,
     pub models: Option<SessionModelsState>,
+}
+
+fn codex_writer_busy(error: &TransportError) -> bool {
+    matches!(error, TransportError::Rpc { reason, message, .. }
+        if reason.as_deref() == Some("thread_active_writer") || message.contains("in use by another Codex client"))
 }
 
 struct LiveSession {
@@ -104,10 +111,71 @@ impl AcpSessionManager {
         result
     }
 
+    pub async fn list_sessions(
+        config: &AcpTransportConfig,
+    ) -> Result<Vec<AcpSessionInfo>, TransportError> {
+        let process = AcpProcessTransport::spawn(
+            config,
+            Arc::new(|method: String, _: Option<Value>| async move {
+                Err(RpcError::method_not_found(&method))
+            }),
+            Arc::new(|_: String, _: Option<Value>| {}),
+        )?;
+        let result = tokio::time::timeout(Duration::from_secs(45), async {
+            let _: InitializeResult = process
+                .channel
+                .request("initialize", &InitializeParams::default())
+                .await?;
+            let mut sessions = Vec::new();
+            let mut cursors = HashSet::new();
+            let mut params = json!({});
+            loop {
+                let page: SessionListPage =
+                    process.channel.request("session/list", &params).await?;
+                sessions.extend(page.sessions);
+                let Some(cursor) = page.next_cursor.filter(|c| !c.is_empty()) else {
+                    break;
+                };
+                if !cursors.insert(cursor.clone()) {
+                    return Err(TransportError::Rpc {
+                        code: -32603,
+                        reason: None,
+                        message: "CLI 返回重复的会话分页游标".into(),
+                    });
+                }
+                params = json!({"cursor": cursor});
+            }
+            Ok(sessions)
+        })
+        .await;
+        process.terminate().await;
+        result.map_err(|_| TransportError::Timeout {
+            method: "session/list".into(),
+        })?
+    }
+
     pub async fn start_session(
         &self,
         req: StartSessionRequest,
     ) -> Result<ActiveSessionSummary, TransportError> {
+        self.open_session(req, None)
+            .await
+            .map(|(summary, _)| summary)
+    }
+
+    pub async fn load_session(
+        &self,
+        req: StartSessionRequest,
+        native_id: String,
+    ) -> Result<(ActiveSessionSummary, Vec<WorkbenchEvent>), TransportError> {
+        self.open_session(req, Some(native_id)).await
+    }
+
+    async fn open_session(
+        &self,
+        req: StartSessionRequest,
+        native_id: Option<String>,
+    ) -> Result<(ActiveSessionSummary, Vec<WorkbenchEvent>), TransportError> {
         let workbench_session_id = req
             .workbench_session_id
             .unwrap_or_else(|| Uuid::new_v4().to_string());
@@ -136,14 +204,7 @@ impl AcpSessionManager {
 
             async move {
                 dispatch_client_callback(
-                    &sid,
-                    &ws_root,
-                    &method,
-                    params,
-                    &perms,
-                    &fs,
-                    &terms,
-                    &events,
+                    &sid, &ws_root, &method, params, &perms, &fs, &terms, &events,
                 )
                 .await
             }
@@ -153,10 +214,35 @@ impl AcpSessionManager {
         let notif_fs = Arc::clone(&fs_guard);
         let notif_events = self.event_tx.clone();
 
+        // A replay can exceed the live broadcast capacity. Return it atomically
+        // with the load response, then resume normal streaming on this process.
+        let replay = Arc::new(Mutex::new(native_id.as_ref().map(|_| Vec::new())));
+        let pending = replay.clone();
+        let expected = native_id.clone();
         let notification_handler = Arc::new(move |method: String, params: Option<Value>| {
             if method == "session/update" {
                 if let Some(ref payload) = params {
-                    for ev in normalize_session_update(&notif_session_id, payload, Some(&notif_fs)) {
+                    if let (Some(id), Some(actual)) = (&expected, payload["sessionId"].as_str()) {
+                        if id != actual {
+                            return;
+                        }
+                    }
+                    let mut buffer = pending.lock().unwrap();
+                    let events = normalize_session_update(
+                        &notif_session_id,
+                        payload,
+                        buffer.is_none().then_some(&notif_fs),
+                    );
+                    if let Some(history) = buffer.as_mut() {
+                        // Historical patches cannot be rolled back by this process.
+                        history.extend(
+                            events.into_iter().filter(|ev| {
+                                !matches!(ev, WorkbenchEvent::FileDiffRecorded { .. })
+                            }),
+                        );
+                        return;
+                    }
+                    for ev in events {
                         let _ = notif_events.send(ev);
                     }
                 }
@@ -168,7 +254,8 @@ impl AcpSessionManager {
             spawn_cfg.cwd = Some(req.workspace_root.to_string_lossy().to_string());
         }
 
-        let process = AcpProcessTransport::spawn(&spawn_cfg, request_handler, notification_handler)?;
+        let process =
+            AcpProcessTransport::spawn(&spawn_cfg, request_handler, notification_handler)?;
 
         let init_res: InitializeResult = match tokio::time::timeout(
             Duration::from_secs(15),
@@ -192,15 +279,54 @@ impl AcpSessionManager {
         };
 
         let cwd_str = req.workspace_root.to_string_lossy().to_string();
-        let new_sess_res: NewSessionResult = match tokio::time::timeout(
-            Duration::from_secs(20),
-            process.channel.request(
+        let (method, params) = if let Some(id) = &native_id {
+            (
+                "session/load",
+                json!({"sessionId": id, "cwd": cwd_str, "mcpServers": []}),
+            )
+        } else {
+            (
                 "session/new",
-                &NewSessionParams {
+                serde_json::to_value(NewSessionParams {
                     cwd: cwd_str.clone(),
-                    mcp_servers: Vec::new(),
-                },
-            ),
+                    mcp_servers: vec![],
+                })?,
+            )
+        };
+        let mut read_only = false;
+        let open = async {
+            let mut result: Value = match process.channel.request(method, &params).await {
+                Ok(result) => result,
+                Err(err @ TransportError::Rpc { .. })
+                    if native_id.is_some()
+                        && req.provider == AgentProviderId::Codex
+                        && codex_writer_busy(&err) =>
+                {
+                    // codex-acp can replay an occupied thread without taking its writer lock.
+                    read_only = true;
+                    *replay.lock().unwrap() = Some(Vec::new());
+                    process
+                        .channel
+                        .request("_session/read", &params)
+                        .await
+                        .map_err(|_| err)?
+                }
+                Err(err) => return Err(err),
+            };
+            if let Some(id) = &native_id {
+                // ACP load returns configuration only. Keep the CLI's original ID.
+                if result.is_null() {
+                    result = json!({});
+                }
+                if let Some(obj) = result.as_object_mut() {
+                    obj.insert("sessionId".into(), json!(id));
+                }
+            }
+            Ok::<NewSessionResult, TransportError>(serde_json::from_value(result)?)
+        };
+        let new_sess_res = match tokio::time::timeout(
+            Duration::from_secs(if native_id.is_some() { 90 } else { 20 }),
+            open,
         )
         .await
         {
@@ -212,7 +338,7 @@ impl AcpSessionManager {
             Err(_) => {
                 process.terminate().await;
                 return Err(TransportError::Timeout {
-                    method: "session/new".to_string(),
+                    method: method.to_string(),
                 });
             }
         };
@@ -220,12 +346,19 @@ impl AcpSessionManager {
         let summary = ActiveSessionSummary {
             session_id: workbench_session_id.clone(),
             acp_session_id: new_sess_res.session_id.clone(),
+            read_only,
             provider: req.provider.clone(),
             cwd: cwd_str,
             agent_info: init_res.agent_info,
             modes: new_sess_res.modes.clone(),
             models: new_sess_res.models.clone(),
         };
+
+        if read_only {
+            process.terminate().await;
+            let history = replay.lock().unwrap().take().unwrap_or_default();
+            return Ok((summary, history));
+        }
 
         let live = Arc::new(LiveSession {
             summary: summary.clone(),
@@ -237,15 +370,17 @@ impl AcpSessionManager {
             map.insert(workbench_session_id.clone(), live);
         }
 
-        let _ = self.event_tx.send(WorkbenchEvent::SessionInitialized {
-            session_id: workbench_session_id,
-            acp_session_id: new_sess_res.session_id,
-            provider: req.provider,
-            modes: new_sess_res.modes,
-            models: new_sess_res.models,
-        });
-
-        Ok(summary)
+        if native_id.is_none() {
+            let _ = self.event_tx.send(WorkbenchEvent::SessionInitialized {
+                session_id: workbench_session_id,
+                acp_session_id: new_sess_res.session_id,
+                provider: req.provider,
+                modes: new_sess_res.modes,
+                models: new_sess_res.models,
+            });
+        }
+        let history = replay.lock().unwrap().take().unwrap_or_default();
+        Ok((summary, history))
     }
 
     pub async fn send_prompt(
@@ -403,7 +538,10 @@ impl AcpSessionManager {
         }
     }
 
-    fn get_live_session(&self, workbench_session_id: &str) -> Result<Arc<LiveSession>, TransportError> {
+    fn get_live_session(
+        &self,
+        workbench_session_id: &str,
+    ) -> Result<Arc<LiveSession>, TransportError> {
         self.sessions
             .lock()
             .ok()
@@ -427,23 +565,28 @@ pub async fn dispatch_client_callback(
 
     match method {
         "session/request_permission" => {
-            let parsed: RequestPermissionParams = serde_json::from_value(raw)
-                .map_err(|e| RpcError::invalid_params(format!("Invalid request_permission params: {e}")))?;
+            let parsed: RequestPermissionParams = serde_json::from_value(raw).map_err(|e| {
+                RpcError::invalid_params(format!("Invalid request_permission params: {e}"))
+            })?;
             let res = permissions
                 .handle_permission_request(workbench_session_id, parsed, event_tx)
                 .await;
             serde_json::to_value(res).map_err(|e| RpcError::internal(e.to_string()))
         }
         "fs/read_text_file" => {
-            let parsed: ReadTextFileParams = serde_json::from_value(raw)
-                .map_err(|e| RpcError::invalid_params(format!("Invalid fs/read_text_file params: {e}")))?;
+            let parsed: ReadTextFileParams = serde_json::from_value(raw).map_err(|e| {
+                RpcError::invalid_params(format!("Invalid fs/read_text_file params: {e}"))
+            })?;
             let res = fs_guard.read_text_file(parsed).await?;
             serde_json::to_value(res).map_err(|e| RpcError::internal(e.to_string()))
         }
         "fs/write_text_file" => {
-            let parsed: WriteTextFileParams = serde_json::from_value(raw)
-                .map_err(|e| RpcError::invalid_params(format!("Invalid fs/write_text_file params: {e}")))?;
-            let change = fs_guard.write_text_file(workbench_session_id, parsed).await?;
+            let parsed: WriteTextFileParams = serde_json::from_value(raw).map_err(|e| {
+                RpcError::invalid_params(format!("Invalid fs/write_text_file params: {e}"))
+            })?;
+            let change = fs_guard
+                .write_text_file(workbench_session_id, parsed)
+                .await?;
             let _ = event_tx.send(WorkbenchEvent::FileDiffRecorded {
                 session_id: workbench_session_id.to_string(),
                 change,
@@ -451,34 +594,39 @@ pub async fn dispatch_client_callback(
             Ok(json!({}))
         }
         "terminal/create" => {
-            let parsed: CreateTerminalParams = serde_json::from_value(raw)
-                .map_err(|e| RpcError::invalid_params(format!("Invalid terminal/create params: {e}")))?;
+            let parsed: CreateTerminalParams = serde_json::from_value(raw).map_err(|e| {
+                RpcError::invalid_params(format!("Invalid terminal/create params: {e}"))
+            })?;
             let res = terminals
                 .create_terminal(workbench_session_id, workspace_root, parsed, event_tx)
                 .await?;
             serde_json::to_value(res).map_err(|e| RpcError::internal(e.to_string()))
         }
         "terminal/output" => {
-            let parsed: TerminalRefParams = serde_json::from_value(raw)
-                .map_err(|e| RpcError::invalid_params(format!("Invalid terminal/output params: {e}")))?;
+            let parsed: TerminalRefParams = serde_json::from_value(raw).map_err(|e| {
+                RpcError::invalid_params(format!("Invalid terminal/output params: {e}"))
+            })?;
             let res = terminals.terminal_output(&parsed.terminal_id)?;
             serde_json::to_value(res).map_err(|e| RpcError::internal(e.to_string()))
         }
         "terminal/wait_for_exit" => {
-            let parsed: TerminalRefParams = serde_json::from_value(raw)
-                .map_err(|e| RpcError::invalid_params(format!("Invalid terminal/wait_for_exit params: {e}")))?;
+            let parsed: TerminalRefParams = serde_json::from_value(raw).map_err(|e| {
+                RpcError::invalid_params(format!("Invalid terminal/wait_for_exit params: {e}"))
+            })?;
             let exit_status = terminals.wait_for_exit(&parsed.terminal_id).await?;
             serde_json::to_value(exit_status).map_err(|e| RpcError::internal(e.to_string()))
         }
         "terminal/kill" => {
-            let parsed: TerminalRefParams = serde_json::from_value(raw)
-                .map_err(|e| RpcError::invalid_params(format!("Invalid terminal/kill params: {e}")))?;
+            let parsed: TerminalRefParams = serde_json::from_value(raw).map_err(|e| {
+                RpcError::invalid_params(format!("Invalid terminal/kill params: {e}"))
+            })?;
             terminals.kill_terminal(&parsed.terminal_id)?;
             Ok(json!({}))
         }
         "terminal/release" => {
-            let parsed: TerminalRefParams = serde_json::from_value(raw)
-                .map_err(|e| RpcError::invalid_params(format!("Invalid terminal/release params: {e}")))?;
+            let parsed: TerminalRefParams = serde_json::from_value(raw).map_err(|e| {
+                RpcError::invalid_params(format!("Invalid terminal/release params: {e}"))
+            })?;
             terminals.release_terminal(&parsed.terminal_id)?;
             Ok(json!({}))
         }
@@ -683,6 +831,14 @@ pub fn normalize_session_update(
                 });
             }
         }
+        "session_info_update" => {
+            if let Some(title) = update["title"].as_str().filter(|s| !s.trim().is_empty()) {
+                events.push(WorkbenchEvent::SessionTitleUpdated {
+                    session_id: workbench_session_id.to_string(),
+                    title: title.to_string(),
+                });
+            }
+        }
         "current_mode_update" => {
             if let Some(mode_id) = update.get("currentModeId").and_then(Value::as_str) {
                 events.push(WorkbenchEvent::ModeChanged {
@@ -699,9 +855,15 @@ pub fn normalize_session_update(
 
 fn extract_content_text(update: &Value) -> Option<String> {
     let content = update.get("content")?;
-    if content.get("type").and_then(Value::as_str) == Some("text") {
-        content.get("text").and_then(Value::as_str).map(str::to_string)
-    } else {
-        None
+    match content["type"].as_str()? {
+        "text" => content["text"].as_str().map(str::to_owned),
+        "image" => Some("[图片]".into()),
+        "audio" => Some("[音频]".into()),
+        "resource_link" => Some(format!(
+            "[附件：{}]",
+            content["name"].as_str().unwrap_or("文件")
+        )),
+        "resource" => Some("[附件]".into()),
+        _ => None,
     }
 }

@@ -74,20 +74,21 @@ pub struct WorkspaceProject {
     pub created_at: String,
 }
 
-/// Persisted session metadata index record.
+/// Native session metadata returned by ACP session/list.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct SavedSessionRecord {
-    pub id: String,
-    pub acp_session_id: Option<String>,
-    pub workspace_id: Option<String>,
-    pub provider: AgentProviderId,
-    pub title: String,
+pub struct AcpSessionInfo {
+    pub session_id: String,
     pub cwd: String,
-    pub current_mode_id: Option<String>,
-    pub current_model_id: Option<String>,
-    pub created_at: String,
-    pub updated_at: String,
+    pub title: Option<String>,
+    pub updated_at: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionListPage {
+    pub sessions: Vec<AcpSessionInfo>,
+    pub next_cursor: Option<String>,
 }
 
 // ============================================================================
