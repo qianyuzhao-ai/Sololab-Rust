@@ -1,3 +1,7 @@
+import type { SessionModelInfo } from "@sololab/shared-types";
+import { Check } from "lucide-react";
+import { groupAgyModels } from "./agyModelMenu";
+import { codexModelMenu } from "./codexModelMenu";
 import type { PromptComposerProps } from "../PromptComposer";
 import { ActionMenu, type MenuEntry } from "../../ui/action-menu";
 import { Badge } from "../../ui/badge";
@@ -28,24 +32,59 @@ export function ModelSelector({
   const name =
     agents.find((a) => providerKey(a.provider) === pKey)?.displayName ??
     providerDisplayName(provider);
-  const modelItems: MenuEntry[] = models.map((m) => ({
-    label: [m.name, defaultModel === m.modelId && "默认", m.badge]
-      .filter(Boolean)
-      .join(" · "),
-    title: m.description ?? m.name,
-    checked: m.modelId === activeModel?.modelId,
-    action: () => onSelectModel(m.modelId),
-    content: (
-      <>
-        <span className="truncate">{m.name}</span>
-        {defaultModel === m.modelId && (
-          <span className="ml-auto text-xs text-oreo-tertiary">默认</span>
-        )}
-        {m.badge && <Badge variant="blue">{m.badge}</Badge>}
-      </>
-    ),
-  }));
-  if (activeModel?.supportsThinkingEffort) {
+  function modelItem(
+    m: SessionModelInfo,
+    label: string,
+  ): NonNullable<MenuEntry> {
+    return {
+      label: [label, defaultModel === m.modelId && "默认", m.badge]
+        .filter(Boolean)
+        .join(" · "),
+      title: m.description ?? m.name,
+      checked: m.modelId === activeModel?.modelId,
+      action: () => onSelectModel(m.modelId),
+      content: (
+        <>
+          <span className="truncate">{label}</span>
+          {defaultModel === m.modelId && (
+            <span className="ml-auto text-xs text-oreo-tertiary">默认</span>
+          )}
+          {m.badge && <Badge variant="blue">{m.badge}</Badge>}
+        </>
+      ),
+    };
+  }
+  let modelLabel = activeModel?.name ?? currentModelId ?? "默认模型";
+  let modelItems: MenuEntry[];
+  if (pKey === "agy") {
+    const groups = groupAgyModels(models, currentModelId, defaultModel);
+    const selected = groups.find((group) => group.active);
+    if (selected?.detail) modelLabel = `${selected.name} ${selected.detail}`;
+    modelItems = groups.map(({ name, choices, active, detail }) => {
+      if (choices.length === 1 && !detail)
+        return modelItem(choices[0].model, name);
+      return {
+        label: [active && "✓", name, detail].filter(Boolean).join(" "),
+        content: (
+          <>
+            <span className="shrink-0">{name}</span>
+            <span className="truncate text-oreo-secondary">{detail}</span>
+            {active && <Check className="size-3.5 shrink-0 text-foreground" />}
+          </>
+        ),
+        children: choices.map(({ model, label }) =>
+          modelItem(model, label || "默认"),
+        ),
+      };
+    });
+  } else if (pKey === "codex") {
+    modelItems = codexModelMenu(models, currentModelId, modelItem);
+  } else {
+    modelItems = models.map((m) => modelItem(m, m.name));
+  }
+  const separateEffort =
+    pKey !== "codex" && pKey !== "agy" && activeModel?.supportsThinkingEffort;
+  if (separateEffort) {
     const levels = [
       ["low", "低"],
       ["medium", "中"],
@@ -111,7 +150,7 @@ export function ModelSelector({
         align="start"
         side="top"
         sideOffset={8}
-        className="w-[232px]"
+        className={pKey === "agy" ? "w-80" : "w-[232px]"}
         disabled={disabled || running || (!models.length && !onLoadOptions)}
         label={
           loadingOptions
@@ -130,9 +169,9 @@ export function ModelSelector({
           type="button"
         >
           <span className="truncate font-medium text-foreground">
-            {activeModel?.name ?? currentModelId ?? "默认模型"}
+            {modelLabel}
           </span>
-          {activeModel?.supportsThinkingEffort && (
+          {separateEffort && (
             <span className="font-normal text-oreo-tertiary capitalize">
               {thinkingEffort}
             </span>
