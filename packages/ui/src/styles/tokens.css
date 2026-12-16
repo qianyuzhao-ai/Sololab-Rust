@@ -324,20 +324,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.sl-code-scroll::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-
-.sl-code-scroll::-webkit-scrollbar-thumb {
-  background: var(--oreo-border-default);
-  border-radius: 999px;
-}
-
-.sl-code-scroll::-webkit-scrollbar-track {
-  background: transparent;
-}
-
 @keyframes sl-pulse {
   0%,
   100% {

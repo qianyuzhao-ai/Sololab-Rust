@@ -110,3 +110,32 @@ body {
 .sl-sidebar-resizer:is(:hover, :focus-visible, [data-dragging="true"])::before {
   opacity: 0.8;
 }
+
+/* Keep the gutter stable while the thumb appears and disappears. */
+html[data-scrollbars="hidden"] * {
+  scrollbar-width: none;
+}
+html[data-scrollbars="hidden"] *::-webkit-scrollbar {
+  display: none;
+}
+html[data-scrollbars="scrolling"] *::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+  background: transparent;
+}
+html[data-scrollbars="scrolling"] *::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 999px;
+}
+html[data-scrollbars="scrolling"] [data-scrolling]::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--foreground) 32%, transparent);
+}
+@supports not selector(::-webkit-scrollbar) {
+  html[data-scrollbars="scrolling"] * {
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+  }
+  html[data-scrollbars="scrolling"] [data-scrolling] {
+    scrollbar-color: color-mix(in srgb, var(--foreground) 32%, transparent) transparent;
+  }
+}

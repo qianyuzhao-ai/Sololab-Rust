@@ -1,5 +1,10 @@
 import { useState } from "react";
 import {
+  readScrollbars,
+  saveScrollbars,
+  scrollbarOptions,
+} from "../scrollbars";
+import {
   Check,
   Monitor,
   Moon,
@@ -50,6 +55,7 @@ export function SettingsDialog({
   refresh,
   onDoctor,
 }: SettingsProps) {
+  const [scrollbars, setScrollbars] = useState(readScrollbars);
   const [tab, setTab] = useState(initial);
   const [search, setSearch] = useState("");
   const [editing, setEditing] = useState<string>();
@@ -78,7 +84,7 @@ export function SettingsDialog({
       group: "个人偏好",
       label: "外观",
       icon: Sun,
-      keywords: "颜色模式 浅色 深色 跟随系统",
+      keywords: "颜色模式 浅色 深色 跟随系统 滚动条 始终隐藏 仅在滚动时出现",
     },
     {
       id: "health",
@@ -152,7 +158,7 @@ export function SettingsDialog({
           </DialogTitle>
           <DialogDescription className="mt-3 mb-8">
             {appearance
-              ? "选择 SoloLab 的颜色模式，切换后立即生效。"
+              ? "调整颜色模式和滚动条样式，切换后立即生效。"
               : agent
                 ? "从本机检测到的 CLI 中选择一个，设置新对话使用的模型。"
                 : "检查本机 CLI 的安装情况和 ACP 连接状态。"}
@@ -228,12 +234,30 @@ export function SettingsDialog({
                   </button>
                 ))}
               </div>
-              <div className="mt-7 flex items-center justify-between rounded-xl border border-oreo-border p-5 shadow-sm">
-                当前外观
-                <span className="text-oreo-secondary">
-                  {themes.find((t) => t[0] === theme)?.[1]}
-                </span>
-              </div>
+              <fieldset className="mt-7 border-t border-oreo-border-subtle pt-5">
+                <legend className="float-left mb-3 w-full text-oreo-secondary">
+                  滚动条样式
+                </legend>
+                <div className="clear-both flex rounded-[10px] bg-oreo-subtle p-1">
+                  {scrollbarOptions.map(([value, label]) => (
+                    <label key={value} className="flex-1 cursor-pointer">
+                      <input
+                        className="peer sr-only"
+                        type="radio"
+                        name="scrollbars"
+                        checked={scrollbars === value}
+                        onChange={() => {
+                          setScrollbars(value);
+                          saveScrollbars(value);
+                        }}
+                      />
+                      <span className="flex min-h-8 items-center justify-center rounded-lg px-1 text-center text-oreo-secondary peer-checked:bg-oreo-surface peer-checked:font-medium peer-checked:text-foreground peer-checked:shadow-sm peer-focus-visible:ring-2 peer-focus-visible:ring-ring">
+                        {label}
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
             </>
           ) : agent && editing ? (
             <>

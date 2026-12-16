@@ -5,6 +5,9 @@ import { createRoot } from "react-dom/client";
 import "@sololab/ui/tokens.css";
 import "./desktop.css";
 import { App } from "./App";
+import { applyScrollbars, readScrollbars } from "./scrollbars";
+
+applyScrollbars(readScrollbars());
 
 if ("__TAURI_INTERNALS__" in window && navigator.platform.startsWith("Mac")) {
   const root = document.documentElement;
