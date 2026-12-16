@@ -3,7 +3,8 @@ import {
   AlertCircleIcon,
   FolderIcon,
   ChevronRightIcon,
-  PanelRightIcon,
+  PanelRightCloseIcon,
+  PanelRightOpenIcon,
   SquareTerminalIcon,
   XIcon,
 } from "lucide-react";
@@ -102,6 +103,7 @@ export function SessionStage({
   const effectiveEffort =
     activeSession?.thinkingEffort ?? defaultThinkingEffort;
 
+  const PanelRightIcon = inspectorOpen ? PanelRightCloseIcon : PanelRightOpenIcon;
   const diffCount = activeSession?.fileChanges.length ?? 0;
   const hasConversation = Boolean(
     activeSession && activeSession.timeline.length > 0,

@@ -17,6 +17,8 @@
 
 Rust 代码使用 `cargo fmt` 格式化，缩进为四个空格；模块和函数使用 `snake_case`，类型使用 `PascalCase`。TypeScript 遵循现有风格，缩进为两个空格；React 组件和类型使用 `PascalCase`，变量和函数使用 `camelCase`。React 组件放在名称清晰的 `.tsx` 文件中，共享协议定义维护在对应 package。当前未配置独立的前端格式化或 lint 命令，请沿用现有代码风格。
 
+界面图标统一使用 Lucide（`lucide-react`）。新增或替换图标时，优先按所表达的操作、对象或状态查找语义最贴切的图标。同一含义在不同界面中尽量复用同一图标。
+
 ## 测试指南
 
 Rust 使用内置测试框架，测试通常与代码一起放在各 crate 的 `src/lib.rs` 中。测试名称应描述所验证的行为；按改动范围覆盖协议序列化、ACP 传输与权限、环境探测或存储逻辑。修改 Rust 后运行 `pnpm test:rust`；修改 TypeScript 后运行 `pnpm typecheck`。目前没有独立的前端测试脚本。

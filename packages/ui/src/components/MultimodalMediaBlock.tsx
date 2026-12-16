@@ -1,4 +1,4 @@
-import { FileTextIcon, ImageIcon, Volume2Icon } from "lucide-react";
+import { LinkIcon, ImageIcon, FileAudioIcon } from "lucide-react";
 import type { MultimodalStreamItem } from "@sololab/shared-types";
 
 export interface MultimodalMediaBlockProps {
@@ -27,8 +27,8 @@ export function MultimodalMediaBlock({
           item.type === "image"
             ? ImageIcon
             : item.type === "resource_link"
-              ? FileTextIcon
-              : Volume2Icon;
+              ? LinkIcon
+              : FileAudioIcon;
 
         return (
           <button

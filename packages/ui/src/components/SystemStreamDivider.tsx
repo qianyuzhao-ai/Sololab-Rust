@@ -1,4 +1,4 @@
-import { ShieldCheckIcon, SparklesIcon } from "lucide-react";
+import { ShieldCheckIcon, ShrinkIcon } from "lucide-react";
 
 export type SystemStreamDividerProps =
   | {
@@ -34,7 +34,7 @@ export function SystemStreamDivider(props: SystemStreamDividerProps) {
       <div className="flex w-full items-center gap-3 py-0.5">
         <div className="h-px flex-1 bg-oreo-border-subtle" />
         <span className="inline-flex items-center gap-1.5 font-mono text-[11px] leading-4 text-oreo-tertiary">
-          <SparklesIcon className="size-3 text-oreo-tertiary" />
+          <ShrinkIcon className="size-3 text-oreo-tertiary" />
           <span>{props.label}</span>
         </span>
         <div className="h-px flex-1 bg-oreo-border-subtle" />

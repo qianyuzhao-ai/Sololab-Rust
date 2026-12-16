@@ -3,7 +3,7 @@ import {
   CheckIcon,
   CopyIcon,
   QuoteIcon,
-  CirclePause,
+  CircleStop,
   RefreshCwIcon,
 } from "lucide-react";
 import { defaultComponents, type Components } from "streamdown";
@@ -122,7 +122,7 @@ export function MarkdownContent({
           role="status"
           className="flex min-h-8 flex-wrap items-center gap-[9px]"
         >
-          <CirclePause className="size-4 shrink-0 text-status-warning" />
+          <CircleStop className="size-4 shrink-0 text-status-warning" />
           <span className="text-sm font-medium">已停止生成</span>
           <span className="flex-1 text-xs text-oreo-secondary">
             已保留部分回复

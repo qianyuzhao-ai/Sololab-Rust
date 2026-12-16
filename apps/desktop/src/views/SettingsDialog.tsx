@@ -11,7 +11,7 @@ import {
   Plus,
   RefreshCw,
   Search,
-  ShieldCheck,
+  Stethoscope,
   Sun,
 } from "lucide-react";
 import {
@@ -90,7 +90,7 @@ export function SettingsDialog({
       id: "health",
       group: "工作区",
       label: "环境健康",
-      icon: ShieldCheck,
+      icon: Stethoscope,
       keywords:
         "CLI ACP 模型 默认 " + agents.map((a) => a.displayName).join(" "),
     },

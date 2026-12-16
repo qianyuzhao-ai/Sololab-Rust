@@ -1,6 +1,14 @@
 import { conversationColumn } from "./conversationLayout";
 import { useState, useEffect, useRef, type ReactNode } from "react";
-import { X, Upload, ArrowUpToLine, Pencil } from "lucide-react";
+import {
+  ArrowUpToLine,
+  CornerDownLeft,
+  Paperclip,
+  Pencil,
+  Send,
+  Square,
+  X,
+} from "lucide-react";
 import type {
   AgentHealthStatus,
   AgentProviderId,
@@ -14,8 +22,6 @@ import type {
 } from "@sololab/shared-types";
 import { Button } from "../ui/button";
 import { AttachmentBar } from "./prompt/AttachmentBar";
-import plusIcon from "./prompt/icons/plus.svg";
-import sendIcon from "./prompt/icons/send.svg";
 import { ContextUsageRing } from "./ContextUsageRing";
 import { ModelSelector, ModeSelector } from "./prompt/ModelSelector";
 import { PromptStatus } from "./prompt/PromptStatus";
@@ -222,7 +228,7 @@ export function PromptComposer(props: PromptComposerProps) {
       {running && canSend && updateQueue && (
         <div className="flex justify-end">
           <Button variant="outline" size="xs" onClick={submit}>
-            加入队列 ↵
+            加入队列 <CornerDownLeft aria-hidden="true" />
           </Button>
         </div>
       )}
@@ -252,7 +258,7 @@ export function PromptComposer(props: PromptComposerProps) {
         >
           {drag && (
             <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center gap-2 rounded-oreo-card-md border border-dashed bg-oreo-subtle text-sm">
-              <Upload size={18} />
+              <Paperclip size={18} />
               松开以添加到当前对话
             </div>
           )}
@@ -305,7 +311,7 @@ export function PromptComposer(props: PromptComposerProps) {
                 disabled={busy}
                 onClick={() => picker.current?.click()}
               >
-                <img src={plusIcon} alt="" className="dark:invert" />
+                <Paperclip aria-hidden="true" />
               </Button>
             </PromptEditor>
             <div className="flex shrink-0 items-center gap-1">
@@ -320,7 +326,7 @@ export function PromptComposer(props: PromptComposerProps) {
                   disabled={props.stopping}
                   onClick={props.onCancel}
                 >
-                  <span className="size-2.5 rounded-[1px] bg-current" />
+                  <Square className="size-3" fill="currentColor" aria-hidden="true" />
                 </Button>
               ) : hasPrompt ? (
                 <Button
@@ -331,7 +337,7 @@ export function PromptComposer(props: PromptComposerProps) {
                   disabled={!canSend}
                   className="rounded-full bg-foreground/85 shadow-none"
                 >
-                  <img src={sendIcon} alt="" className="dark:invert" />
+                  <Send aria-hidden="true" />
                 </Button>
               ) : null}
             </div>

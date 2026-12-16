@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { CheckCheck, CircleCheck, CircleHelp } from "lucide-react";
+import { Circle, CircleCheck } from "lucide-react";
 import type { ElicitationQuestionRequest } from "@sololab/shared-types";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -25,7 +25,7 @@ export function QuestionFormCard(props: QuestionFormCardProps) {
         role="status"
         className="flex min-h-8 items-center gap-2 text-sm font-medium wrap-anywhere"
       >
-        <CheckCheck className="size-4 shrink-0 text-status-success" />
+        <CircleCheck className="size-4 shrink-0 text-status-success" />
         已选择{selected?.label ?? request.selectedOptionId}
         {request.customNote && (
           <span className="text-xs font-normal text-oreo-secondary">
@@ -68,7 +68,7 @@ function QuestionForm({ request, onSubmit }: QuestionFormCardProps) {
       </strong>
       {request.options.map((option) => {
         const checked = choice === option.id;
-        const Icon = checked ? CircleCheck : CircleHelp;
+        const Icon = checked ? CircleCheck : Circle;
         return (
           <label
             key={option.id}

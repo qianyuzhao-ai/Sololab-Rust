@@ -1,4 +1,4 @@
-import { ChevronRightIcon, FileCode2Icon } from "lucide-react";
+import { ChevronRightIcon, FileDiffIcon } from "lucide-react";
 import { CommitFile, CommitFileInfo, CommitFilePath } from "../ai-elements/commit";
 import { Badge } from "../ui/badge";
 
@@ -28,7 +28,7 @@ export function FileEditJumpCard({
     >
       <CommitFile className="p-0 hover:bg-transparent">
         <CommitFileInfo className="gap-2">
-          <FileCode2Icon className="size-3.5 shrink-0 text-oreo-secondary" />
+          <FileDiffIcon className="size-3.5 shrink-0 text-oreo-secondary" />
           <CommitFilePath className="font-mono text-xs leading-[18px] text-foreground">
             {filePath}
           </CommitFilePath>

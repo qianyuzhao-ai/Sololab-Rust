@@ -6,10 +6,10 @@ import {
   CheckIcon,
   CopyIcon,
   DownloadIcon,
-  ExternalLinkIcon,
+  SquareTerminalIcon,
   PlusIcon,
   RefreshCwIcon,
-  ShieldCheckIcon,
+  StethoscopeIcon,
   Trash2Icon,
 } from "lucide-react";
 import {
@@ -212,7 +212,7 @@ export function DoctorModal({
         <div className="flex items-center justify-between gap-3 border-b border-oreo-border-subtle px-5 py-4 pr-12">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <ShieldCheckIcon className="size-4 text-foreground" />
+              <StethoscopeIcon className="size-4 text-foreground" />
               <span>CLI 与 ACP 环境健康中心</span>
             </DialogTitle>
             <DialogDescription>
@@ -418,7 +418,7 @@ export function DoctorModal({
                           type="button"
                           variant="outline"
                         >
-                          <ExternalLinkIcon className="size-3" />
+                          <SquareTerminalIcon className="size-3" />
                           <span>终端登录</span>
                         </Button>
                       </>

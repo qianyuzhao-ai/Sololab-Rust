@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import mic from "./icons/mic.svg";
-import recordingIcon from "./icons/recording.svg";
+import { AudioLines, LoaderCircle, Mic, Square } from "lucide-react";
 import { Button } from "../../ui/button";
 
 interface Recognizer {
@@ -112,7 +111,11 @@ export function VoiceStatus({ phase, toggle, cancel }: Dictation) {
     .join(":");
   return (
     <div className="flex items-center gap-2 rounded-2xl bg-oreo-elevated px-3 py-2 text-xs font-medium">
-      <img alt="" src={recordingIcon} />
+      {phase === "recording" ? (
+        <AudioLines className="size-5 text-status-progress" aria-hidden="true" />
+      ) : (
+        <LoaderCircle className="size-5 motion-safe:animate-spin" aria-hidden="true" />
+      )}
       <span role="status" className="mr-auto tabular-nums">
         {phase === "recording" ? `正在录音　${time}` : "正在转写…"}
       </span>
@@ -145,11 +148,11 @@ export function VoiceButton({ phase, toggle }: Dictation) {
           : "rounded-full text-foreground"
       }
     >
-      <img
-        src={recording ? recordingIcon : mic}
-        alt=""
-        className={recording ? undefined : "dark:invert"}
-      />
+      {recording ? (
+        <Square className="size-3" fill="currentColor" aria-hidden="true" />
+      ) : (
+        <Mic aria-hidden="true" />
+      )}
     </Button>
   );
 }

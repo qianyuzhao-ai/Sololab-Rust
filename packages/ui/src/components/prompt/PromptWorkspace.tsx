@@ -1,4 +1,4 @@
-import { Folder, GitBranch, FolderOpen } from "lucide-react";
+import { Folder, FolderOpen, FolderX, GitBranch } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -6,8 +6,6 @@ import {
   DropdownMenuItem,
   DropdownMenuLabel,
 } from "../../ui/dropdown-menu";
-import folder from "./icons/folder.svg";
-import branch from "./icons/branch.svg";
 import type { ProjectContext, WorkspaceProject } from "@sololab/shared-types";
 
 export interface WorkspaceControls {
@@ -27,6 +25,7 @@ export function PromptWorkspace({
   context,
   selectBranch,
 }: WorkspaceControls) {
+  const ProjectIcon = project ? Folder : FolderX;
   return (
     <div className="flex h-[18px] min-w-0 items-center gap-4 px-3 text-[13px] leading-[18px] font-medium">
       <DropdownMenu>
@@ -35,7 +34,7 @@ export function PromptWorkspace({
           className="-mx-1 flex h-6 min-w-0 enabled:cursor-pointer items-center gap-1.5 rounded-lg px-1 hover:bg-oreo-hover"
           title={project?.rootPath}
         >
-          <img src={folder} alt="" className="shrink-0 dark:invert" />
+          <ProjectIcon className="size-4 shrink-0" aria-hidden="true" />
           <span className="truncate">{project?.name ?? "无项目"}</span>
         </DropdownMenuTrigger>
         <DropdownMenuContent
@@ -45,7 +44,7 @@ export function PromptWorkspace({
         >
           <DropdownMenuLabel>项目文件夹</DropdownMenuLabel>
           <DropdownMenuItem onSelect={() => selectProject(null)}>
-            <FolderOpen />
+            <FolderX />
             无项目
           </DropdownMenuItem>
           {projects.map((p) => (
@@ -70,7 +69,7 @@ export function PromptWorkspace({
             disabled={locked || !selectBranch || !context.branches.length}
             className="-mx-1 flex h-6 min-w-0 items-center gap-[5px] rounded-lg px-1 text-xs font-normal text-oreo-secondary enabled:cursor-pointer hover:bg-oreo-hover"
           >
-            <img src={branch} alt="" className="shrink-0 dark:invert" />
+            <GitBranch className="size-[13px] shrink-0" />
             <span className="truncate">{context.branch}</span>
           </DropdownMenuTrigger>
           <DropdownMenuContent

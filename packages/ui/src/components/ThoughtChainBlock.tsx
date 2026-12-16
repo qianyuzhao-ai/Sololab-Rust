@@ -1,4 +1,4 @@
-import { CheckIcon, ChevronRightIcon } from "lucide-react";
+import { CheckIcon, ChevronRightIcon, CircleDashedIcon } from "lucide-react";
 import { cn } from "../lib/utils";
 import {
   Reasoning,
@@ -140,7 +140,7 @@ export function ThoughtChainBlock({
                         ) : step.status === "running" ? (
                           <LoadingSpinner className="size-3 shrink-0 text-oreo-secondary" />
                         ) : (
-                          <span className="size-2.5 shrink-0 rounded-full border border-dashed border-oreo-border" />
+                          <CircleDashedIcon className="size-3 shrink-0 text-oreo-tertiary" />
                         )}
                         <span
                           className={cn(

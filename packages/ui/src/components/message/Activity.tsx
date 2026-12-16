@@ -1,4 +1,4 @@
-import { ChevronRight, FileCode2, FilePenLine } from "lucide-react";
+import { ChevronRight, FileDiff, FilePenLine, FileText, Globe, Search } from "lucide-react";
 import type { ToolCallSnapshot } from "@sololab/shared-types";
 import { Button } from "../../ui/button";
 export function Activity({
@@ -27,7 +27,13 @@ export function Activity({
             key={tool.toolCallId}
             className="flex items-center gap-2 py-1.5 pl-6"
           >
-            <FileCode2 size={14} />
+            {tool.kind === "search" ? (
+              <Search size={14} />
+            ) : tool.kind === "fetch" ? (
+              <Globe size={14} />
+            ) : (
+              <FileText size={14} />
+            )}
             <span className="min-w-0 flex-1 truncate">
               {tool.title || tool.locations[0]?.path || tool.kind}
             </span>
@@ -85,7 +91,7 @@ export function Activity({
           onClick={() => onJump?.(path, t.fileChangeId)}
           className="flex min-h-7 w-full items-center gap-[9px] rounded-md [&+button]:mt-2 text-left text-[13px] enabled:cursor-pointer enabled:hover:bg-oreo-hover"
         >
-          <FileCode2 size={15} />
+          <FileDiff size={15} />
           <span className="min-w-0 flex-1 truncate">{path}</span>
           {t.locations.length === 1 && (
             <>

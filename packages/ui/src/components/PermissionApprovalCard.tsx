@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ExternalLink, FileCode2, Shield } from "lucide-react";
+import { FileDiff, FileCode2, Shield } from "lucide-react";
 import type { PendingPermissionRequest } from "@sololab/shared-types";
 import { Button } from "../ui/button";
 
@@ -74,7 +74,7 @@ export function PermissionApprovalCard({
             onClick={onPreviewChanges}
           >
             预览变更
-            <ExternalLink className="size-3.5" />
+            <FileDiff className="size-3.5" />
           </Button>
         )}
         {!choices.some((o) => o.kind.startsWith("reject")) && (

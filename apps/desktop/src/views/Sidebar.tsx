@@ -8,9 +8,9 @@ import {
   MoreHorizontalIcon,
   PanelLeftCloseIcon,
   PanelLeftOpenIcon,
-  PlusIcon,
+  TextCursorInputIcon,
   SquarePenIcon,
-  Trash2Icon,
+  FolderMinusIcon,
   RefreshCwIcon,
   UnplugIcon,
 } from "lucide-react";
@@ -334,7 +334,7 @@ export function Sidebar({
                         onPickWorkspace();
                       }}
                     >
-                      <FolderPlusIcon className="size-4" />
+                      <FolderOpenIcon className="size-4" />
                       <span>打开项目文件夹…</span>
                     </DropdownMenuItem>
                     <DropdownMenuItem
@@ -343,7 +343,7 @@ export function Sidebar({
                         setShowPathInput(!projectsOpen || !showPathInput);
                       }}
                     >
-                      <PlusIcon className="size-4" />
+                      <TextCursorInputIcon className="size-4" />
                       <span>手动输入路径</span>
                     </DropdownMenuItem>
                   </DropdownMenuContent>
@@ -434,7 +434,7 @@ export function Sidebar({
                                 onRemoveWorkspace(ws.id);
                             }}
                           >
-                            <Trash2Icon />
+                            <FolderMinusIcon />
                             移除工作区
                           </DropdownMenuItem>
                         </DropdownMenuContent>
