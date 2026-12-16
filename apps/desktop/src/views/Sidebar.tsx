@@ -1,8 +1,9 @@
 import { useEffect, useState, type CSSProperties, type FormEvent } from "react";
 import {
-  ChevronDownIcon,
+  ChevronRightIcon,
   SettingsIcon,
   FolderIcon,
+  FolderOpenIcon,
   FolderPlusIcon,
   MoreHorizontalIcon,
   PanelLeftCloseIcon,
@@ -126,6 +127,36 @@ function useSidebarWidth(inspectorOpen: boolean) {
   return { width, handle };
 }
 
+function GroupToggle({
+  label,
+  expanded,
+  onToggle,
+}: {
+  label: string;
+  expanded: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <h2 className="h-full flex-1">
+      <button
+        type="button"
+        aria-expanded={expanded}
+        onClick={onToggle}
+        className="flex h-full w-full cursor-pointer items-center gap-1 rounded-md pl-2.5 text-xs font-medium text-oreo-tertiary hover:text-foreground"
+      >
+        {label}
+        {!expanded && (
+          <ChevronRightIcon
+            aria-hidden="true"
+            className="size-3"
+            strokeWidth={1.75}
+          />
+        )}
+      </button>
+    </h2>
+  );
+}
+
 export function Sidebar({
   open,
   inspectorOpen,
@@ -149,6 +180,8 @@ export function Sidebar({
   const [showPathInput, setShowPathInput] = useState(false);
   const [manualPath, setManualPath] = useState("");
 
+  const [projectsOpen, setProjectsOpen] = useState(true);
+  const [recentOpen, setRecentOpen] = useState(true);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const { width, handle } = useSidebarWidth(inspectorOpen);
   const ToggleIcon = open ? PanelLeftCloseIcon : PanelLeftOpenIcon;
@@ -275,10 +308,12 @@ export function Sidebar({
           <div className="sl-code-scroll flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
             {/* Projects Section (Figma: 项目 +) */}
             <section className="flex flex-col gap-0.5">
-              <div className="flex items-center h-7 justify-between px-2.5">
-                <span className="text-xs font-medium text-oreo-tertiary">
-                  项目
-                </span>
+              <div className="flex h-7 items-center pr-2.5">
+                <GroupToggle
+                  label="项目"
+                  expanded={projectsOpen}
+                  onToggle={() => setProjectsOpen(!projectsOpen)}
+                />
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button
@@ -293,12 +328,20 @@ export function Sidebar({
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="start" className="w-48">
-                    <DropdownMenuItem onClick={onPickWorkspace}>
+                    <DropdownMenuItem
+                      onClick={() => {
+                        setProjectsOpen(true);
+                        onPickWorkspace();
+                      }}
+                    >
                       <FolderPlusIcon className="size-4" />
                       <span>打开项目文件夹…</span>
                     </DropdownMenuItem>
                     <DropdownMenuItem
-                      onClick={() => setShowPathInput((v) => !v)}
+                      onClick={() => {
+                        setProjectsOpen(true);
+                        setShowPathInput(!projectsOpen || !showPathInput);
+                      }}
                     >
                       <PlusIcon className="size-4" />
                       <span>手动输入路径</span>
@@ -307,7 +350,7 @@ export function Sidebar({
                 </DropdownMenu>
               </div>
 
-              {showPathInput ? (
+              {projectsOpen && showPathInput ? (
                 <form
                   className="flex items-center gap-1.5 py-1"
                   onSubmit={handleManualSubmit}
@@ -329,7 +372,7 @@ export function Sidebar({
                 </form>
               ) : null}
 
-              {!workspaces.length && (
+              {projectsOpen && !workspaces.length && (
                 <button
                   className="h-11 cursor-pointer rounded-lg border border-dashed border-oreo-border text-[13px] text-oreo-secondary hover:bg-oreo-hover"
                   onClick={onPickWorkspace}
@@ -337,85 +380,93 @@ export function Sidebar({
                   ＋ 添加本地项目
                 </button>
               )}
-              {workspaces.map((ws) => (
-                <div key={ws.id} className="flex flex-col gap-0.5">
-                  <div className="group flex h-[34px] items-center gap-1 rounded-lg px-1.5 hover:bg-oreo-subtle focus-within:bg-oreo-subtle">
-                    <button
-                      className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-[13px] font-medium"
-                      title={ws.rootPath}
-                      aria-expanded={!collapsed[ws.id]}
-                      onClick={() => {
-                        if (collapsed[ws.id]) onRefresh();
-                        setCollapsed((prev) => ({
-                          ...prev,
-                          [ws.id]: !prev[ws.id],
-                        }));
-                      }}
-                    >
-                      <ChevronDownIcon
-                        className={cn(
-                          "size-[13px] shrink-0 text-oreo-tertiary",
-                          collapsed[ws.id] && "-rotate-90",
+              {projectsOpen &&
+                workspaces.map((ws) => (
+                  <div key={ws.id} className="flex flex-col gap-0.5">
+                    <div className="group flex h-[34px] items-center gap-1 rounded-lg pr-1.5 pl-2.5 hover:bg-oreo-subtle focus-within:bg-oreo-subtle">
+                      <button
+                        className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 text-[13px] font-medium"
+                        title={ws.rootPath}
+                        aria-expanded={!collapsed[ws.id]}
+                        onClick={() => {
+                          if (collapsed[ws.id]) onRefresh();
+                          setCollapsed((prev) => ({
+                            ...prev,
+                            [ws.id]: !prev[ws.id],
+                          }));
+                        }}
+                      >
+                        {collapsed[ws.id] ? (
+                          <FolderIcon
+                            className="size-[15px] shrink-0"
+                            strokeWidth={1.75}
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <FolderOpenIcon
+                            className="size-[15px] shrink-0"
+                            strokeWidth={1.75}
+                            aria-hidden="true"
+                          />
                         )}
-                      />
-                      <FolderIcon
-                        className="size-[15px] shrink-0"
-                        strokeWidth={1.75}
-                      />
-                      <span className="truncate">{ws.name}</span>
-                    </button>
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button
-                          aria-label={`项目 ${ws.name} 操作`}
-                          className="size-[22px] opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 data-[state=open]:opacity-100"
-                          variant="ghost"
-                          size="icon-xs"
-                        >
-                          <MoreHorizontalIcon />
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end">
-                        <DropdownMenuItem
-                          variant="destructive"
-                          onSelect={() => {
-                            if (
-                              window.confirm(
-                                `移除「${ws.name}」？会话将移至最近，CLI 历史和本地文件都会保留。`,
+                        <span className="truncate">{ws.name}</span>
+                      </button>
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button
+                            aria-label={`项目 ${ws.name} 操作`}
+                            className="size-[22px] opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 data-[state=open]:opacity-100"
+                            variant="ghost"
+                            size="icon-xs"
+                          >
+                            <MoreHorizontalIcon />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          <DropdownMenuItem
+                            variant="destructive"
+                            onSelect={() => {
+                              if (
+                                window.confirm(
+                                  `移除「${ws.name}」？会话将移至最近，CLI 历史和本地文件都会保留。`,
+                                )
                               )
-                            )
-                              onRemoveWorkspace(ws.id);
-                          }}
-                        >
-                          <Trash2Icon />
-                          移除工作区
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                    <Button
-                      aria-label={`在 ${ws.name} 中新聊天`}
-                      title="新聊天"
-                      className="size-[23px] opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 hover:bg-oreo-surface"
-                      size="icon-xs"
-                      variant="ghost"
-                      onClick={() => {
-                        setCollapsed((prev) => ({ ...prev, [ws.id]: false }));
-                        onCreateSession(ws.id);
-                      }}
-                    >
-                      <SquarePenIcon strokeWidth={1.75} />
-                    </Button>
+                                onRemoveWorkspace(ws.id);
+                            }}
+                          >
+                            <Trash2Icon />
+                            移除工作区
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                      <Button
+                        aria-label={`在 ${ws.name} 中新聊天`}
+                        title="新聊天"
+                        className="size-[23px] opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 hover:bg-oreo-surface"
+                        size="icon-xs"
+                        variant="ghost"
+                        onClick={() => {
+                          setCollapsed((prev) => ({ ...prev, [ws.id]: false }));
+                          onCreateSession(ws.id);
+                        }}
+                      >
+                        <SquarePenIcon strokeWidth={1.75} />
+                      </Button>
+                    </div>
+                    {!collapsed[ws.id] &&
+                      sessions
+                        .filter((s) => s.workspaceId === ws.id)
+                        .map(renderSession)}
                   </div>
-                  {!collapsed[ws.id] &&
-                    sessions
-                      .filter((s) => s.workspaceId === ws.id)
-                      .map(renderSession)}
-                </div>
-              ))}
+                ))}
             </section>
             <section className="flex flex-col gap-0.5">
-              <h2 className="flex h-7 items-center px-2.5 text-xs font-medium text-oreo-tertiary">
-                最近
+              <div className="flex h-7 items-center pr-2.5 text-oreo-tertiary">
+                <GroupToggle
+                  label="最近"
+                  expanded={recentOpen}
+                  onToggle={() => setRecentOpen(!recentOpen)}
+                />
                 <Button
                   size="icon-xs"
                   variant="ghost"
@@ -433,8 +484,8 @@ export function Sidebar({
                     )}
                   />
                 </Button>
-              </h2>
-              {syncError && (
+              </div>
+              {recentOpen && syncError && (
                 <button
                   className="px-3 py-1 text-left text-xs text-status-warning"
                   title={syncError}
@@ -443,13 +494,14 @@ export function Sidebar({
                   部分 CLI 同步失败，点击重试
                 </button>
               )}
-              {recent.length ? (
-                recent.map(renderSession)
-              ) : (
-                <span className="px-3 py-1 text-xs text-oreo-tertiary">
-                  {syncing ? "正在同步…" : "暂无会话"}
-                </span>
-              )}
+              {recentOpen &&
+                (recent.length ? (
+                  recent.map(renderSession)
+                ) : (
+                  <span className="px-3 py-1 text-xs text-oreo-tertiary">
+                    {syncing ? "正在同步…" : "暂无会话"}
+                  </span>
+                ))}
             </section>
           </div>
         </div>
