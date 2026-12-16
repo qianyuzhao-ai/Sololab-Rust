@@ -1,5 +1,6 @@
 import { useState } from "react";
 import {
+  Archive,
   Check,
   Monitor,
   Moon,
@@ -22,8 +23,12 @@ import {
 import type { AgentHealthStatus, ThemePreference } from "@sololab/shared-types";
 import type { MenuStyle } from "./SidebarMenu";
 import type { ChatOptions } from "../stores/useChatOptions";
+import {
+  ArchivedSessions,
+  type ArchivedSessionsProps,
+} from "./ArchivedSessions";
 
-type Tab = "appearance" | "health";
+type Tab = "appearance" | "health" | "archive";
 const themes = [
   ["system", "跟随系统", Monitor],
   ["light", "浅色", Sun],
@@ -31,6 +36,7 @@ const themes = [
 ] as const;
 
 interface SettingsProps {
+  archive: ArchivedSessionsProps;
   menuStyle: MenuStyle;
   onMenuStyle: (value: MenuStyle) => void;
   initial: Tab;
@@ -44,6 +50,7 @@ interface SettingsProps {
 }
 
 export function SettingsDialog({
+  archive,
   menuStyle,
   onMenuStyle,
   initial,
@@ -82,13 +89,23 @@ export function SettingsDialog({
       id: "appearance",
       group: "个人偏好",
       label: "外观",
+      description: "调整颜色模式和右键菜单样式，切换后立即生效。",
       icon: Sun,
       keywords: "颜色模式 浅色 深色 跟随系统 右键菜单样式 应用样式",
+    },
+    {
+      id: "archive",
+      group: "会话管理",
+      label: "已归档会话",
+      description: "Codex 与原生归档同步，其他 CLI 会话仅在 SoloLab 中隐藏。",
+      icon: Archive,
+      keywords: "恢复 取消归档 隐藏 聊天",
     },
     {
       id: "health",
       group: "工作区",
       label: "环境健康",
+      description: "检查本机 CLI 的安装情况和 ACP 连接状态。",
       icon: Stethoscope,
       keywords:
         "CLI ACP 模型 默认 " + agents.map((a) => a.displayName).join(" "),
@@ -100,6 +117,7 @@ export function SettingsDialog({
       .includes(search.trim().toLowerCase()),
   );
   const appearance = tab === "appearance";
+  const currentTab = nav.find((item) => item.id === tab);
   return (
     <Dialog
       open
@@ -153,16 +171,18 @@ export function SettingsDialog({
         </aside>
         <section className="min-w-0 flex-1 overflow-y-auto px-10 py-9 text-[13px]">
           <DialogTitle className="text-[22px]">
-            {appearance ? "外观" : agent ? "添加 ACP" : "环境健康"}
+            {agent ? "添加 ACP" : currentTab?.label}
           </DialogTitle>
-          <DialogDescription className={appearance ? "mt-2 mb-5" : "mt-3 mb-8"}>
-            {appearance
-              ? "调整颜色模式和右键菜单样式，切换后立即生效。"
-              : agent
-                ? "从本机检测到的 CLI 中选择一个，设置新对话使用的模型。"
-                : "检查本机 CLI 的安装情况和 ACP 连接状态。"}
+          <DialogDescription
+            className={tab === "health" ? "mt-3 mb-8" : "mt-2 mb-5"}
+          >
+            {agent
+              ? "从本机检测到的 CLI 中选择一个，设置新对话使用的模型。"
+              : currentTab?.description}
           </DialogDescription>
-          {appearance ? (
+          {tab === "archive" ? (
+            <ArchivedSessions {...archive} />
+          ) : appearance ? (
             <>
               <p className="mb-3 text-oreo-secondary">颜色模式</p>
               <div className="flex gap-3">

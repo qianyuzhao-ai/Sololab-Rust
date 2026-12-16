@@ -77,6 +77,7 @@ pub fn run() {
             add_workspace,
             remove_workspace,
             list_acp_sessions,
+            set_codex_archived,
             load_acp_session,
             upsert_custom_agent,
             remove_custom_agent,

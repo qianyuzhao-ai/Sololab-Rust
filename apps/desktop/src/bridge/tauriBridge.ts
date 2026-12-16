@@ -90,6 +90,10 @@ export const tauriBridge: HostBridge = {
     return invoke<boolean>("remove_workspace", { workspaceId });
   },
 
+  async setCodexArchived(acpSessionId, archived) {
+    return invoke<void>("set_codex_archived", { acpSessionId, archived });
+  },
+
   async listSessions(provider) {
     if (!isTauriRuntime()) return [];
     return invoke<AcpSessionInfo[]>("list_acp_sessions", { provider });

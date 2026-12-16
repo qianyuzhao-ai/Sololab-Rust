@@ -82,6 +82,21 @@ pub struct AcpSessionInfo {
     pub cwd: String,
     pub title: Option<String>,
     pub updated_at: Option<String>,
+    // Flatten only the Codex AIR archive flag for the desktop bridge.
+    #[serde(
+        default,
+        rename(deserialize = "_meta"),
+        deserialize_with = "archive_flag"
+    )]
+    pub archived: bool,
+}
+
+fn archive_flag<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
+    let meta = Value::deserialize(deserializer)?;
+    Ok(meta
+        .pointer("/jetbrains/air/archived")
+        .and_then(Value::as_bool)
+        .unwrap_or(false))
 }
 
 #[derive(Debug, Deserialize)]

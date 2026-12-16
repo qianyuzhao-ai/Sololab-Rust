@@ -85,3 +85,43 @@ async fn paginates_replays_beyond_broadcast_capacity_and_continues_the_native_se
     ));
     manager.close_session(&summary.session_id).await;
 }
+
+#[tokio::test]
+async fn codex_archive_negotiates_air_and_keeps_filter_across_pages() {
+    let mut config = transport();
+    config.args[1] = r#"
+read_request() { IFS= read -r line || exit 1; }
+reply() { printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$1" "$2"; }
+read_request
+case "$line" in *'"sessionIndex"'*) ;; *) exit 1 ;; esac
+reply 1 '{"_meta":{"jetbrains":{"air":{"capabilities":["sessionIndex","sessionArchive"]}}}}'
+read_request
+case "$line" in
+  *session/list*)
+    case "$line" in *'"archived":"all"'*) ;; *) exit 1 ;; esac
+    reply 2 '{"sessions":[{"sessionId":"one","cwd":"/tmp"}],"nextCursor":"more"}'
+    read_request
+    case "$line" in *'"archived":"all"'*'"cursor":"more"'*) ;; *) exit 1 ;; esac
+    reply 3 '{"sessions":[{"sessionId":"two","cwd":"/tmp","_meta":{"jetbrains":{"air":{"archived":true}}}}]}'
+    ;;
+  *"_session/archive"*'"sessionId":"one"'*|*"_session/unarchive"*'"sessionId":"two"'*) reply 2 '{}' ;;
+  *) exit 1 ;;
+esac
+"#.into();
+    let items = AcpSessionManager::list_codex_sessions(&config)
+        .await
+        .unwrap();
+    assert_eq!(items.len(), 2);
+    assert!(!items[0].archived);
+    assert_eq!(serde_json::to_value(&items[1]).unwrap()["archived"], true);
+    AcpSessionManager::set_codex_archived(&config, "one", true)
+        .await
+        .unwrap();
+    AcpSessionManager::set_codex_archived(&config, "two", false)
+        .await
+        .unwrap();
+    let err = AcpSessionManager::set_codex_archived(&transport(), "one", true)
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("不支持原生归档"));
+}

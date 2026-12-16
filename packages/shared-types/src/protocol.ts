@@ -37,6 +37,7 @@ export interface WorkspaceProject {
 }
 
 export interface AcpSessionInfo {
+  archived?: boolean;
   sessionId: string;
   cwd: string;
   title: string | null;

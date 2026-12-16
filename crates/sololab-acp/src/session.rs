@@ -114,6 +114,34 @@ impl AcpSessionManager {
     pub async fn list_sessions(
         config: &AcpTransportConfig,
     ) -> Result<Vec<AcpSessionInfo>, TransportError> {
+        Self::history_request(config, false, None).await
+    }
+
+    pub async fn list_codex_sessions(
+        config: &AcpTransportConfig,
+    ) -> Result<Vec<AcpSessionInfo>, TransportError> {
+        Self::history_request(config, true, None).await
+    }
+
+    pub async fn set_codex_archived(
+        config: &AcpTransportConfig,
+        session_id: &str,
+        archived: bool,
+    ) -> Result<(), TransportError> {
+        Self::history_request(config, true, Some((session_id, archived))).await?;
+        Ok(())
+    }
+
+    async fn history_request(
+        config: &AcpTransportConfig,
+        codex: bool,
+        change: Option<(&str, bool)>,
+    ) -> Result<Vec<AcpSessionInfo>, TransportError> {
+        let method = match change {
+            Some((_, true)) => "_session/archive",
+            Some((_, false)) => "_session/unarchive",
+            None => "session/list",
+        };
         let process = AcpProcessTransport::spawn(
             config,
             Arc::new(|method: String, _: Option<Value>| async move {
@@ -122,13 +150,38 @@ impl AcpSessionManager {
             Arc::new(|_: String, _: Option<Value>| {}),
         )?;
         let result = tokio::time::timeout(Duration::from_secs(45), async {
-            let _: InitializeResult = process
-                .channel
-                .request("initialize", &InitializeParams::default())
-                .await?;
+            let mut init = json!(InitializeParams::default());
+            if codex {
+                init["clientCapabilities"]["_meta"] = json!({
+                    "jetbrains": {"air": {"version": 1, "capabilities": ["sessionIndex"]}}
+                });
+            }
+            let handshake: Value = process.channel.request("initialize", &init).await?;
+            let supports_archive = codex
+                && handshake
+                    .pointer("/_meta/jetbrains/air/capabilities")
+                    .and_then(Value::as_array)
+                    .is_some_and(|caps| caps.iter().any(|cap| cap == "sessionArchive"));
+            if let Some((id, _)) = change {
+                if !supports_archive {
+                    return Err(TransportError::Rpc {
+                        code: -32601,
+                        reason: None,
+                        message: "当前 codex-acp 不支持原生归档，请更新适配器".into(),
+                    });
+                }
+                let _: Value = process
+                    .channel
+                    .request(method, &json!({"sessionId": id}))
+                    .await?;
+                return Ok(Vec::new());
+            }
             let mut sessions = Vec::new();
             let mut cursors = HashSet::new();
             let mut params = json!({});
+            if supports_archive {
+                params["_meta"] = json!({"jetbrains":{"air":{"list":{"archived":"all"}}}});
+            }
             loop {
                 let page: SessionListPage =
                     process.channel.request("session/list", &params).await?;
@@ -143,14 +196,14 @@ impl AcpSessionManager {
                         message: "CLI 返回重复的会话分页游标".into(),
                     });
                 }
-                params = json!({"cursor": cursor});
+                params["cursor"] = json!(cursor);
             }
             Ok(sessions)
         })
         .await;
         process.terminate().await;
         result.map_err(|_| TransportError::Timeout {
-            method: "session/list".into(),
+            method: method.into(),
         })?
     }
 

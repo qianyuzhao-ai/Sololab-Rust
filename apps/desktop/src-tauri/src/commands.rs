@@ -159,12 +159,24 @@ pub fn remove_workspace(
 pub async fn list_acp_sessions(provider: AgentProviderId) -> Result<Vec<AcpSessionInfo>, String> {
     let agent = builtin_agent(&provider)?;
     let config = build_transport_for_agent(&agent, None, HashMap::new())?;
-    let mut sessions = AcpSessionManager::list_sessions(&config)
-        .await
-        .map_err(|e| e.to_string())?;
+    let mut sessions = if provider == AgentProviderId::Codex {
+        AcpSessionManager::list_codex_sessions(&config).await
+    } else {
+        AcpSessionManager::list_sessions(&config).await
+    }
+    .map_err(|e| e.to_string())?;
     let preview = LocalStore::default_data_dir().join("chats/preview");
     sessions.retain(|s| !s.session_id.is_empty() && std::path::Path::new(&s.cwd) != preview);
     Ok(sessions)
+}
+
+#[tauri::command]
+pub async fn set_codex_archived(acp_session_id: String, archived: bool) -> Result<(), String> {
+    let agent = builtin_agent(&AgentProviderId::Codex)?;
+    let config = build_transport_for_agent(&agent, None, HashMap::new())?;
+    AcpSessionManager::set_codex_archived(&config, &acp_session_id, archived)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 fn builtin_agent(provider: &AgentProviderId) -> Result<AgentHealthStatus, String> {

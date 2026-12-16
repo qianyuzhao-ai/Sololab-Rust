@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { TooltipProvider } from "@sololab/ui";
 import { SettingsDialog } from "./views/SettingsDialog";
 import { tauriBridge } from "./bridge/tauriBridge";
@@ -18,6 +18,38 @@ export function App() {
   const [settings, setSettings] = useState<"appearance" | "health" | null>(
     null,
   );
+  const [notice, setNotice] = useState<{
+    text: string;
+    undo: string[];
+    error: boolean;
+  }>();
+  useEffect(() => {
+    if (!notice || notice.error) return;
+    const timer = window.setTimeout(() => setNotice(undefined), 6000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
+  async function archive(ids: string[], archived = true) {
+    setNotice(undefined);
+    try {
+      const { done, failures } = await wb.changeArchive(ids, archived);
+      const result = done.length
+        ? (archived ? "已归档" : "已恢复") + " " + done.length + " 个会话"
+        : "";
+      const error = failures.length
+        ? failures.length + " 个失败，" + failures[0]
+        : "";
+      if (result || error)
+        setNotice({
+          text: [result, error].filter(Boolean).join("。"),
+          undo: archived ? done : [],
+          error: !!error,
+        });
+    } catch (error) {
+      setNotice({ text: String(error), undo: [], error: true });
+    }
+  }
+
   async function openProject(path?: string) {
     const ws = path
       ? await wb.addWorkspaceByPath(path)
@@ -49,6 +81,9 @@ export function App() {
           onToggleOpen={() => setSidebarOpen((v) => !v)}
           open={sidebarOpen}
           sessions={wb.orderedSessions}
+          archivedSessions={wb.archivedSessions}
+          archiveBusy={wb.archiveBusy}
+          onArchive={archive}
           workspaces={wb.workspaces}
         />
 
@@ -102,9 +137,48 @@ export function App() {
           terminals={wb.activeSession?.terminals ?? {}}
         />
 
+        {!settings && (notice || wb.archiveBusy) && (
+          <div
+            role="status"
+            className="fixed bottom-5 left-1/2 z-50 flex max-w-[70vw] -translate-x-1/2 items-center gap-3 rounded-xl border border-oreo-border bg-oreo-surface px-4 py-2.5 text-[13px] shadow-lg"
+          >
+            <span className="line-clamp-3 break-all" title={notice?.text}>
+              {notice?.text ?? "正在处理归档…"}
+            </span>
+            {!!notice?.undo.length && (
+              <button
+                className="shrink-0 cursor-pointer font-medium underline"
+                onClick={() => void archive(notice.undo, false)}
+              >
+                撤销
+              </button>
+            )}
+            {notice && (
+              <button
+                className="cursor-pointer text-oreo-secondary"
+                aria-label="关闭提示"
+                onClick={() => setNotice(undefined)}
+              >
+                ×
+              </button>
+            )}
+          </div>
+        )}
         {settings && (
           <SettingsDialog
             initial={settings}
+            archive={{
+              sessions: wb.archivedSessions,
+              projects: wb.workspaces,
+              busy: wb.archiveBusy,
+              refresh: wb.refreshSessions,
+              syncing: wb.syncing,
+              syncError: wb.syncError,
+              restore: async (id) => {
+                const { failures } = await wb.changeArchive([id], false);
+                if (failures.length) throw new Error(failures[0]);
+              },
+            }}
             menuStyle={menuStyle}
             onMenuStyle={(value) => {
               setMenuStyle(value);

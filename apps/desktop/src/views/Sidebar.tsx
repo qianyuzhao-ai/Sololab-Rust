@@ -33,9 +33,9 @@ import {
   Input,
   ScrollShadow,
   cn,
-  providerKey,
 } from "@sololab/ui";
 import type { WorkspaceProject } from "@sololab/shared-types";
+import { canArchive, sessionKey } from "../stores/sessionArchive";
 import type { SessionViewModel } from "../stores/workbenchStore";
 
 import { isTauriRuntime } from "../bridge/tauriBridge";
@@ -53,6 +53,9 @@ export interface SidebarProps {
   onToggleOpen: () => void;
   workspaces: WorkspaceProject[];
   sessions: SessionViewModel[];
+  archivedSessions: SessionViewModel[];
+  archiveBusy: boolean;
+  onArchive: (ids: string[]) => void;
   activeSessionId: string | null;
   onStartNewChat: () => void;
   onPickWorkspace: () => void;
@@ -69,7 +72,7 @@ export interface SidebarProps {
 const PINS_KEY = "sololab-sidebar-pins";
 
 function sessionPinKey(session: SessionViewModel) {
-  return JSON.stringify([providerKey(session.provider), session.acpSessionId]);
+  return sessionKey(session.provider, session.acpSessionId);
 }
 
 function readPins(): Set<string> {
@@ -82,8 +85,6 @@ function readPins(): Set<string> {
   }
   return new Set();
 }
-
-const archiveSessionItem = { label: "归档", icon: ArchiveIcon };
 
 const WIDTH_KEY = "sololab-sidebar-width";
 const DEFAULT_WIDTH = 248;
@@ -201,6 +202,9 @@ export function Sidebar({
   onToggleOpen,
   workspaces,
   sessions,
+  archivedSessions,
+  archiveBusy,
+  onArchive,
   activeSessionId,
   onStartNewChat,
   onPickWorkspace,
@@ -256,6 +260,17 @@ export function Sidebar({
       next.add(key);
       setPinnedOpen(true);
     }
+    savePins(next);
+  }
+
+  useEffect(() => {
+    if (!pins.size) return;
+    const next = new Set(pins);
+    for (const session of archivedSessions) next.delete(sessionPinKey(session));
+    if (next.size !== pins.size) savePins(next);
+  }, [archivedSessions, pins]);
+
+  function savePins(next: Set<string>) {
     setPins(next);
     try {
       localStorage.setItem(PINS_KEY, JSON.stringify([...next]));
@@ -300,6 +315,17 @@ export function Sidebar({
     setContext(target);
   }
 
+  function archiveSessionItem(session: SessionViewModel) {
+    return {
+      label: "归档",
+      icon: ArchiveIcon,
+      action:
+        !archiveBusy && canArchive(session)
+          ? () => onArchive([session.id])
+          : undefined,
+    };
+  }
+
   function sessionActions(session: SessionViewModel): SidebarMenuEntry[] {
     const destinations = workspaces.filter(
       (ws) => ws.id !== session.workspaceId,
@@ -323,18 +349,45 @@ export function Sidebar({
         ),
       },
       null,
-      archiveSessionItem,
+      archiveSessionItem(session),
       { label: "永久删除", icon: Trash2Icon, destructive: true },
     ];
   }
 
   function projectActions(ws: WorkspaceProject): SidebarMenuEntry[] {
+    const rows = sessions.filter((s) => s.workspaceId === ws.id);
+    const eligible = rows.filter(canArchive);
+    const skipped = rows.length - eligible.length;
     return [
       pinMenuItem(ws.id),
       null,
       { label: "在 Finder 中显示", icon: FolderOpenIcon },
       null,
-      { label: "归档项目下的所有聊天", icon: ArchiveIcon },
+      {
+        label: "归档项目下的所有聊天",
+        icon: ArchiveIcon,
+        action:
+          !archiveBusy && eligible.length
+            ? () => {
+                const note = skipped
+                  ? "另有 " + skipped + " 个忙碌或不支持的会话将跳过。"
+                  : "";
+                if (
+                  window.confirm(
+                    "归档「" +
+                      ws.name +
+                      "」下的 " +
+                      eligible.length +
+                      " 个会话？" +
+                      note +
+                      "\nCodex 会同步原生归档，其他 CLI 仅在 SoloLab 中隐藏。",
+                  )
+                ) {
+                  onArchive(eligible.map((s) => s.id));
+                }
+              }
+            : undefined,
+      },
       null,
       {
         label: "移除项目",
@@ -357,7 +410,7 @@ export function Sidebar({
     const pinKey = sessionPinKey(session);
     const actions: NonNullable<SidebarMenuEntry>[] = [
       pinMenuItem(pinKey),
-      archiveSessionItem,
+      archiveSessionItem(session),
     ];
     const selected = session.id === activeSessionId;
     const waiting = session.pendingPermissions.length > 0;

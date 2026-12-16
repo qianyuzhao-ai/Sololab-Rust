@@ -58,6 +58,7 @@ export interface HostBridge {
     customName?: string,
   ): Promise<WorkspaceProject>;
   removeWorkspace(workspaceId: string): Promise<boolean>;
+  setCodexArchived(acpSessionId: string, archived: boolean): Promise<void>;
   listSessions(provider: AgentProviderId): Promise<AcpSessionInfo[]>;
   loadSession(provider: AgentProviderId, sessionId: string, acpSessionId: string, cwd: string): Promise<LoadedSession>;
 

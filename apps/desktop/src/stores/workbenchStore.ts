@@ -1,3 +1,4 @@
+import { archiveTime, canArchive, setHidden } from "./sessionArchive";
 import { useChatOptions } from "./useChatOptions";
 import {
   useCallback,
@@ -41,6 +42,7 @@ export interface SessionViewModel {
   acpSessionId: string;
   readOnly?: boolean;
   indexed?: boolean;
+  archivedAt?: number;
   stale?: boolean;
   workspaceId: string | null;
   cwd: string;
@@ -114,9 +116,10 @@ type Action =
   | {
       type: "SYNC_SESSIONS";
       provider: AgentProviderId;
-      items: AcpSessionInfo[];
+      items: (AcpSessionInfo & { archivedAt: number })[];
       completedId?: string;
     }
+  | { type: "ARCHIVE_CHANGED"; id: string; archivedAt: number }
   | { type: "LOAD_START"; sessionId: string }
   | { type: "LOAD_SUCCESS"; result: LoadedSession }
   | { type: "LOAD_FAILED"; sessionId: string; message: string }
@@ -589,6 +592,18 @@ function reducer(state: WorkbenchState, action: Action): WorkbenchState {
       };
     }
 
+    case "ARCHIVE_CHANGED": {
+      const session = state.sessions[action.id];
+      if (!session) return state;
+      return {
+        ...state,
+        sessions: {
+          ...state.sessions,
+          [action.id]: { ...session, archivedAt: action.archivedAt },
+        },
+      };
+    }
+
     case "SYNC_SESSIONS": {
       const sessions = { ...state.sessions };
       const provider = action.provider;
@@ -621,10 +636,20 @@ function reducer(state: WorkbenchState, action: Action): WorkbenchState {
             prior?.title ||
             providerDisplayName(provider) + " 会话",
           indexed: true,
+          // Codex reports archive state, not the time of the operation.
+          archivedAt:
+            provider === "codex" && item.archivedAt && prior?.archivedAt
+              ? prior.archivedAt
+              : item.archivedAt,
           updatedAt,
         };
         if (prior) {
-          if (prior.runningTurn || prior.starting) continue;
+          if (
+            prior.runningTurn ||
+            prior.starting ||
+            prior.pendingPermissions.length
+          )
+            continue;
           const changed =
             action.completedId !== id &&
             (prior.live || prior.readOnly) &&
@@ -1003,6 +1028,9 @@ export function useWorkbenchController(bridge: HostBridge) {
   const [state, dispatch] = useReducer(reducer, initialState);
   const options = useChatOptions(bridge, state.agents);
   const navigation = useRef(0);
+  const archiveLocks = useRef(new Set<string>());
+  const codexRevision = useRef(0);
+  const [archiveBusy, setArchiveBusy] = useState(false);
   const syncing = useRef(new Map<string, Promise<void>>());
   const [syncErrors, setSyncErrors] = useState<Record<string, string>>({});
   const [syncCount, setSyncCount] = useState(0);
@@ -1015,7 +1043,15 @@ export function useWorkbenchController(bridge: HostBridge) {
       const task = (async () => {
         if (pending) await pending;
         try {
-          const items = await bridge.listSessions(provider);
+          const revision = codexRevision.current;
+          const listed = await bridge.listSessions(provider);
+          // Never let an older index response overwrite a completed native change.
+          if (provider === "codex" && revision !== codexRevision.current)
+            return;
+          const items = listed.map((item) => ({
+            ...item,
+            archivedAt: archiveTime(provider, item),
+          }));
           dispatch({ type: "SYNC_SESSIONS", provider, items, completedId });
           setSyncErrors((errors) => ({ ...errors, [provider]: "" }));
         } catch (error) {
@@ -1204,6 +1240,8 @@ export function useWorkbenchController(bridge: HostBridge) {
     async (session: SessionViewModel) => {
       const { id, provider, acpSessionId, cwd } = session;
       if (
+        archiveLocks.current.has(id) ||
+        session.archivedAt ||
         restoring.current.has(id) ||
         session.runningTurn ||
         session.starting ||
@@ -1235,11 +1273,60 @@ export function useWorkbenchController(bridge: HostBridge) {
   );
 
   useEffect(() => {
-    if (activeSession?.stale) void restore(activeSession);
+    if (activeSession?.archivedAt) {
+      newChat(activeSession.workspaceId);
+    } else if (activeSession?.stale) void restore(activeSession);
   }, [activeSession, restore]);
+
+  const latestSessions = useRef(state.sessions);
+  latestSessions.current = state.sessions;
+  async function changeArchive(ids: string[], archived: boolean) {
+    if (archiveLocks.current.size) throw new Error("正在处理其他归档请求");
+    const done: string[] = [];
+    const failures: string[] = [];
+    archiveLocks.current = new Set(ids);
+    setArchiveBusy(true);
+    try {
+      for (const id of ids) {
+        const session = latestSessions.current[id];
+        if (!session || !!session.archivedAt === archived) continue;
+        if (!canArchive(session) || restoring.current.has(id)) {
+          failures.push(session.title + "：会话正在使用");
+          continue;
+        }
+        try {
+          if (session.provider === "codex") {
+            if (session.live) await bridge.closeSession(id);
+            await bridge.setCodexArchived(session.acpSessionId, archived);
+            codexRevision.current++;
+          } else {
+            setHidden(session, archived);
+          }
+          dispatch({
+            type: "ARCHIVE_CHANGED",
+            id,
+            archivedAt: archived ? Date.now() : 0,
+          });
+          done.push(id);
+        } catch (error) {
+          failures.push(session.title + "：" + String(error));
+        }
+      }
+    } finally {
+      archiveLocks.current.clear();
+      setArchiveBusy(false);
+    }
+    return { done, failures };
+  }
 
   const selectSession = useCallback(
     (sessionId: string | null) => {
+      if (
+        sessionId &&
+        (archiveLocks.current.has(sessionId) ||
+          state.sessions[sessionId]?.archivedAt)
+      )
+        return;
       navigation.current++;
       dispatch({ type: "SELECT_SESSION", sessionId });
       const session = sessionId && state.sessions[sessionId];
@@ -1279,7 +1366,11 @@ export function useWorkbenchController(bridge: HostBridge) {
 
       if (
         activeSession &&
-        (!activeSession.live || activeSession.starting || activeSession.stale)
+        (archiveLocks.current.has(activeSession.id) ||
+          activeSession.archivedAt ||
+          !activeSession.live ||
+          activeSession.starting ||
+          activeSession.stale)
       )
         return false;
       let targetSessionId = activeSession?.id ?? null;
@@ -1480,13 +1571,18 @@ export function useWorkbenchController(bridge: HostBridge) {
     [bridge],
   );
 
-  const orderedSessions = useMemo(
-    () =>
-      Object.values(state.sessions).sort(
-        (a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt),
-      ),
-    [state.sessions],
-  );
+  const { orderedSessions, archivedSessions } = useMemo(() => {
+    const orderedSessions: SessionViewModel[] = [];
+    const archivedSessions: SessionViewModel[] = [];
+    for (const session of Object.values(state.sessions)) {
+      (session.archivedAt ? archivedSessions : orderedSessions).push(session);
+    }
+    orderedSessions.sort(
+      (a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt),
+    );
+    archivedSessions.sort((a, b) => (b.archivedAt ?? 0) - (a.archivedAt ?? 0));
+    return { orderedSessions, archivedSessions };
+  }, [state.sessions]);
 
   const allPendingPermissions = useMemo(
     () => orderedSessions.flatMap((s) => s.pendingPermissions),
@@ -1498,6 +1594,9 @@ export function useWorkbenchController(bridge: HostBridge) {
     activeWorkspace,
     activeSession,
     orderedSessions,
+    archivedSessions,
+    archiveBusy,
+    changeArchive,
     allPendingPermissions,
     refreshAgents,
     updateOneAgent,
