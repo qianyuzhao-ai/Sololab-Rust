@@ -31,6 +31,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
   Input,
+  ScrollShadow,
   cn,
   providerKey,
 } from "@sololab/ui";
@@ -559,8 +560,10 @@ export function Sidebar({
             ))}
           </nav>
 
-          {/* Scrollable Projects & Recent Sections */}
-          <div className="sl-code-scroll flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
+          <ScrollShadow
+            className="sl-code-scroll flex-1"
+            contentClassName="flex flex-col gap-4"
+          >
             {(pinnedProjects.length > 0 || pinnedSessions.length > 0) && (
               <section className="flex flex-col gap-0.5">
                 <div className="flex h-7 items-center pr-2.5">
@@ -575,7 +578,7 @@ export function Sidebar({
               </section>
             )}
             <section className="flex flex-col gap-0.5">
-              <div className="flex h-7 items-center pr-2.5">
+              <div className="group/header flex h-7 items-center pr-2.5">
                 <GroupToggle
                   label="项目"
                   expanded={projectsOpen}
@@ -585,7 +588,7 @@ export function Sidebar({
                   <DropdownMenuTrigger asChild>
                     <Button
                       aria-label="添加本地项目"
-                      className="size-5 rounded-[5px] text-oreo-tertiary hover:bg-oreo-subtle hover:text-foreground"
+                      className="size-5 rounded-[5px] text-oreo-tertiary hover:bg-oreo-subtle hover:text-foreground opacity-0 group-hover/header:opacity-100 focus-visible:opacity-100"
                       size="icon-xs"
                       title="添加本地项目"
                       type="button"
@@ -650,7 +653,7 @@ export function Sidebar({
               {projectsOpen && projects.map(renderProject)}
             </section>
             <section className="flex flex-col gap-0.5">
-              <div className="flex h-7 items-center pr-2.5 text-oreo-tertiary">
+              <div className="group/header flex h-7 items-center pr-2.5 text-oreo-tertiary">
                 <GroupToggle
                   label="最近"
                   expanded={recentOpen}
@@ -659,7 +662,7 @@ export function Sidebar({
                 <Button
                   size="icon-xs"
                   variant="ghost"
-                  className="ml-auto"
+                  className="ml-auto opacity-0 disabled:opacity-0 group-hover/header:opacity-100 group-hover/header:disabled:opacity-45 focus-visible:opacity-100"
                   aria-label="同步 CLI 会话"
                   title={syncError || "同步 CLI 会话"}
                   disabled={syncing}
@@ -692,7 +695,7 @@ export function Sidebar({
                   </span>
                 ))}
             </section>
-          </div>
+          </ScrollShadow>
         </div>
         <button
           onClick={onSettings}

@@ -603,8 +603,13 @@ function reducer(state: WorkbenchState, action: Action): WorkbenchState {
         seen.add(item.sessionId);
         const prior = existing.get(item.sessionId);
         const id = prior?.id ?? providerKey(provider) + ":" + item.sessionId;
+        // CLI indexes can lag behind a live turn. Keep the newest known activity.
+        const previousTime = prior ? Date.parse(prior.updatedAt) : 0;
+        const listedTime = item.updatedAt ? Date.parse(item.updatedAt) : NaN;
         const updatedAt =
-          item.updatedAt || prior?.updatedAt || new Date(0).toISOString();
+          item.updatedAt && listedTime > previousTime
+            ? item.updatedAt
+            : (prior?.updatedAt ?? new Date(0).toISOString());
         const metadata = {
           id,
           provider,
@@ -624,8 +629,7 @@ function reducer(state: WorkbenchState, action: Action): WorkbenchState {
             action.completedId !== id &&
             (prior.live || prior.readOnly) &&
             prior.indexed &&
-            (prior.cwd !== item.cwd ||
-              Date.parse(updatedAt) > Date.parse(prior.updatedAt));
+            (prior.cwd !== item.cwd || listedTime > previousTime);
           sessions[id] = {
             ...prior,
             ...metadata,
