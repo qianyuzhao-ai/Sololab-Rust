@@ -1,4 +1,3 @@
-import { ShieldCheckIcon, ChevronDownIcon } from "lucide-react";
 import type { PromptComposerProps } from "../PromptComposer";
 import type { ThinkingEffortLevel } from "@sololab/shared-types";
 import { Badge } from "../../ui/badge";
@@ -41,7 +40,7 @@ export function ModelSelector({
     agents.find((a) => providerKey(a.provider) === pKey)?.displayName ??
     providerDisplayName(provider);
   return (
-    <div className="flex min-w-0 items-center gap-1">
+    <div className="flex min-w-0 items-center gap-[18px]">
       {/* 1. Left Segment: CLI Engine Picker */}
       <DropdownMenu>
         <DropdownMenuTrigger
@@ -50,20 +49,16 @@ export function ModelSelector({
         >
           <button
             aria-label="切换 Coding CLI"
-            className="inline-flex h-[26px] cursor-pointer items-center justify-center rounded-[6px] px-1.5 transition-colors hover:bg-oreo-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20"
+            className="-mx-1 inline-flex h-6 shrink-0 cursor-pointer items-center justify-center rounded-[6px] px-1 transition-colors hover:bg-oreo-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20"
             title={`当前 CLI: ${providerDisplayName(provider)}`}
             type="button"
           >
             <CliBrandLogo provider={provider} size={15} />
-            <span className="mx-1.5 max-w-32 truncate text-[13px] font-medium">
-              {name}
-            </span>
-            <ChevronDownIcon size={13} />
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent
           align="start"
-          sideOffset={98}
+          sideOffset={8}
           className="w-[232px]"
           side="top"
         >
@@ -102,7 +97,6 @@ export function ModelSelector({
       </DropdownMenu>
 
       {/* 2. Middle Segment: Model + Thinking Effort (Cascading Submenu) */}
-      <span className="h-3.5 w-px bg-oreo-border" />
       <DropdownMenu
         onOpenChange={(open) => {
           if (open) onLoadOptions?.();
@@ -114,18 +108,22 @@ export function ModelSelector({
         >
           <button
             aria-label="选择模型与思考强度"
-            className="inline-flex h-[26px] min-w-0 cursor-pointer items-center gap-1.5 rounded-[6px] px-1.5 text-[13px] leading-4 whitespace-nowrap transition-colors hover:bg-oreo-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20"
+            className="-mx-1 inline-flex h-6 min-w-0 cursor-pointer items-center gap-[5px] rounded-[6px] px-1 whitespace-nowrap transition-colors hover:bg-oreo-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20"
             type="button"
           >
             <span className="truncate font-medium text-foreground">
               {activeModel?.name ?? currentModelId ?? "默认模型"}
             </span>
-            <ChevronDownIcon size={13} />
+            {activeModel?.supportsThinkingEffort && (
+              <span className="font-normal text-oreo-tertiary capitalize">
+                {thinkingEffort}
+              </span>
+            )}
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent
           align="start"
-          sideOffset={98}
+          sideOffset={8}
           className="w-[232px]"
           side="top"
         >
@@ -197,7 +195,7 @@ export function ModeSelector({
 }: PromptComposerProps) {
   const activeMode = modes.find((m) => m.id === currentModeId) ?? modes[0];
   return (
-    <div className="ml-auto">
+    <div className="-mx-1 min-w-0 max-w-[35%] shrink-0">
       <DropdownMenu
         onOpenChange={(open) => {
           if (open) onLoadOptions?.();
@@ -209,17 +207,10 @@ export function ModeSelector({
         >
           <button
             aria-label="选择 Agent 权限模式"
-            className="inline-flex h-[26px] shrink-0 cursor-pointer items-center gap-1 rounded-[6px] px-1.5 text-xs leading-4 font-medium whitespace-nowrap text-oreo-secondary transition-colors hover:bg-oreo-subtle hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20"
+            className="flex h-6 max-w-full cursor-pointer items-center rounded-md px-1 hover:bg-oreo-subtle focus-visible:ring-2 focus-visible:ring-ring/20"
             type="button"
           >
-            <ShieldCheckIcon
-              className="size-[13px] text-oreo-secondary"
-              strokeWidth={1.75}
-            />
-            <span className="hidden @[420px]:inline max-w-24 truncate">
-              {activeMode?.name ?? "默认权限"}
-            </span>
-            <ChevronDownIcon size={13} />
+            <span className="truncate">{activeMode?.name ?? "默认权限"}</span>
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-72" side="top">

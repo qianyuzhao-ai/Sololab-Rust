@@ -21,7 +21,7 @@ export function PromptStatus({
   ).length;
   const hasActivePlan = planEntries.some((e) => e.status === "in_progress");
   return (
-    <div className="-mb-4 flex w-full flex-col gap-2 rounded-t-oreo-card-md border border-oreo-border-subtle bg-oreo-elevated px-[11px] pt-[11px] pb-[27px] shadow-oreo-default">
+    <div className="flex w-full flex-col gap-2 rounded-2xl border border-oreo-border-subtle bg-oreo-elevated p-[11px]">
       <button
         className="flex w-full cursor-pointer items-center gap-1.5 border-none bg-transparent p-0 text-left focus-visible:outline-status-progress"
         aria-expanded={tasksExpanded}

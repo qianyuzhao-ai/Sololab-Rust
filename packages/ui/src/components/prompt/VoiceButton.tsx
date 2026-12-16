@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Mic } from "lucide-react";
+import mic from "./icons/mic.svg";
+import recordingIcon from "./icons/recording.svg";
 import { Button } from "../../ui/button";
 
 interface Recognizer {
@@ -11,39 +12,47 @@ interface Recognizer {
   onresult:
     | ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void)
     | null;
-  onerror: (() => void) | null;
+  onerror: ((event: { error: string }) => void) | null;
   onend: (() => void) | null;
 }
 
-export function VoiceButton({
-  insert,
-  report,
-}: {
-  insert: (value: string) => void;
-  report: (value: string) => void;
-}) {
-  const api = window as Window & {
-    SpeechRecognition?: new () => Recognizer;
-    webkitSpeechRecognition?: new () => Recognizer;
-  };
-  const Speech = api.SpeechRecognition ?? api.webkitSpeechRecognition;
-  const [recording, setRecording] = useState(false);
+function abort(rec: Recognizer) {
+  rec.onend = rec.onerror = rec.onresult = null;
+  rec.abort();
+}
+
+export function useDictation(
+  insert: (text: string) => void,
+  report: (message: string) => void,
+) {
   const current = useRef<Recognizer | null>(null);
+  const [phase, setPhase] = useState<"idle" | "recording" | "transcribing">(
+    "idle",
+  );
   useEffect(
     () => () => {
-      const r = current.current;
-      if (r) {
-        r.onend = r.onerror = r.onresult = null;
-        r.abort();
-      }
+      if (current.current) abort(current.current);
     },
     [],
   );
+
+  function cancel() {
+    if (current.current) abort(current.current);
+    current.current = null;
+    setPhase("idle");
+  }
+
   function toggle() {
     if (current.current) {
+      setPhase("transcribing");
       current.current.stop();
       return;
     }
+    const api = window as Window & {
+      SpeechRecognition?: new () => Recognizer;
+      webkitSpeechRecognition?: new () => Recognizer;
+    };
+    const Speech = api.SpeechRecognition ?? api.webkitSpeechRecognition;
     if (!Speech || !("processLocally" in Speech.prototype)) {
       report("此环境不支持本地语音识别，请使用系统听写。");
       return;
@@ -52,20 +61,75 @@ export function VoiceButton({
       const rec = new Speech();
       rec.lang = navigator.language;
       rec.processLocally = true;
-      rec.onresult = (e) => insert(e.results[0][0].transcript);
-      rec.onerror = () => report("无法转写，请检查麦克风权限和本地语言包。");
+      let transcript = "";
+      rec.onresult = (event) => {
+        transcript = Array.from(
+          event.results,
+          (result) => result[0].transcript,
+        ).join("");
+      };
+      rec.onerror = ({ error }) => {
+        cancel();
+        report(
+          error === "not-allowed"
+            ? "需要麦克风权限才能使用语音输入。"
+            : error === "no-speech"
+              ? "没有识别到声音，请检查输入设备。"
+              : "无法转写，请检查麦克风权限和本地语言包。",
+        );
+      };
       rec.onend = () => {
         current.current = null;
-        setRecording(false);
+        setPhase("idle");
+        if (transcript.trim()) insert(transcript);
+        else report("没有识别到声音，请检查输入设备。");
       };
       rec.start();
       current.current = rec;
-      setRecording(true);
+      setPhase("recording");
     } catch {
       report("无法启动语音输入，请使用系统听写。");
     }
   }
-  if (!Speech || !("processLocally" in Speech.prototype)) return null;
+  return { phase, toggle, cancel };
+}
+
+type Dictation = ReturnType<typeof useDictation>;
+
+export function VoiceStatus({ phase, toggle, cancel }: Dictation) {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    if (phase !== "recording") return;
+    const start = Date.now();
+    const timer = window.setInterval(
+      () => setSeconds(Math.floor((Date.now() - start) / 1000)),
+      1000,
+    );
+    return () => window.clearInterval(timer);
+  }, [phase]);
+  const time = [Math.floor(seconds / 60), seconds % 60]
+    .map((n) => String(n).padStart(2, "0"))
+    .join(":");
+  return (
+    <div className="flex items-center gap-2 rounded-2xl bg-oreo-elevated px-3 py-2 text-xs font-medium">
+      <img alt="" src={recordingIcon} />
+      <span role="status" className="mr-auto tabular-nums">
+        {phase === "recording" ? `正在录音　${time}` : "正在转写…"}
+      </span>
+      <Button type="button" size="xs" variant="outline" onClick={cancel}>
+        取消
+      </Button>
+      {phase === "recording" && (
+        <Button type="button" size="xs" variant="outline" onClick={toggle}>
+          完成录音
+        </Button>
+      )}
+    </div>
+  );
+}
+
+export function VoiceButton({ phase, toggle }: Dictation) {
+  const recording = phase === "recording";
   return (
     <Button
       type="button"
@@ -73,14 +137,19 @@ export function VoiceButton({
       size="icon"
       aria-label={recording ? "结束录音" : "语音输入"}
       aria-pressed={recording}
+      disabled={phase === "transcribing"}
       onClick={toggle}
       className={
         recording
           ? "rounded-full bg-status-progress-subtle text-status-progress ring-4 ring-status-progress/10"
-          : "rounded-full text-foreground opacity-0 group-hover/input:opacity-100 group-focus-within/input:opacity-100"
+          : "rounded-full text-foreground"
       }
     >
-      <Mic strokeWidth={1.55} />
+      <img
+        src={recording ? recordingIcon : mic}
+        alt=""
+        className={recording ? undefined : "dark:invert"}
+      />
     </Button>
   );
 }

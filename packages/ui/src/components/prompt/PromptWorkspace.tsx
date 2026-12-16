@@ -1,4 +1,4 @@
-import { Folder, GitBranch, ChevronDown, FolderOpen } from "lucide-react";
+import { Folder, GitBranch, FolderOpen } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -6,6 +6,8 @@ import {
   DropdownMenuItem,
   DropdownMenuLabel,
 } from "../../ui/dropdown-menu";
+import folder from "./icons/folder.svg";
+import branch from "./icons/branch.svg";
 import type { ProjectContext, WorkspaceProject } from "@sololab/shared-types";
 
 export interface WorkspaceControls {
@@ -26,16 +28,15 @@ export function PromptWorkspace({
   selectBranch,
 }: WorkspaceControls) {
   return (
-    <div className="flex min-w-0 items-center gap-2 text-[12.5px] text-oreo-secondary">
+    <div className="flex h-[18px] min-w-0 items-center gap-4 px-3 text-[13px] leading-[18px] font-medium">
       <DropdownMenu>
         <DropdownMenuTrigger
           disabled={locked}
-          className="flex h-8 min-w-0 enabled:cursor-pointer items-center gap-1.5 rounded-lg px-1 hover:bg-oreo-hover"
+          className="-mx-1 flex h-6 min-w-0 enabled:cursor-pointer items-center gap-1.5 rounded-lg px-1 hover:bg-oreo-hover"
           title={project?.rootPath}
         >
-          <Folder size={16} className="shrink-0 text-oreo-secondary" />
+          <img src={folder} alt="" className="shrink-0 dark:invert" />
           <span className="truncate">{project?.name ?? "无项目"}</span>
-          {!locked && <ChevronDown size={13} />}
         </DropdownMenuTrigger>
         <DropdownMenuContent
           side="top"
@@ -64,36 +65,32 @@ export function PromptWorkspace({
         </DropdownMenuContent>
       </DropdownMenu>
       {context?.branch && (
-        <>
-          <span className="h-3.5 w-px bg-oreo-border" />
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              disabled={!selectBranch || !context.branches.length}
-              className="flex h-8 min-w-0 items-center gap-1.5 rounded-lg px-1 enabled:cursor-pointer hover:bg-oreo-hover"
-            >
-              <GitBranch className="shrink-0 text-oreo-secondary" size={16} />
-              <span className="truncate">{context.branch}</span>
-              {!locked && <ChevronDown size={13} />}
-            </DropdownMenuTrigger>
-            <DropdownMenuContent
-              align="start"
-              side="top"
-              className="max-h-72 w-64 overflow-auto"
-            >
-              <DropdownMenuLabel>本地分支</DropdownMenuLabel>
-              {context.branches.map((b) => (
-                <DropdownMenuItem
-                  key={b}
-                  disabled={b === context.branch}
-                  onSelect={() => selectBranch?.(b)}
-                >
-                  <GitBranch />
-                  <span className="truncate">{b}</span>
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </>
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            disabled={locked || !selectBranch || !context.branches.length}
+            className="-mx-1 flex h-6 min-w-0 items-center gap-[5px] rounded-lg px-1 text-xs font-normal text-oreo-secondary enabled:cursor-pointer hover:bg-oreo-hover"
+          >
+            <img src={branch} alt="" className="shrink-0 dark:invert" />
+            <span className="truncate">{context.branch}</span>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent
+            align="start"
+            side="top"
+            className="max-h-72 w-64 overflow-auto"
+          >
+            <DropdownMenuLabel>本地分支</DropdownMenuLabel>
+            {context.branches.map((b) => (
+              <DropdownMenuItem
+                key={b}
+                disabled={b === context.branch}
+                onSelect={() => selectBranch?.(b)}
+              >
+                <GitBranch />
+                <span className="truncate">{b}</span>
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
       )}
     </div>
   );

@@ -1,15 +1,6 @@
 import { conversationColumn } from "./conversationLayout";
 import { useState, useEffect, useRef, type ReactNode } from "react";
-import {
-  Plus,
-  Square,
-  ArrowUp,
-  X,
-  FileText,
-  Upload,
-  ArrowUpToLine,
-  Pencil,
-} from "lucide-react";
+import { X, Upload, ArrowUpToLine, Pencil } from "lucide-react";
 import type {
   AgentHealthStatus,
   AgentProviderId,
@@ -22,12 +13,15 @@ import type {
   PromptAttachment,
 } from "@sololab/shared-types";
 import { Button } from "../ui/button";
-import { Chip } from "../ui/chip";
+import { AttachmentBar } from "./prompt/AttachmentBar";
+import plusIcon from "./prompt/icons/plus.svg";
+import sendIcon from "./prompt/icons/send.svg";
 import { ContextUsageRing } from "./ContextUsageRing";
 import { ModelSelector, ModeSelector } from "./prompt/ModelSelector";
 import { PromptStatus } from "./prompt/PromptStatus";
+import type { Editor } from "@tiptap/core";
 import { PromptEditor } from "./prompt/PromptEditor";
-import { VoiceButton } from "./prompt/VoiceButton";
+import { VoiceButton, VoiceStatus, useDictation } from "./prompt/VoiceButton";
 import { readAttachment } from "./prompt/attachments";
 import {
   PromptWorkspace,
@@ -35,11 +29,6 @@ import {
 } from "./prompt/PromptWorkspace";
 
 export type PromptDraft = { text: string; files: PromptAttachment[] };
-export interface PromptQuickSuggestion {
-  label: string;
-  prompt: string;
-}
-
 export interface PromptComposerProps {
   disabled?: boolean;
   running?: boolean;
@@ -59,7 +48,6 @@ export interface PromptComposerProps {
   availableCommands?: AvailableCommandInfo[];
   contextUsage?: ContextUsageSnapshot | null;
   planEntries?: PlanEntry[];
-  quickSuggestions?: PromptQuickSuggestion[];
   onSelectProvider: (provider: AgentProviderId) => void;
   onSelectModel: (modelId: string) => void;
   onSelectThinkingEffort: (effort: ThinkingEffortLevel) => void;
@@ -86,13 +74,12 @@ export function PromptComposer(props: PromptComposerProps) {
     disabled,
     contextUsage,
     planEntries = [],
-    quickSuggestions = [],
     workspace,
     queue = [],
     updateQueue,
   } = props;
   const { text, files } = draft;
-  const editor = useRef<HTMLTextAreaElement>(null);
+  const editor = useRef<Editor>(null);
   const picker = useRef<HTMLInputElement>(null);
   const [drag, dragging] = useState(false);
   const [busy, loading] = useState(false);
@@ -106,7 +93,9 @@ export function PromptComposer(props: PromptComposerProps) {
       mounted.current = false;
     };
   }, []);
-  const canSend = !busy && !disabled && Boolean(text.trim() || files.length);
+  const voice = useDictation(insert, report);
+  const hasPrompt = text.trim().length > 0;
+  const canSend = !busy && !disabled && hasPrompt && voice.phase === "idle";
   function submit() {
     if (!canSend) return;
     if (running) {
@@ -147,18 +136,11 @@ export function PromptComposer(props: PromptComposerProps) {
     onDraft({ ...draft, text: value });
   }
   function insert(value: string) {
-    const el = editor.current;
-    if (!el) return;
-    const t = latest.current;
-    const pos = el.selectionStart;
-    onDraft({
-      ...t,
-      text: t.text.slice(0, pos) + value + t.text.slice(el.selectionEnd),
-    });
-    requestAnimationFrame(() => {
-      el.focus();
-      el.setSelectionRange(pos + value.length, pos + value.length);
-    });
+    editor.current
+      ?.chain()
+      .focus()
+      .insertContent({ type: "text", text: value })
+      .run();
   }
   return (
     <div
@@ -179,21 +161,6 @@ export function PromptComposer(props: PromptComposerProps) {
         void attach(Array.from(e.dataTransfer.files));
       }}
     >
-      {!text && !files.length && quickSuggestions.length > 0 && (
-        <div className="flex flex-wrap gap-2">
-          {quickSuggestions.map((q) => (
-            <Chip
-              key={q.label}
-              onClick={() => {
-                setText(q.prompt);
-                editor.current?.focus();
-              }}
-            >
-              {q.label}
-            </Chip>
-          ))}
-        </div>
-      )}
       {props.notice}
       {queue.length > 0 && updateQueue && (
         <div className="max-h-32 overflow-auto rounded-xl bg-oreo-elevated p-2 text-xs">
@@ -270,12 +237,14 @@ export function PromptComposer(props: PromptComposerProps) {
           </button>
         </div>
       )}
-      <div className="flex flex-col">
+      <div className="flex flex-col gap-2.5">
+        {workspace && <PromptWorkspace {...workspace} />}
         {planEntries.length > 0 ? (
           <PromptStatus planEntries={planEntries} running={running} />
         ) : null}
+        {voice.phase !== "idle" && <VoiceStatus {...voice} />}
         <form
-          className="group/input relative flex w-full flex-col gap-3 rounded-[18px] border border-oreo-border bg-oreo-surface p-[13px] shadow-[0_4px_16px_rgba(0,0,0,0.07)] focus-within:border-oreo-border-focus"
+          className="relative flex w-full flex-col gap-2.5"
           onSubmit={(e) => {
             e.preventDefault();
             submit();
@@ -287,56 +256,23 @@ export function PromptComposer(props: PromptComposerProps) {
               松开以添加到当前对话
             </div>
           )}
-          {(busy || !!files.length) && (
-            <div className="flex max-h-24 flex-wrap gap-2 overflow-auto">
-              {files.map((f) => (
-                <div
-                  key={f.name}
-                  className="flex max-w-full items-center gap-2 rounded-lg border bg-oreo-elevated px-2 py-1 text-xs"
-                >
-                  {f.content.type === "image" ? (
-                    <img
-                      alt=""
-                      className="size-7 rounded object-cover"
-                      src={
-                        "data:" +
-                        f.content.mimeType +
-                        ";base64," +
-                        f.content.data
-                      }
-                    />
-                  ) : (
-                    <FileText size={14} />
-                  )}
-                  <span className="max-w-48 truncate">{f.name}</span>
-                  <button
-                    type="button"
-                    aria-label={"移除 " + f.name}
-                    onClick={() =>
-                      onDraft({ text, files: files.filter((x) => x !== f) })
-                    }
-                  >
-                    <X size={14} />
-                  </button>
-                </div>
-              ))}
-              {busy && <span className="text-xs">正在读取附件…</span>}
-            </div>
+          {(busy || files.length > 0) && (
+            <AttachmentBar
+              files={files}
+              showNames={hasPrompt}
+              busy={busy}
+              remove={(file) =>
+                onDraft({ text, files: files.filter((f) => f !== file) })
+              }
+            />
           )}
-          <PromptEditor
-            editor={editor}
-            text={text}
-            setText={setText}
-            commands={props.availableCommands ?? []}
-            files={props.references ?? []}
-            submit={submit}
-            attach={attach}
-            placeholder={
-              props.placeholder ??
-              (running ? "继续输入，回车加入队列…" : undefined)
-            }
-          />
-          <div className="flex items-center justify-between gap-2">
+          <div
+            className="flex min-h-12 items-end gap-1 rounded-[24px] border border-oreo-border-subtle bg-oreo-elevated py-[7px] pr-[7px] pl-2 hover:border-oreo-border focus-within:border-oreo-border-focus focus-within:ring-[0.5px] focus-within:ring-oreo-border-focus"
+            onClick={(event) => {
+              if (event.target === event.currentTarget)
+                editor.current?.commands.focus();
+            }}
+          >
             <input
               ref={picker}
               type="file"
@@ -347,53 +283,64 @@ export function PromptComposer(props: PromptComposerProps) {
                 e.currentTarget.value = "";
               }}
             />
-            <Button
-              type="button"
-              size="icon"
-              variant="ghost"
-              aria-label="添加附件"
-              className="size-8 rounded-full shadow-none"
-              disabled={busy}
-              onClick={() => picker.current?.click()}
+            <PromptEditor
+              editor={editor}
+              text={text}
+              setText={setText}
+              commands={props.availableCommands ?? []}
+              files={props.references ?? []}
+              submit={submit}
+              attach={attach}
+              placeholder={
+                props.placeholder ??
+                (running ? "继续提问…" : "描述任务或提出问题")
+              }
             >
-              <Plus />
-            </Button>
-            <ModelSelector {...props} />
-            <div className="ml-auto flex shrink-0 items-center gap-1">
-              {contextUsage && contextUsage.size > 0 && (
-                <ContextUsageRing usage={contextUsage} />
-              )}
-              <VoiceButton insert={insert} report={report} />
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                aria-label="添加附件"
+                className="size-8 rounded-full shadow-none"
+                disabled={busy}
+                onClick={() => picker.current?.click()}
+              >
+                <img src={plusIcon} alt="" className="dark:invert" />
+              </Button>
+            </PromptEditor>
+            <div className="flex shrink-0 items-center gap-1">
+              <VoiceButton {...voice} />
               {running ? (
                 <Button
                   aria-label="停止任务"
                   size="icon"
-                  className="size-8 rounded-full"
+                  className="rounded-full bg-foreground shadow-none"
                   type="button"
                   key="stop"
                   disabled={props.stopping}
                   onClick={props.onCancel}
                 >
-                  <Square className="size-3 fill-current" />
+                  <span className="size-2.5 rounded-[1px] bg-current" />
                 </Button>
-              ) : (
+              ) : hasPrompt ? (
                 <Button
                   aria-label="发送消息"
                   type="submit"
                   size="icon"
                   key="send"
                   disabled={!canSend}
-                  className="size-8 rounded-full disabled:bg-oreo-border disabled:text-oreo-base disabled:opacity-100"
+                  className="rounded-full bg-foreground/85 shadow-none"
                 >
-                  <ArrowUp />
+                  <img src={sendIcon} alt="" className="dark:invert" />
                 </Button>
-              )}
+              ) : null}
             </div>
           </div>
         </form>
-        <div className="mt-[7px] flex h-[34px] items-center justify-between gap-2 px-1">
-          {workspace && <PromptWorkspace {...workspace} />}
+        <div className="flex h-[18px] items-center gap-[18px] pr-2.5 pl-3 text-[13px] leading-[18px] font-medium">
+          <ModelSelector {...props} />
           <ModeSelector {...props} />
+          <ContextUsageRing usage={contextUsage} />
         </div>
       </div>
     </div>

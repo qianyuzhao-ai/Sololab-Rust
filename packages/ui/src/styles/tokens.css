@@ -412,3 +412,58 @@
   font-size: 13px !important;
   line-height: 25px !important;
 }
+
+/* Editable Markdown in the prompt pill. */
+.sl-prompt-document {
+  min-height: 20px;
+  font-size: 14px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+  outline: none;
+}
+.sl-prompt-document :is(ol, ul) {
+  padding-inline-start: 1.65em;
+  list-style: disc;
+}
+.sl-prompt-document ol { list-style: decimal; }
+.sl-prompt-document :is(h1,h2,h3,h4,h5,h6) {
+  font-weight: 600;
+  line-height: 1.4;
+}
+.sl-prompt-document h1 { font-size: 1.35em; }
+.sl-prompt-document h2 { font-size: 1.2em; }
+.sl-prompt-document h3 { font-size: 1.1em; }
+.sl-prompt-document blockquote {
+  border-inline-start: 3px solid var(--oreo-border-default);
+  padding-inline-start: 10px;
+  color: var(--oreo-text-secondary);
+}
+.sl-prompt-document a { text-decoration: underline; }
+.sl-prompt-document :is(pre,code) {
+  background: var(--oreo-bg-subtle);
+  border-radius: 5px;
+  font: 13px/20px var(--font-ui-mono);
+}
+.sl-prompt-document pre { padding: 8px 12px; }
+.sl-prompt-document .tableWrapper {
+  overflow-x: auto;
+  margin-block: 4px;
+  border: 1px solid var(--oreo-border-default);
+  border-radius: 8px;
+  background: var(--oreo-bg-surface);
+}
+.sl-prompt-document table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.sl-prompt-document :is(th,td) {
+  min-width: 80px;
+  padding: 6px 10px;
+  text-align: left;
+  vertical-align: top;
+}
+.sl-prompt-document th { background: var(--oreo-bg-subtle); }
+.sl-prompt-document tr + tr { border-top: 1px solid var(--oreo-border-subtle); }
+.sl-prompt-document :is(th,td) + :is(th,td) { border-left: 1px solid var(--oreo-border-subtle); }
+.sl-prompt-document .selectedCell { background: var(--oreo-bg-press); }

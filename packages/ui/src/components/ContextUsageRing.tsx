@@ -1,3 +1,4 @@
+import emptyRing from "./prompt/icons/context.svg";
 import type { ContextUsageSnapshot } from "@sololab/shared-types";
 import {
   Context,
@@ -19,7 +20,15 @@ export interface ContextUsageRingProps {
 
 export function ContextUsageRing({ usage }: ContextUsageRingProps) {
   const used = usage?.used ?? 0;
-  if (!usage || usage.size <= 0) return null;
+  if (!usage || usage.size <= 0) {
+    return (
+      <img
+        src={emptyRing}
+        alt="暂无上下文用量"
+        className="ml-auto shrink-0 dark:invert"
+      />
+    );
+  }
   const size = usage.size;
 
   const mappedUsage = usage?.turnTokens
@@ -37,7 +46,7 @@ export function ContextUsageRing({ usage }: ContextUsageRingProps) {
         <button
           type="button"
           aria-label={`上下文已用 ${Math.round((used / size) * 100)}%`}
-          className="grid size-7 shrink-0 place-items-center rounded-lg text-oreo-secondary hover:bg-oreo-hover"
+          className="ml-auto grid size-[18px] [&_svg]:size-[18px] shrink-0 place-items-center rounded-lg text-oreo-secondary hover:bg-oreo-hover"
         >
           <ContextIcon />
         </button>

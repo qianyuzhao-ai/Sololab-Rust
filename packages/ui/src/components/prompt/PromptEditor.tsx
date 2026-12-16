@@ -1,20 +1,39 @@
-import { useState, useLayoutEffect, type RefObject } from "react";
+import {
+  useState,
+  useRef,
+  useLayoutEffect,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import type { AvailableCommandInfo } from "@sololab/shared-types";
 import { Command, FileCode2, Maximize2, Minimize2 } from "lucide-react";
+import { Editor } from "@tiptap/core";
+import { StarterKit } from "@tiptap/starter-kit";
+import { Markdown } from "@tiptap/markdown";
+import { TableKit } from "@tiptap/extension-table";
+import {
+  InlineMarkdown,
+  newLine,
+  parsePrompt,
+  pastePrompt,
+  serializePrompt,
+} from "./promptMarkdown";
 import { cn } from "../../lib/utils";
 
 type EditorProps = {
-  editor: RefObject<HTMLTextAreaElement | null>;
+  children: ReactNode;
+  editor: RefObject<Editor | null>;
   text: string;
   setText: (text: string) => void;
   commands: AvailableCommandInfo[];
   files: string[];
-  placeholder?: string;
+  placeholder: string;
   submit: () => void;
   attach: (files: File[]) => void;
 };
 
 export function PromptEditor({
+  children,
   editor,
   text,
   setText,
@@ -24,20 +43,116 @@ export function PromptEditor({
   submit,
   attach,
 }: EditorProps) {
-  const [cursor, move] = useState(0);
+  const host = useRef<HTMLDivElement>(null);
+  const callbacks = useRef({ setText, attach });
+  callbacks.current = { setText, attach };
+  const value = useRef(text);
   const [active, select] = useState(0);
-  const [open, toggle] = useState(false);
+  const [token, setToken] = useState<string>();
   const [expanded, expand] = useState(false);
-  const [collapsed, collapse] = useState(false);
   const [long, setLong] = useState(false);
-  const before = text.slice(0, cursor);
-  const token =
-    before.match(/(?:^|[\s，。])(@[^\s@]*)$/u)?.[1] ??
-    before.match(/^(\/[^\s/]*)$/u)?.[1];
+
+  function suggestions(instance: Editor) {
+    const { $from, empty } = instance.state.selection;
+    const before = $from.parent.textBetween(0, $from.parentOffset, "", "\n");
+    const match =
+      before.match(/(?:^|[\s，。])(@[^\s@]*)$/u)?.[1] ??
+      ($from.start() === 1 ? before.match(/^(\/[^\s/]*)$/u)?.[1] : undefined);
+    setToken(
+      empty && !instance.view.composing && !instance.isActive("codeBlock")
+        ? match
+        : undefined,
+    );
+    select(0);
+  }
+
+  useLayoutEffect(() => {
+    const element = host.current;
+    if (!element) return;
+    const instance = new Editor({
+      element,
+      extensions: [
+        StarterKit.configure({
+          link: { openOnClick: false, autolink: false, linkOnPaste: false },
+          trailingNode: {
+            notAfter: [
+              "orderedList",
+              "bulletList",
+              "heading",
+              "blockquote",
+              "codeBlock",
+            ],
+          },
+        }),
+        Markdown,
+        InlineMarkdown,
+        TableKit.configure({ table: { renderWrapper: true } }),
+      ],
+      editorProps: {
+        attributes: {
+          role: "textbox",
+          "aria-label": "输入消息",
+          "aria-multiline": "true",
+          class: "sl-prompt-document",
+        },
+        handleDOMEvents: {
+          paste: (_, event) => {
+            if (
+              !event.clipboardData ||
+              !pastePrompt(
+                instance,
+                event.clipboardData,
+                callbacks.current.attach,
+              )
+            )
+              return false;
+            event.preventDefault();
+            return true;
+          },
+        },
+      },
+      onUpdate: ({ editor: current }) => {
+        value.current = serializePrompt(current);
+        callbacks.current.setText(value.current);
+        suggestions(current);
+      },
+      onBlur: () => setToken(undefined),
+    });
+    editor.current = instance;
+    if (value.current)
+      instance
+        .chain()
+        .setContent(parsePrompt(instance, value.current), { emitUpdate: false })
+        .setMeta("addToHistory", false)
+        .run();
+    const observer = new ResizeObserver(() =>
+      setLong(instance.view.dom.offsetHeight > 155),
+    );
+    observer.observe(instance.view.dom);
+    return () => {
+      observer.disconnect();
+      instance.destroy();
+      editor.current = null;
+    };
+  }, [editor]);
+
+  useLayoutEffect(() => {
+    const instance = editor.current;
+    if (!text) expand(false);
+    if (!instance || text === value.current) return;
+    value.current = text;
+    setToken(undefined);
+    instance
+      .chain()
+      .setContent(parsePrompt(instance, text), { emitUpdate: false })
+      .setMeta("addToHistory", false)
+      .run();
+  }, [text, editor]);
+
   const slash = token?.startsWith("/");
   const needle = token?.slice(1).toLowerCase();
   const options =
-    !open || !token || needle === undefined
+    !token || needle === undefined
       ? []
       : slash
         ? commands
@@ -60,30 +175,61 @@ export function PromptEditor({
   function choose(i: number) {
     const item = options[i];
     if (!item || !token) return;
-    const prefix = text.slice(0, cursor - token.length) + item.label + " ";
-    setText(prefix + text.slice(cursor));
-    toggle(false);
-    requestAnimationFrame(() => {
-      editor.current?.focus();
-      editor.current?.setSelectionRange(prefix.length, prefix.length);
-    });
+    const current = editor.current;
+    if (!current) return;
+    const end = current.state.selection.from;
+    current.view.dispatch(
+      current.state.tr
+        .insertText(item.label + " ", end - token.length, end)
+        .scrollIntoView(),
+    );
+    current.commands.focus();
+    setToken(undefined);
   }
-  useLayoutEffect(() => {
-    if (!text) {
-      collapse(false);
+
+  function handleKey(event: React.KeyboardEvent<HTMLDivElement>) {
+    const current = editor.current;
+    if (
+      !current ||
+      event.nativeEvent.isComposing ||
+      event.keyCode === 229 ||
+      current.view.composing
+    )
+      return;
+    if (event.key === "Escape") {
+      setToken(undefined);
       expand(false);
+      return;
     }
-    const el = editor.current;
-    if (!el) return;
-    el.style.height = "60px";
-    setLong(el.scrollHeight > 155);
-    el.style.height = expanded
-      ? "min(44vh, 480px)"
-      : Math.min(180, el.scrollHeight) + "px";
-  }, [text, expanded, editor, collapsed]);
+    if (options.length && ["ArrowUp", "ArrowDown"].includes(event.key)) {
+      const next =
+        (index + (event.key === "ArrowUp" ? -1 : 1) + options.length) %
+        options.length;
+      select(next);
+      document
+        .getElementById("suggestion-" + next)
+        ?.scrollIntoView({ block: "nearest" });
+    } else if (
+      options.length &&
+      !event.shiftKey &&
+      (event.key === "Tab" || event.key === "Enter")
+    ) {
+      choose(index);
+    } else if (event.key === "Enter") {
+      setToken(undefined);
+      if (event.shiftKey) newLine(current);
+      else submit();
+    } else {
+      if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key))
+        setToken(undefined);
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+  }
   return (
     <>
-      {open && token && (
+      {token && (
         <div
           role="listbox"
           aria-label={slash ? "指令" : "项目文件"}
@@ -122,110 +268,42 @@ export function PromptEditor({
           ))}
         </div>
       )}
-      {collapsed && text && (
-        <div className="flex items-center gap-2 rounded-lg bg-oreo-elevated p-2 text-[13px]">
-          <FileCode2 size={16} />
-          <span className="flex-1">
-            粘贴的文本 · {text.split("\n").length} 行
-          </span>
-          <button
-            type="button"
-            onClick={() => {
-              collapse(false);
-              requestAnimationFrame(() => editor.current?.focus());
-            }}
-          >
-            展开编辑
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setText("");
-              collapse(false);
-            }}
-          >
-            移除
-          </button>
-        </div>
-      )}
-      <div className="relative" hidden={collapsed && !!text}>
+      <div className="flex w-8 shrink-0 flex-col items-center justify-end self-stretch">
         {(long || expanded) && (
           <button
             type="button"
             aria-label={expanded ? "收起编辑器" : "展开编辑器"}
-            className="absolute top-0 right-0 rounded-md p-1 hover:bg-oreo-hover"
+            title={expanded ? "收起编辑器" : "展开编辑器"}
+            className="grid size-8 cursor-pointer place-items-center rounded-full text-oreo-secondary hover:bg-oreo-hover"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => expand(!expanded)}
           >
             {expanded ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
           </button>
         )}
-        <textarea
-          aria-label="输入消息"
-          aria-activedescendant={
-            options.length ? "suggestion-" + index : undefined
-          }
-          ref={editor}
-          rows={2}
-          value={text}
-          placeholder={placeholder ?? "输入消息，@ 引用文件，/ 使用指令"}
+        <div className="mt-auto">{children}</div>
+      </div>
+      <div className="relative min-w-0 flex-1 self-center">
+        {!text && (
+          <span
+            aria-hidden
+            className="pointer-events-none absolute top-0 left-0 w-full truncate text-sm leading-5 text-oreo-placeholder"
+          >
+            {placeholder}
+          </span>
+        )}
+        <div
+          ref={host}
+          onKeyDownCapture={handleKey}
+          onPointerDown={() => setToken(undefined)}
+          onClick={(event) => {
+            if (event.target === event.currentTarget)
+              editor.current?.commands.focus("end");
+          }}
           className={cn(
-            "block min-h-[60px] w-full resize-none bg-transparent text-[14px] leading-[22px] outline-none placeholder:text-oreo-placeholder",
-            (long || expanded) && "pr-7",
+            "overflow-auto overscroll-contain",
+            expanded ? "h-[min(44vh,480px)]" : "max-h-[180px]",
           )}
-          onChange={(e) => {
-            setText(e.target.value);
-            move(e.target.selectionStart);
-            select(0);
-            toggle(!(e.nativeEvent as InputEvent).isComposing);
-          }}
-          onCompositionEnd={(e) => {
-            move(e.currentTarget.selectionStart);
-            toggle(true);
-          }}
-          onBlur={() => toggle(false)}
-          onSelect={(e) => move(e.currentTarget.selectionStart)}
-          onPaste={(e) => {
-            if (e.clipboardData.files.length) {
-              e.preventDefault();
-              attach(Array.from(e.clipboardData.files));
-            } else if (
-              !text &&
-              e.clipboardData.getData("text/plain").split("\n").length > 24
-            ) {
-              collapse(true);
-            }
-          }}
-          onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-            if (e.key === "Escape") {
-              toggle(false);
-              expand(false);
-              return;
-            }
-            if (options.length) {
-              if (["ArrowUp", "ArrowDown"].includes(e.key)) {
-                e.preventDefault();
-                const next =
-                  (index + (e.key === "ArrowUp" ? -1 : 1) + options.length) %
-                  options.length;
-                select(next);
-                document
-                  .getElementById("suggestion-" + next)
-                  ?.scrollIntoView({ block: "nearest" });
-                return;
-              }
-              if ((e.key === "Enter" || e.key === "Tab") && !e.shiftKey) {
-                e.preventDefault();
-                choose(index);
-                return;
-              }
-            }
-            if (e.key === "Enter" && !e.shiftKey) {
-              e.preventDefault();
-              toggle(false);
-              submit();
-            }
-          }}
         />
       </div>
     </>

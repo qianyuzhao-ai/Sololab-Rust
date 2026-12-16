@@ -317,14 +317,18 @@ export function SessionStage({
             ) : null
           }
           references={composer.context?.files}
-          workspace={{
-            project: activeWorkspace,
-            projects,
-            selectProject: onProject,
-            context: composer.context,
-            selectBranch: draft ? composer.selectBranch : undefined,
-            locked: !draft || !!composer.pending,
-          }}
+          workspace={
+            draft
+              ? {
+                  project: activeWorkspace,
+                  projects,
+                  selectProject: onProject,
+                  context: composer.context,
+                  selectBranch: composer.selectBranch,
+                  locked: !!composer.pending || composer.switching,
+                }
+              : undefined
+          }
           stopping={composer.stopping}
           onCancel={composer.stop}
           onSend={(d) => void composer.submit(d)}
@@ -368,7 +372,6 @@ export function SessionStage({
           onSelectModel={draft ? options.setModel : onChangeModel}
           onSelectProvider={onSelectProvider}
           onSelectThinkingEffort={onSelectThinkingEffort}
-          placeholder={draft ? "输入消息，或按 / 使用命令" : undefined}
           planEntries={
             hasConversation ? (activeSession?.planEntries ?? []) : []
           }
