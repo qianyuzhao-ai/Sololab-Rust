@@ -29,6 +29,7 @@ export * from "./ai-elements";
 export * from "./components/AgentStatusBadge";
 export * from "./components/ContextUsageRing";
 export * from "./components/PromptComposer";
+export { buildModelMenu } from "./components/prompt/modelMenu";
 export * from "./components/ConversationStream";
 export * from "./components/MarkdownContent";
 export * from "./components/ThoughtChainBlock";

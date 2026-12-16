@@ -2,6 +2,7 @@ import { useState } from "react";
 import {
   Archive,
   Check,
+  ChevronDown,
   Monitor,
   Moon,
   Plus,
@@ -11,6 +12,8 @@ import {
   Sun,
 } from "lucide-react";
 import {
+  ActionMenu,
+  buildModelMenu,
   Button,
   CliBrandLogo,
   Dialog,
@@ -73,9 +76,25 @@ export function SettingsDialog({
   const agent = ready.find((a) => providerKey(a.provider) === editing);
   const catalog = editing ? options.catalogs[editing] : undefined;
   const models = catalog?.models?.availableModels ?? [];
-  const selected = models.find(
-    (m) => m.modelId === (model ?? catalog?.models?.currentModelId),
-  );
+  const grouped = editing === "codex" || editing === "agy";
+  const selectedId = grouped
+    ? model
+    : (model ?? catalog?.models?.currentModelId);
+  const selected = models.find((m) => m.modelId === selectedId);
+  const menu = grouped
+    ? buildModelMenu({
+        providerKey: editing,
+        models,
+        currentModelId: selected?.modelId,
+        defaultModel: options.defaults.models[editing]?.modelId,
+        onSelectModel: setModel,
+      })
+    : undefined;
+  const modelLabel = catalog?.loading
+    ? "正在读取…"
+    : selected
+      ? (menu?.modelLabel ?? selected.name)
+      : "CLI 默认模型";
   const current = options.preferred && providerKey(options.preferred);
   function edit(a: AgentHealthStatus) {
     const key = providerKey(a.provider);
@@ -91,7 +110,8 @@ export function SettingsDialog({
       label: "外观",
       description: "调整颜色模式和菜单样式，切换后立即生效。",
       icon: Sun,
-      keywords: "颜色模式 浅色 深色 跟随系统 菜单样式 右键菜单 下拉菜单 应用样式",
+      keywords:
+        "颜色模式 浅色 深色 跟随系统 菜单样式 右键菜单 下拉菜单 应用样式",
     },
     {
       id: "archive",
@@ -288,21 +308,49 @@ export function SettingsDialog({
                 </label>
                 <label className="flex h-[70px] items-center justify-between">
                   默认模型
-                  <select
-                    className="h-9 w-48 rounded-lg border border-oreo-border bg-oreo-surface px-2"
-                    disabled={catalog?.loading || !models.length}
-                    value={selected?.modelId ?? ""}
-                    onChange={(e) => setModel(e.target.value)}
-                  >
-                    <option value="">
-                      {catalog?.loading ? "正在读取…" : "CLI 默认模型"}
-                    </option>
-                    {models.map((m) => (
-                      <option key={m.modelId} value={m.modelId}>
-                        {m.name}
+                  {menu ? (
+                    <ActionMenu
+                      key={editing}
+                      align="end"
+                      className={editing === "agy" ? "w-80" : "w-[232px]"}
+                      disabled={catalog?.loading || !models.length}
+                      items={[
+                        {
+                          label: "CLI 默认模型",
+                          checked: !selected,
+                          action: () => setModel(undefined),
+                        },
+                        null,
+                        ...menu.modelItems,
+                      ]}
+                    >
+                      <button
+                        type="button"
+                        aria-label="默认模型"
+                        title={modelLabel}
+                        className="flex h-9 w-48 items-center gap-2 rounded-lg border border-oreo-border bg-oreo-surface px-2 text-left enabled:cursor-pointer disabled:opacity-50"
+                      >
+                        <span className="flex-1 truncate">{modelLabel}</span>
+                        <ChevronDown className="size-4 shrink-0 text-oreo-secondary" />
+                      </button>
+                    </ActionMenu>
+                  ) : (
+                    <select
+                      className="h-9 w-48 rounded-lg border border-oreo-border bg-oreo-surface px-2"
+                      disabled={catalog?.loading || !models.length}
+                      value={selected?.modelId ?? ""}
+                      onChange={(e) => setModel(e.target.value)}
+                    >
+                      <option value="">
+                        {catalog?.loading ? "正在读取…" : "CLI 默认模型"}
                       </option>
-                    ))}
-                  </select>
+                      {models.map((m) => (
+                        <option key={m.modelId} value={m.modelId}>
+                          {m.name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                 </label>
                 <label className="flex h-[86px] cursor-pointer items-center justify-between">
                   <span>
