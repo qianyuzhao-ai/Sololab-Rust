@@ -1,7 +1,7 @@
 "use client";
 
-import { Alert, AlertDescription } from "../ui/alert";
-import { Button } from "../ui/button";
+import { Alert, AlertDescription } from "./ui/alert";
+import { Button } from "./ui/button";
 import { cn } from "../lib/utils";
 import type { ToolUIPart } from "./types";
 import type { ComponentProps, ReactNode } from "react";

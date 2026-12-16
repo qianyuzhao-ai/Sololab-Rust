@@ -7,7 +7,6 @@ import {
   ToolOutput,
 } from "../ai-elements/tool";
 import type { ToolUIState } from "../ai-elements/types";
-import { FileEditJumpCard } from "./FileEditJumpCard";
 import {
   TerminalStreamCard,
   type TerminalLiveOutput,
@@ -18,7 +17,6 @@ export type { TerminalLiveOutput };
 export interface ToolCallCardProps {
   toolCall: ToolCallSnapshot;
   terminal?: TerminalLiveOutput;
-  onJumpToDiff?: (filePath: string, changeId?: string | null) => void;
   onOpenTerminalInRightPanel?: (terminalId: string) => void;
 }
 
@@ -39,31 +37,9 @@ function mapAcpStatusToAiElementState(status?: string | null): ToolUIState {
 export function ToolCallCard({
   toolCall,
   terminal,
-  onJumpToDiff,
   onOpenTerminalInRightPanel,
 }: ToolCallCardProps) {
-  // 1. File Edit / Write / Delete -> Compact File Edit Jump Card (NO inline Diff in chat!)
-  if (
-    toolCall.kind === "edit" ||
-    toolCall.kind === "delete" ||
-    toolCall.kind === "move"
-  ) {
-    const path =
-      toolCall.locations[0]?.path || toolCall.title || "已修改工作区文件";
-    return (
-      <FileEditJumpCard
-        additions={toolCall.additions}
-        autoApproved={Boolean(toolCall.autoReview?.approved)}
-        changeId={toolCall.fileChangeId}
-        deletions={toolCall.deletions}
-        filePath={path}
-        onJumpToDiff={onJumpToDiff}
-        status={toolCall.status}
-      />
-    );
-  }
-
-  // 2. Shell Command / Terminal Execution -> Official AI Elements <Terminal> card
+  // Completed file changes with locations are rendered by Activity.
   if (terminal || toolCall.kind === "execute") {
     const resolvedTerminal: TerminalLiveOutput = terminal ?? {
       command: toolCall.title || "执行命令",
@@ -90,7 +66,6 @@ export function ToolCallCard({
     );
   }
 
-  // 3. Generic / MCP Tool Call -> Official AI Elements <Tool> + Shiki <CodeBlock>
   const state = mapAcpStatusToAiElementState(toolCall.status);
   const locationHint =
     toolCall.locations.length > 0
@@ -100,7 +75,7 @@ export function ToolCallCard({
   const isError = state === "output-error";
 
   return (
-    <Tool defaultOpen={false}>
+    <Tool>
       <ToolHeader
         state={state}
         title={title}
@@ -114,7 +89,9 @@ export function ToolCallCard({
           )}
           {Boolean(toolCall.textOutput) && (
             <ToolOutput
-              errorText={isError ? (toolCall.textOutput ?? undefined) : undefined}
+              errorText={
+                isError ? (toolCall.textOutput ?? undefined) : undefined
+              }
               output={isError ? undefined : toolCall.textOutput}
             />
           )}

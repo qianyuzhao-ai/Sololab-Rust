@@ -1,13 +1,7 @@
-import { useMemo, useState } from "react";
-import {
-  CheckIcon,
-  CopyIcon,
-  QuoteIcon,
-  CircleStop,
-  RefreshCwIcon,
-} from "lucide-react";
+import { useMemo } from "react";
+import { RefreshCwIcon } from "lucide-react";
 import { defaultComponents, type Components } from "streamdown";
-import { Button } from "../ui/button";
+import { TextActions } from "./message/TextActions";
 import {
   Message,
   MessageAction,
@@ -46,9 +40,6 @@ export function MarkdownContent({
   onRegenerate,
   onResumeStopped,
 }: MarkdownContentProps) {
-  const [copyError, reportCopyError] = useState(false);
-  const [copied, setCopied] = useState(false);
-
   const normalizedMarkdown = useMemo(
     () => preserveFileProtocolLinks(text),
     [text],
@@ -63,7 +54,6 @@ export function MarkdownContent({
           const targetPath = rawHref.slice(FILE_SCHEME_PREFIX.length);
           return (
             <DefaultAnchor
-              className="rounded-oreo-tiny bg-oreo-subtle px-1 py-0.5 font-mono text-[12px] text-foreground no-underline hover:bg-oreo-press"
               href="#"
               onClick={(e) => {
                 e.preventDefault();
@@ -86,104 +76,32 @@ export function MarkdownContent({
     [onClickFileRef],
   );
 
-  const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1600);
-    } catch {
-      reportCopyError(true);
-      window.setTimeout(() => reportCopyError(false), 2000);
-    }
-  };
-
   return (
-    <Message from="assistant" className="group/reply">
-      <MessageContent
-        data-message-body=""
-        className="text-[15px] leading-[26px] overflow-visible wrap-anywhere"
-      >
-        <MessageResponse
-          controls={{ code: { copy: true, download: false } }}
-          className={
-            streaming
-              ? "[&>p:last-child]:after:ml-1 [&>p:last-child]:after:inline-block [&>p:last-child]:after:h-[18px] [&>p:last-child]:after:w-0.5 [&>p:last-child]:after:align-middle [&>p:last-child]:after:bg-status-progress"
-              : undefined
-          }
-          components={components}
-          isAnimating={streaming}
-        >
+    <Message from="assistant">
+      <MessageContent data-message-body="">
+        <MessageResponse components={components} isAnimating={streaming}>
           {normalizedMarkdown}
         </MessageResponse>
+        {stopped && <span role="status">已停止生成</span>}
       </MessageContent>
-
-      {stopped ? (
-        <div
-          role="status"
-          className="flex min-h-8 flex-wrap items-center gap-[9px]"
-        >
-          <CircleStop className="size-4 shrink-0 text-status-warning" />
-          <span className="text-sm font-medium">已停止生成</span>
-          <span className="flex-1 text-xs text-oreo-secondary">
-            已保留部分回复
-          </span>
-          {onResumeStopped && (
-            <Button
-              className="h-[26px] rounded-lg shadow-none"
-              variant="outline"
-              size="sm"
-              onClick={onResumeStopped}
-              type="button"
-            >
-              继续生成
-            </Button>
-          )}
-        </div>
-      ) : null}
-
-      {showActions && !streaming && !stopped ? (
-        <div className="mt-0.5 flex w-full items-center justify-between gap-4">
-          <MessageActions className="pointer-events-none gap-1 opacity-0 transition-opacity duration-150 group-hover/reply:pointer-events-auto group-hover/reply:opacity-100 has-[:focus-visible]:pointer-events-auto has-[:focus-visible]:opacity-100 motion-reduce:transition-none">
-            <MessageAction
-              className="size-6 rounded-[6px] text-oreo-tertiary hover:text-foreground"
-              label={copied ? "已复制" : "复制回复"}
-              onClick={() => void handleCopy()}
-              tooltip={copied ? "已复制" : "复制"}
-            >
-              {copied ? (
-                <CheckIcon className="size-3.5 text-status-success" />
-              ) : (
-                <CopyIcon className="size-3.5" />
-              )}
-            </MessageAction>
-            {onQuote && (
-              <MessageAction
-                label="引用回复"
-                tooltip="引用到输入框"
-                onClick={() => onQuote(text)}
-              >
-                <QuoteIcon className="size-3.5" />
-              </MessageAction>
-            )}
-            {onRegenerate && (
-              <MessageAction
-                className="size-6 rounded-[6px] text-oreo-tertiary hover:text-foreground"
-                label="重新生成"
-                onClick={onRegenerate}
-                tooltip="重新生成"
-              >
-                <RefreshCwIcon className="size-3.5" />
-              </MessageAction>
-            )}
-          </MessageActions>
-
-          {copyError && (
-            <span role="alert" className="text-xs text-status-error">
-              复制失败，请手动选择文字
-            </span>
-          )}
-        </div>
-      ) : null}
+      {showActions && (
+        <TextActions
+          text={text}
+          onQuote={onQuote}
+          onRegenerate={onRegenerate}
+        />
+      )}
+      {stopped && onResumeStopped && (
+        <MessageActions>
+          <MessageAction
+            label="继续生成"
+            tooltip="继续生成"
+            onClick={onResumeStopped}
+          >
+            <RefreshCwIcon />
+          </MessageAction>
+        </MessageActions>
+      )}
     </Message>
   );
 }

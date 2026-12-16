@@ -17,13 +17,29 @@
 
 [Prompt](prompt.md) 管理草稿、待发送附件、队列、全局停止和当前进度。Message 管理已提交内容、每轮执行记录与结果。排队项在正式提交后进入时间线。输入框顶部进度与消息内步骤共享任务状态，不额外创建第二个停止按钮。等待授权时，输入框可提示并定位到对应消息，决定只在同一请求上提交一次。
 
+## 当前组件基线
+
+主消息流使用 [AI Elements v1.9.1](https://github.com/vercel/ai-elements/tree/ca8be600bfd01b3131f9bf6134b51602a71f4374/packages/elements/src)。[ai-elements](../../packages/ui/src/ai-elements/) 中用于消息流的组件只适配了导入路径和本地协议类型。它们的 [shadcn 基础组件](../../packages/ui/src/ai-elements/ui/) 来自同一标签下的 `packages/shadcn-ui/components/ui`，Radix 使用仓库已安装的独立包。Collapsible 复用与该版本一致的公共实现。输入框继续使用原有公共组件。
+
+| 消息内容 | 组件 |
+| --- | --- |
+| 滚动与正文 | Conversation、Message、MessageResponse、MessageActions |
+| 附件和媒体 | Attachments |
+| 思考和等待 | Reasoning、Shimmer |
+| 读取、子任务、文件变更 | Task、CommitFiles |
+| 终端和其他工具 | Terminal、Tool、CodeBlock |
+| 权限和提问 | Confirmation、Question |
+| 分隔与通知 | Checkpoint、shadcn Alert |
+
+事件转换、搜索、选区引用、文件跳转与提交回调保留在业务层。后续调整优先从业务层的组合和参数入手。
+
 ## 功能审查与落地边界
 
 [MessageStream](../../packages/ui/src/components/message/MessageStream.tsx) 从 [SessionStage](../../apps/desktop/src/views/SessionStage.tsx) 接收会话事件。[轮次组织](../../packages/ui/src/components/message/turns.ts) 按用户提问划分已加载的消息，只聚合相邻且成功的同类工具事件。审批、失败或正文会截断聚合。
 
 | 核查点 | 当前已实现 | 待接入或验证 |
 | --- | --- | --- |
-| 用户消息 | 附件名称、复制、引用、长文展开和放回草稿编辑 | 未送达与结果未知的独立回执、编辑分支、失效附件预览 |
+| 用户消息 | 附件名称、复制、引用和放回草稿编辑 | 未送达与结果未知的独立回执、编辑分支、失效附件预览 |
 | 助手消息 | [MarkdownContent](../../packages/ui/src/components/MarkdownContent.tsx) 显示正文、文件跳转、复制与引用，最后一段显示操作 | 真实重新生成、回答版本、来源回跳 |
 | 过程与权限 | 读取与编辑聚合、终端、子任务、审批请求和决定记录 | 结构化提问的真实 CLI 提交、跨端重连去重、历史回放 |
 | 错误处理 | 诊断入口和草稿恢复，队列暂停 | 自动核对执行结果与按请求标识重试 |

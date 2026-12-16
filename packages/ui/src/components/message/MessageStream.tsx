@@ -1,5 +1,11 @@
-import { useMemo, type ComponentProps } from "react";
-import { LoaderCircle } from "lucide-react";
+import { Fragment, useMemo, type ComponentProps } from "react";
+import {
+  Reasoning,
+  ReasoningContent,
+  ReasoningTrigger,
+} from "../../ai-elements/reasoning";
+import { Shimmer } from "../../ai-elements/shimmer";
+import { Message, MessageContent } from "../../ai-elements/message";
 import type {
   PendingPermissionRequest,
   StreamNoticeInfo,
@@ -8,7 +14,7 @@ import { ConversationStream } from "../ConversationStream";
 import { MarkdownContent } from "../MarkdownContent";
 import { ToolCallCard, type TerminalLiveOutput } from "../ToolCallCard";
 import { SubagentProgressCard } from "../SubagentProgressCard";
-import { PermissionApprovalCard } from "../PermissionApprovalCard";
+import { Approval } from "./Approval";
 import { QuestionFormCard } from "../QuestionFormCard";
 import { MultimodalMediaBlock } from "../MultimodalMediaBlock";
 import { StreamNoticeBanner } from "../StreamNoticeBanner";
@@ -29,7 +35,7 @@ export interface MessageStreamProps {
   onJumpToDiff?: (path: string, changeId?: string | null) => void;
   onOpenTerminal?: (id: string) => void;
   onNotice?: (notice: StreamNoticeInfo) => void;
-  onApprove?: ComponentProps<typeof PermissionApprovalCard>["onSelectOption"];
+  onApprove?: ComponentProps<typeof Approval>["onSelectOption"];
   onAnswer?: ComponentProps<typeof QuestionFormCard>["onSubmit"];
   onPreviewChanges?: () => void;
   onResume?: () => void;
@@ -63,11 +69,7 @@ export function MessageStream({
           const time = turn.createdAt ? new Date(turn.createdAt) : null;
           const prior = turns[index - 1]?.createdAt;
           return (
-            <section
-              key={turn.id}
-              aria-label={"第 " + (index + 1) + " 轮"}
-              className="flex min-w-0 flex-col gap-[26px]"
-            >
+            <Fragment key={turn.id}>
               {time &&
                 Number.isFinite(+time) &&
                 (!prior ||
@@ -122,15 +124,15 @@ export function MessageStream({
                     );
                   }
                   case "thought":
-                    return e.streaming ? (
-                      <div
-                        role="status"
-                        className="flex items-center gap-2 text-sm text-oreo-secondary"
+                    return e.text || e.streaming ? (
+                      <Reasoning
                         key={e.id}
+                        isStreaming={e.streaming}
+                        duration={e.durationSeconds ?? undefined}
                       >
-                        <LoaderCircle size={14} className="animate-spin" />
-                        正在分析…
-                      </div>
+                        <ReasoningTrigger />
+                        <ReasoningContent>{e.text}</ReasoningContent>
+                      </Reasoning>
                     ) : null;
                   case "tool":
                     return (
@@ -142,7 +144,6 @@ export function MessageStream({
                             ? terminals?.[e.toolCall.terminalId]
                             : undefined
                         }
-                        onJumpToDiff={onJumpToDiff}
                         onOpenTerminalInRightPanel={onOpenTerminal}
                       />
                     );
@@ -174,7 +175,7 @@ export function MessageStream({
                     );
                     if (request && onApprove && !e.decision)
                       return (
-                        <PermissionApprovalCard
+                        <Approval
                           key={e.id}
                           request={request}
                           onPreviewChanges={onPreviewChanges}
@@ -182,12 +183,11 @@ export function MessageStream({
                         />
                       );
                     return (
-                      <div
-                        key={e.id}
-                        className="text-[13px] text-oreo-secondary"
-                      >
-                        {e.decision ?? "授权请求已失效"}
-                      </div>
+                      <Message key={e.id} from="system">
+                        <MessageContent>
+                          {e.decision ?? "授权请求已失效"}
+                        </MessageContent>
+                      </Message>
                     );
                   }
                   case "question":
@@ -224,30 +224,22 @@ export function MessageStream({
                 }
               })}
               {latest && stopped && !turn.answer && (
-                <div role="status" className="text-xs text-oreo-secondary">
-                  已停止生成
-                </div>
+                <Message from="system" role="status">
+                  <MessageContent>已停止生成</MessageContent>
+                </Message>
               )}
               {latest &&
                 running &&
                 turn.groups.length === 1 &&
-                !permissions?.length && (
-                  <div
-                    role="status"
-                    className="flex items-center gap-2 text-sm text-oreo-secondary"
-                  >
-                    <LoaderCircle size={14} className="animate-spin" />
-                    正在准备回复…
-                  </div>
-                )}
-            </section>
+                !permissions?.length && <Shimmer>正在准备回复…</Shimmer>}
+            </Fragment>
           );
         })}
         {onApprove &&
           permissions
             ?.filter((p) => !inline.has(p.approvalId))
             .map((p) => (
-              <PermissionApprovalCard
+              <Approval
                 key={p.approvalId}
                 request={p}
                 onPreviewChanges={onPreviewChanges}

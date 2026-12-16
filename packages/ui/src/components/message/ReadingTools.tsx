@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, Quote, Search, X } from "lucide-react";
-import { Button } from "../../ui/button";
+import { Button } from "../../ai-elements/ui/button";
 
 export function ReadingTools({
   children,
@@ -80,11 +80,11 @@ export function ReadingTools({
   return (
     <div
       ref={root}
-      className="relative flex min-h-0 flex-1 flex-col [&_[data-search-hit]]:rounded-lg [&_[data-search-hit]]:ring-2 [&_[data-search-hit]]:ring-status-warning"
+      className="relative flex min-h-0 flex-1 flex-col [&_[data-search-hit]]:rounded-lg [&_[data-search-hit]]:ring-2 [&_[data-search-hit]]:ring-ring"
     >
       {opened && (
-        <div className="absolute top-2 right-5 z-30 flex max-w-[90%] items-center gap-1 rounded-xl border bg-oreo-base p-1.5 shadow-oreo-floating">
-          <Search className="ml-1 size-4 text-oreo-secondary" />
+        <div className="absolute top-2 right-5 z-30 flex max-w-[90%] items-center gap-1 rounded-xl border bg-background p-1.5 shadow-md">
+          <Search className="ml-1 size-4 text-muted-foreground" />
           <input
             ref={field}
             aria-label="搜索消息"
@@ -100,12 +100,12 @@ export function ReadingTools({
                 select((index + (e.shiftKey ? -1 : 1) + count) % count);
             }}
           />
-          <span className="font-mono text-xs text-oreo-secondary">
+          <span className="font-mono text-xs text-muted-foreground">
             {count ? (index % count) + 1 : 0}/{count}
           </span>
           <Button
             variant="ghost"
-            size="icon-xs"
+            size="icon-sm"
             aria-label="上一条"
             disabled={!count}
             onClick={() => select((index + count - 1) % count)}
@@ -114,7 +114,7 @@ export function ReadingTools({
           </Button>
           <Button
             variant="ghost"
-            size="icon-xs"
+            size="icon-sm"
             aria-label="下一条"
             disabled={!count}
             onClick={() => select((index + 1) % count)}
@@ -123,7 +123,7 @@ export function ReadingTools({
           </Button>
           <Button
             variant="ghost"
-            size="icon-xs"
+            size="icon-sm"
             aria-label="关闭搜索"
             onClick={() => open(false)}
           >
@@ -136,7 +136,7 @@ export function ReadingTools({
           type="button"
           variant="outline"
           size="sm"
-          className="fixed z-40 bg-oreo-base shadow-oreo-floating"
+          className="fixed z-40 bg-background shadow-md"
           style={{ left: selection.x, top: selection.y }}
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => {

@@ -1,7 +1,7 @@
 "use client";
 
-import { Avatar, AvatarFallback } from "../ui/avatar";
-import { Button } from "../ui/button";
+import { Avatar, AvatarFallback } from "./ui/avatar";
+import { Button } from "./ui/button";
 import {
   Collapsible,
   CollapsibleContent,

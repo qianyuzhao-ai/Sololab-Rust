@@ -9,8 +9,8 @@ import type {
   ReactNode,
 } from "react";
 
-import { Button } from "../ui/button";
-import { Textarea } from "../ui/textarea";
+import { Button } from "./ui/button";
+import { Textarea } from "./ui/textarea";
 import { cn } from "../lib/utils";
 import {
   createContext,

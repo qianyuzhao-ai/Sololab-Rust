@@ -375,44 +375,6 @@
   }
 }
 
-/* Streamdown code blocks share one surface with their toolbar. */
-[data-streamdown="code-block"] {
-  border-radius: 12px !important;
-  background: var(--oreo-bg-elevated) !important;
-  border: none !important;
-  padding: 8px 0 !important;
-  gap: 0 !important;
-  overflow: hidden;
-}
-
-[data-streamdown="code-block-header"] {
-  display: flex;
-  align-items: center;
-  height: 34px;
-  padding: 0 14px !important;
-  font-family: inherit !important;
-  font-size: 13px !important;
-  font-weight: 500;
-  color: var(--oreo-text-secondary) !important;
-  background: transparent !important;
-  border: none !important;
-}
-
-[data-streamdown="code-block-actions"] {
-  background: transparent !important;
-  border: none !important;
-  box-shadow: none !important;
-}
-
-[data-streamdown="code-block-body"] {
-  background: transparent !important;
-  border: none !important;
-  padding: 0 14px !important;
-  font-family: var(--font-ui-mono) !important;
-  font-size: 13px !important;
-  line-height: 25px !important;
-}
-
 /* Editable Markdown in the prompt pill. */
 .sl-prompt-document {
   min-height: 20px;

@@ -11,7 +11,7 @@ import {
   TerminalTitle,
 } from "../ai-elements/terminal";
 
-import { Button } from "../ui/button";
+import { Button } from "../ai-elements/ui/button";
 
 export interface TerminalLiveOutput {
   terminalId: string;
@@ -41,25 +41,20 @@ export function TerminalStreamCard({
     exitCode === undefined && status !== "completed" && status !== "failed";
 
   return (
-    <Terminal
-      className="group/terminal gap-[7px] rounded-[14px] border-0 bg-oreo-inverse p-4 text-oreo-on-inverse"
-      isStreaming={isRunning}
-      output={terminal.output}
-    >
-      <TerminalHeader className="h-7 gap-2 border-none p-0">
-        <TerminalTitle className="min-w-0 gap-[9px] font-mono text-[13px] text-oreo-on-inverse">
-          <span title={terminal.command} className="truncate">
-            $ {terminal.command}
-          </span>
+    <Terminal isStreaming={isRunning} output={terminal.output}>
+      <TerminalHeader>
+        <TerminalTitle>
+          {[
+            terminal.command,
+            exitCode != null && "exit " + exitCode,
+            terminal.durationLabel,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
         </TerminalTitle>
         <TerminalActions>
-          <TerminalStatus className="text-xs text-oreo-on-inverse">
-            运行中…
-          </TerminalStatus>
-          <TerminalCopyButton
-            aria-label="复制终端输出"
-            className="size-6 text-oreo-on-inverse opacity-0 group-hover/terminal:opacity-100 hover:bg-oreo-on-inverse/10 hover:text-oreo-on-inverse focus-visible:opacity-100"
-          />
+          <TerminalStatus>运行中…</TerminalStatus>
+          <TerminalCopyButton aria-label="复制终端输出" />
           <Button
             aria-label={
               onOpenInRightPanel
@@ -68,41 +63,19 @@ export function TerminalStreamCard({
                   ? "收起终端"
                   : "展开终端"
             }
-            className="text-oreo-on-inverse hover:bg-oreo-on-inverse/10 hover:text-oreo-on-inverse"
             onClick={() =>
               onOpenInRightPanel
                 ? onOpenInRightPanel(terminal.terminalId)
                 : setExpanded(!expanded)
             }
-            size="icon-xs"
-            type="button"
+            size="icon-sm"
             variant="ghost"
           >
-            {expanded && !onOpenInRightPanel ? (
-              <Minimize2 className="size-4" />
-            ) : (
-              <Maximize2 className="size-4" />
-            )}
+            {expanded && !onOpenInRightPanel ? <Minimize2 /> : <Maximize2 />}
           </Button>
         </TerminalActions>
       </TerminalHeader>
-      <TerminalContent
-        className={
-          expanded
-            ? "sl-code-scroll max-h-none p-0 text-xs"
-            : "sl-code-scroll max-h-64 p-0 text-xs"
-        }
-      />
-      {(typeof exitCode === "number" || terminal.durationLabel) && (
-        <div className="font-mono text-[11px] leading-[14px] whitespace-pre-wrap text-oreo-on-inverse/70">
-          {[
-            typeof exitCode === "number" ? "exit " + exitCode : null,
-            terminal.durationLabel,
-          ]
-            .filter(Boolean)
-            .join("    ·    ")}
-        </div>
-      )}
+      <TerminalContent className={expanded ? "max-h-none" : undefined} />
     </Terminal>
   );
 }
