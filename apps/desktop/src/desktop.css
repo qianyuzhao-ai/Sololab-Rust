@@ -111,6 +111,12 @@ body {
   outline: none;
 }
 
+.sl-sidebar-resizer,
+#root:has(.sl-sidebar-resizer[data-dragging="true"]) * {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
 .sl-sidebar-resizer::before {
   content: "";
   position: absolute;

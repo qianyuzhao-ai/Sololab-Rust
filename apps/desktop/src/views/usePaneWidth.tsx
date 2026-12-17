@@ -38,6 +38,7 @@ export function usePaneWidth(side: "left" | "right", available: number) {
       data-dragging={!!drag}
       onPointerDown={(event) => {
         if (!event.isPrimary || event.button !== 0) return;
+        event.preventDefault();
         event.currentTarget.setPointerCapture(event.pointerId);
         setDrag({ pointer: event.pointerId, offset: direction * event.clientX - width });
       }}
@@ -51,6 +52,7 @@ export function usePaneWidth(side: "left" | "right", available: number) {
           setDrag(null);
         }
       }}
+      onPointerCancel={() => setDrag(null)}
       onLostPointerCapture={() => setDrag(null)}
       onDoubleClick={() => resize(defaultWidth, true)}
       onKeyDown={(event) => {
