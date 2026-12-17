@@ -1,6 +1,12 @@
+import { toolImages } from "../src/components/message/toolImages.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { groupTurns } from "../src/components/message/turns.ts";
+import {
+  completionLabel,
+  executionSummary,
+  stepTarget,
+} from "../src/components/message/execution.ts";
+import { groupTurns, splitTurn } from "../src/components/message/turns.ts";
 import { readAttachment } from "../src/components/prompt/attachments.ts";
 
 const user = (id) => ({ id, kind: "user", text: "同一问题" });
@@ -36,7 +42,7 @@ test("each user message starts a distinct turn with one final answer", () => {
   );
 });
 
-test("approvals and unsuccessful tools break adjacent groups", () => {
+test("approvals stay visible and failed steps are counted in order", () => {
   const [turn] = groupTurns([
     tool("r"),
     tool("s", "search"),
@@ -47,9 +53,48 @@ test("approvals and unsuccessful tools break adjacent groups", () => {
   ]);
   assert.deepEqual(
     turn.groups.map((g) => g.type),
-    ["reads", "entry", "reads", "entry", "edits"],
+    ["activity", "entry", "activity"],
   );
-  assert.equal(turn.groups[0].tools.length, 2);
+  assert.equal(turn.groups[0].steps.length, 2);
+  const steps = turn.groups[2].steps;
+  assert.deepEqual(
+    steps.map((step) => step.id),
+    ["t", "u", "v"],
+  );
+  assert.match(executionSummary(steps), /共 3 步.*1 步失败/);
+});
+
+test("progress updates keep the chain key and never group across replies or questions", () => {
+  const thought = {
+    id: "a",
+    kind: "thought",
+    text: "分析项目",
+    streaming: false,
+  };
+  const subagent = {
+    id: "s",
+    kind: "subagent",
+    subagent: { status: "completed" },
+  };
+  const [turn] = groupTurns([
+    thought,
+    subagent,
+    tool("t", "execute", "in_progress"),
+    reply("r"),
+    tool("f"),
+    { kind: "question", id: "q" },
+    tool("g"),
+  ]);
+  assert.deepEqual(
+    turn.groups.map((g) => g.type),
+    ["activity", "entry", "activity", "entry", "activity"],
+  );
+  const chain = turn.groups[0];
+  assert.match(executionSummary(chain.steps), /共 3 步.*正在执行命令/);
+  assert.match(executionSummary(chain.steps, true), /已停止/);
+  const [finished] = groupTurns([thought, subagent, tool("t", "execute")]);
+  assert.equal(chain.id, finished.groups[0].id);
+  assert.match(executionSummary(finished.groups[0].steps), /已完成 3 步/);
 });
 
 test("a failed turn does not mark the following turn as failed", () => {
@@ -65,5 +110,127 @@ test("text attachments retain source formatting and reject binary input", async 
   assert.equal(file.content.text, "附件 test.txt\n  hello\n");
   await assert.rejects(
     readAttachment(new File([new Uint8Array([0, 2])], "binary")),
+  );
+});
+
+test("completion folds all progress messages and steps into one history in order", () => {
+  const [turn] = groupTurns([
+    user("u"),
+    reply("plan"),
+    tool("read"),
+    reply("update"),
+    tool("edit", "edit"),
+    reply("result"),
+  ]);
+  assert.equal(splitTurn(turn, true).visible, turn.groups);
+  const { visible, process } = splitTurn(turn);
+  assert.deepEqual(
+    visible.map((g) => g.entry.id),
+    ["u", "result"],
+  );
+  assert.deepEqual(
+    process.map((g) => (g.type === "activity" ? g.id : g.entry.id)),
+    ["plan", "read", "update", "edit"],
+  );
+});
+
+test("interrupted or incomplete replies keep progress visible", () => {
+  for (const ending of [
+    [],
+    [{ ...reply("r"), stopped: true }],
+    [{ ...reply("r"), streaming: true }],
+    [reply("r"), { kind: "error", id: "e" }],
+  ]) {
+    const [turn] = groupTurns([user("u"), tool("t"), ...ending]);
+    assert.equal(splitTurn(turn).process.length, 0);
+  }
+});
+
+test("pending decisions and media remain accessible with the final result", () => {
+  const [turn] = groupTurns([
+    tool("t"),
+    { kind: "approval", id: "a" },
+    { kind: "question", id: "q", request: {} },
+    { kind: "media", id: "m" },
+    reply("r"),
+  ]);
+  assert.deepEqual(
+    splitTurn(turn).visible.map((g) => g.entry.id),
+    ["a", "q", "m", "r"],
+  );
+});
+
+test("completion header measures wall time and omits missing or invalid timings", () => {
+  const start = "2026-12-17T09:00:00Z";
+  const time = Date.parse(start);
+  assert.equal(
+    completionLabel(start, time + 83000),
+    "执行完成 · 耗时 1 分 23 秒",
+  );
+  assert.equal(
+    completionLabel(start, time + 3600000),
+    "执行完成 · 耗时 1 小时",
+  );
+  assert.equal(completionLabel(start, time + 501), "执行完成 · 耗时不到 1 秒");
+  assert.equal(completionLabel("", time), "执行完成");
+  assert.equal(completionLabel(start), "执行完成");
+  assert.equal(completionLabel(start, time - 1), "执行完成");
+});
+
+test("image chunks keep the surrounding answer text visible in order", () => {
+  const [turn] = groupTurns([
+    reply("plan"),
+    tool("run", "execute"),
+    reply("caption"),
+    { kind: "media", id: "image", items: [] },
+    reply("summary"),
+  ]);
+  const { visible, process } = splitTurn(turn);
+  assert.deepEqual(
+    visible.map((group) => group.entry.id),
+    ["caption", "image", "summary"],
+  );
+  assert.equal(process.length, 2);
+});
+
+test("image reads prefer actual tool output and recover paths in history", () => {
+  const read = {
+    kind: "read",
+    status: "completed",
+    locations: [],
+    title: "View Image /project/a b/128x128.png",
+  };
+  assert.deepEqual(toolImages(read), ["/project/a b/128x128.png"]);
+  assert.deepEqual(
+    toolImages({ ...read, rawInput: { path: "images/头像.jpg" } }),
+    ["images/头像.jpg"],
+  );
+  assert.deepEqual(
+    toolImages({
+      ...read,
+      locations: [
+        { path: "a.png" },
+        { path: "a.png" },
+        { path: "src/main.rs" },
+      ],
+    }),
+    ["a.png"],
+  );
+  const imageUrls = ["data:image/png;base64,iVBORw0KGgo="];
+  assert.deepEqual(toolImages({ ...read, imageUrls }), imageUrls);
+  assert.deepEqual(toolImages({ ...read, status: "failed" }), []);
+  assert.deepEqual(toolImages({ ...read, title: "Read README.md" }), []);
+});
+
+test("step rows identify files without displaying the path or the detailed output", () => {
+  const read = tool("read");
+  assert.equal(stepTarget(read), "lib.rs");
+  read.toolCall.locations = [];
+  read.toolCall.title = 'View Image "/tmp/图标 128.png"';
+  assert.equal(stepTarget(read), "图标 128.png");
+  assert.equal(stepTarget({ kind: "thought", text: "详细内容" }), "");
+  assert.equal(
+    stepTarget({ kind: "subagent", subagent: { role: "审查" } }),
+    "审查",
   );
 });

@@ -22,6 +22,23 @@ export function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
+export async function readMessageImage(path: string, sessionId: string) {
+  const bytes = await invoke<ArrayBuffer>("read_message_image", {
+    path,
+    sessionId,
+  });
+  // The host validates the signature and returns PNG bytes for ICNS previews.
+  const mimeTypes: Record<number, string> = {
+    0x89: "image/png",
+    0xff: "image/jpeg",
+    0x47: "image/gif",
+    0x52: "image/webp",
+    0x00: "image/avif",
+  };
+  const type = mimeTypes[new Uint8Array(bytes)[0]];
+  return new Blob([bytes], { type });
+}
+
 export const tauriBridge: HostBridge = {
   async listAgentPresets(): Promise<AgentHealthStatus[]> {
     if (!isTauriRuntime()) return [];

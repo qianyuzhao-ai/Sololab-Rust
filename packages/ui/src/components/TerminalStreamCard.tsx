@@ -1,18 +1,12 @@
-import { useState } from "react";
-import { Maximize2, Minimize2 } from "lucide-react";
+import { Maximize2, TerminalIcon } from "lucide-react";
 import type { TerminalExitStatus } from "@sololab/shared-types";
 import {
   Terminal,
-  TerminalActions,
   TerminalContent,
   TerminalCopyButton,
-  TerminalHeader,
-  TerminalStatus,
-  TerminalTitle,
 } from "../ai-elements/terminal";
-
 import { Button } from "../ai-elements/ui/button";
-
+import { ExecutionRow } from "./message/ExecutionRow";
 export interface TerminalLiveOutput {
   terminalId: string;
   command: string;
@@ -35,47 +29,79 @@ export function TerminalStreamCard({
   status,
   onOpenInRightPanel,
 }: TerminalStreamCardProps) {
-  const [expanded, setExpanded] = useState(!!defaultExpanded);
-  const exitCode = terminal.exitStatus?.exitCode;
-  const isRunning =
-    exitCode === undefined && status !== "completed" && status !== "failed";
+  const { exitCode, signal } = terminal.exitStatus ?? {};
+  const stopped = status === "cancelled" || status === "canceled";
+  const failed =
+    status === "failed" ||
+    status === "error" ||
+    !!signal ||
+    (exitCode != null && exitCode !== 0);
+  const running =
+    !stopped &&
+    !failed &&
+    exitCode == null &&
+    status !== "completed" &&
+    status !== "pending";
+  const label = stopped
+    ? "已停止"
+    : failed
+      ? "执行失败"
+      : running
+        ? "正在执行"
+        : status === "pending"
+          ? "等待执行"
+          : "已执行";
+  const details = [
+    signal,
+    exitCode != null && `exit ${exitCode}`,
+    terminal.durationLabel,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
-    <Terminal isStreaming={isRunning} output={terminal.output}>
-      <TerminalHeader>
-        <TerminalTitle>
-          {[
-            terminal.command,
-            exitCode != null && "exit " + exitCode,
-            terminal.durationLabel,
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-        </TerminalTitle>
-        <TerminalActions>
-          <TerminalStatus>运行中…</TerminalStatus>
-          <TerminalCopyButton aria-label="复制终端输出" />
-          <Button
-            aria-label={
-              onOpenInRightPanel
-                ? "在右栏打开终端"
-                : expanded
-                  ? "收起终端"
-                  : "展开终端"
-            }
-            onClick={() =>
-              onOpenInRightPanel
-                ? onOpenInRightPanel(terminal.terminalId)
-                : setExpanded(!expanded)
-            }
-            size="icon-sm"
-            variant="ghost"
-          >
-            {expanded && !onOpenInRightPanel ? <Minimize2 /> : <Maximize2 />}
-          </Button>
-        </TerminalActions>
-      </TerminalHeader>
-      <TerminalContent className={expanded ? "max-h-none" : undefined} />
-    </Terminal>
+    <ExecutionRow
+      icon={TerminalIcon}
+      label={label}
+      target={terminal.command}
+      failed={failed && !stopped}
+      defaultExpanded={defaultExpanded}
+      title={[terminal.command, details].filter(Boolean).join("\n")}
+    >
+      <Terminal
+        className="group/output relative rounded-xl border-0 bg-muted text-foreground"
+        isStreaming={running}
+        autoScroll={running}
+        output={terminal.output}
+      >
+        <TerminalContent className="p-3 text-xs leading-relaxed [overflow-wrap:anywhere] [&_pre>span.animate-pulse]:bg-foreground">
+          {!terminal.output && !running ? details || "暂无输出" : undefined}
+        </TerminalContent>
+        <div className="absolute top-1 right-1 flex rounded-md bg-muted opacity-0 transition-opacity group-hover/output:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100">
+          {terminal.output && (
+            <TerminalCopyButton
+              aria-label="复制终端输出"
+              className="text-muted-foreground hover:bg-background hover:text-foreground"
+            />
+          )}
+          {onOpenInRightPanel && (
+            <Button
+              aria-label="在右栏打开终端"
+              onClick={() => onOpenInRightPanel(terminal.terminalId)}
+              size="icon-sm"
+              variant="ghost"
+              className="size-7 text-muted-foreground hover:bg-background hover:text-foreground"
+            >
+              <Maximize2 />
+            </Button>
+          )}
+        </div>
+        {terminal.output && failed && details && (
+          <div className="px-3 pb-2 font-mono text-xs text-muted-foreground">
+            {details}
+          </div>
+        )}
+      </Terminal>
+    </ExecutionRow>
   );
 }

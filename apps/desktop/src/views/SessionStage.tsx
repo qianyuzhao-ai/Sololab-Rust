@@ -1,3 +1,5 @@
+import { useCallback } from "react";
+import { isTauriRuntime, readMessageImage } from "../bridge/tauriBridge";
 import { useComposer } from "./useComposer";
 import {
   AlertCircleIcon,
@@ -92,6 +94,11 @@ export function SessionStage({
   onOpenTerminalInInspector,
   onToggleInspector,
 }: SessionStageProps) {
+  const sessionId = activeSession?.id ?? "";
+  const loadImage = useCallback(
+    (path: string) => readMessageImage(path, sessionId),
+    [sessionId],
+  );
   const composer = useComposer(
     activeSession,
     activeWorkspace,
@@ -250,6 +257,7 @@ export function SessionStage({
         <MessageStream
           key={activeSession.id}
           entries={activeSession.timeline}
+          loadImage={isTauriRuntime() ? loadImage : undefined}
           running={activeSession.runningTurn}
           terminals={activeSession.terminals}
           permissions={activeSession.pendingPermissions}

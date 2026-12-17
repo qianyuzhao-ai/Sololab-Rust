@@ -11,7 +11,7 @@ export type TimelineEntry =
       id: string;
       kind: "user";
       text: string;
-      attachments?: string[];
+      attachments?: (string | { name: string; imageUrl: string })[];
       createdAt: string;
     }
   | {
@@ -30,6 +30,7 @@ export type TimelineEntry =
       streaming: boolean;
       model?: string;
       stopped?: boolean;
+      completedAt?: number;
     }
   | {
       id: string;
@@ -72,9 +73,15 @@ export type TimelineEntry =
       message: string;
     };
 
+export type ExecutionStep = Extract<
+  TimelineEntry,
+  { kind: "thought" | "tool" | "subagent" }
+>;
+
 type Group =
-  | { type: "entry"; entry: TimelineEntry }
-  | { type: "reads" | "edits"; tools: ToolCallSnapshot[]; id: string };
+  | { type: "entry"; entry: Exclude<TimelineEntry, ExecutionStep> }
+  | { type: "activity"; steps: ExecutionStep[]; id: string };
+
 export type MessageTurn = {
   id: string;
   groups: Group[];
@@ -99,22 +106,74 @@ export function groupTurns(entries: TimelineEntry[]) {
     }
     if (entry.kind === "assistant") turn.answer = entry.id;
     if (entry.kind === "error") turn.failed = true;
-    if (entry.kind === "tool") {
-      const tool = entry.toolCall;
-      const type = ["read", "search", "fetch"].includes(tool.kind ?? "")
-        ? "reads"
-        : ["edit", "move", "delete"].includes(tool.kind ?? "") &&
-            tool.locations.length
-          ? "edits"
-          : null;
-      if (type && tool.status === "completed") {
-        const prev: Group | undefined = turn.groups[turn.groups.length - 1];
-        if (prev?.type === type) prev.tools.push(tool);
-        else turn.groups.push({ type, id: entry.id, tools: [tool] });
+    if (
+      entry.kind === "thought" ||
+      entry.kind === "tool" ||
+      entry.kind === "subagent"
+    ) {
+      if (entry.kind === "thought" && !entry.streaming && !entry.text.trim())
         continue;
-      }
+      const previous: Group | undefined = turn.groups.at(-1);
+      if (previous?.type === "activity") previous.steps.push(entry);
+      else turn.groups.push({ type: "activity", id: entry.id, steps: [entry] });
+    } else {
+      turn.groups.push({ type: "entry", entry });
     }
-    turn.groups.push({ type: "entry", entry });
   }
   return turns;
+}
+
+// Keep deliverables and unresolved decisions visible even after a reply arrives.
+export function splitTurn(turn: MessageTurn, unfinished = false) {
+  const process: Group[] = [];
+  const answer = turn.groups.find(
+    (group) =>
+      group.type === "entry" &&
+      group.entry.kind === "assistant" &&
+      group.entry.id === turn.answer,
+  );
+  if (
+    unfinished ||
+    turn.failed ||
+    answer?.type !== "entry" ||
+    answer.entry.kind !== "assistant" ||
+    answer.entry.streaming ||
+    answer.entry.stopped ||
+    !answer.entry.text.trim()
+  ) {
+    return { visible: turn.groups, process };
+  }
+
+  // ACP may split a single answer into text, image and further text events.
+  let answerStart = turn.groups.indexOf(answer);
+  while (answerStart > 0) {
+    const previous = turn.groups[answerStart - 1];
+    const current = turn.groups[answerStart];
+    if (previous.type !== "entry" || current.type !== "entry") break;
+    if (
+      previous.entry.kind === "media" ||
+      (previous.entry.kind === "assistant" && current.entry.kind === "media")
+    ) {
+      answerStart--;
+    } else break;
+  }
+
+  const visible: Group[] = [];
+  for (const [index, group] of turn.groups.entries()) {
+    if (group.type === "activity") {
+      process.push(group);
+      continue;
+    }
+    const entry = group.entry;
+    const historical =
+      (entry.kind === "assistant" && index < answerStart) ||
+      (entry.kind === "approval" && entry.decision) ||
+      (entry.kind === "question" && entry.request.selectedOptionId) ||
+      entry.kind === "divider" ||
+      (entry.kind === "notice" &&
+        entry.notice.severity === "info" &&
+        !entry.notice.actionLabel);
+    (historical ? process : visible).push(group);
+  }
+  return { visible, process };
 }

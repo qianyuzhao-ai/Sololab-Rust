@@ -341,6 +341,44 @@ mod tests {
     }
 
     #[test]
+    fn preserves_agent_image_content_for_the_desktop() {
+        let events = normalize_session_update(
+            "s1",
+            &json!({"update": {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {"type": "image", "mimeType": "image/png", "data": "iVBORw0KGgo="}
+            }}),
+            None,
+        );
+        assert_eq!(
+            serde_json::to_value(&events[0]).unwrap(),
+            json!({
+                "type":"message_image", "sessionId":"s1", "mimeType":"image/png", "data":"iVBORw0KGgo="
+            })
+        );
+    }
+
+    #[test]
+    fn preserves_user_and_tool_images_without_text_placeholders() {
+        let image = json!({"type":"image","mimeType":"image/png","data":"iVBORw0KGgo="});
+        let user = normalize_session_update("s1", &json!({"update": {
+            "sessionUpdate":"user_message_chunk", "content": image
+        }}), None);
+        let tool = normalize_session_update("s1", &json!({"update": {
+            "sessionUpdate":"tool_call_update","toolCallId":"read-1",
+            "content":[{"type":"content","content":image},
+                       {"type":"content","content":{"type":"text","text":"caption"}}]
+        }}), None);
+        let url = "data:image/png;base64,iVBORw0KGgo=";
+        let user = serde_json::to_value(&user[0]).unwrap();
+        let tool = serde_json::to_value(&tool[0]).unwrap();
+        assert_eq!(user["imageUrl"], url);
+        assert_eq!(user["text"], "");
+        assert_eq!(tool["toolCall"]["imageUrls"], json!([url]));
+        assert_eq!(tool["toolCall"]["textOutput"], "caption");
+    }
+
+    #[test]
     fn normalizes_session_update_chunks_commands_and_tool_diffs() {
         let msg_events = normalize_session_update(
             "s1",

@@ -1,6 +1,7 @@
 pub mod commands;
 #[cfg(target_os = "macos")]
 mod fullscreen;
+mod message_image;
 mod project_context;
 
 use commands::*;
@@ -74,6 +75,7 @@ pub fn run() {
             launch_cli_login_in_terminal,
             pick_workspace_directory,
             list_workspaces,
+            message_image::read_message_image,
             add_workspace,
             remove_workspace,
             list_acp_sessions,

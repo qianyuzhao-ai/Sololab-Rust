@@ -443,6 +443,8 @@ pub struct ToolCallSnapshot {
     pub locations: Vec<ToolCallLocation>,
     #[serde(default)]
     pub text_output: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub image_urls: Vec<String>,
     #[serde(default)]
     pub terminal_id: Option<String>,
     #[serde(default)]

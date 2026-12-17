@@ -21,6 +21,17 @@ export function MultimodalMediaBlock({
   return (
     <Attachments variant="list">
       {items.map((item) => {
+        if (item.type === "image" && item.dataUrl) {
+          return (
+            <img
+              key={item.id}
+              src={item.dataUrl}
+              alt={item.title}
+              loading="lazy"
+              className="h-auto max-w-full rounded-lg"
+            />
+          );
+        }
         const data: AttachmentData =
           item.type === "resource_link"
             ? {

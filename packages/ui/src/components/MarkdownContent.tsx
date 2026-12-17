@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { RefreshCwIcon } from "lucide-react";
 import { defaultComponents, type Components } from "streamdown";
+import { MessageImage, messageRemarkPlugins } from "./message/MessageImage";
 import { TextActions } from "./message/TextActions";
 import {
   Message,
@@ -12,6 +13,7 @@ import {
 
 export interface MarkdownContentProps {
   text: string;
+  loadImage?: (path: string) => Promise<Blob>;
   streaming?: boolean;
   stopped?: boolean;
   showActions?: boolean;
@@ -32,6 +34,7 @@ function preserveFileProtocolLinks(markdown: string): string {
 
 export function MarkdownContent({
   text,
+  loadImage,
   streaming = false,
   stopped = false,
   showActions = false,
@@ -47,6 +50,7 @@ export function MarkdownContent({
 
   const components = useMemo<Components>(
     () => ({
+      img: (props) => <MessageImage {...props} loadImage={loadImage} />,
       a: ({ href, children, onClick, ...rest }) => {
         const rawHref = typeof href === "string" ? href : "";
         const DefaultAnchor = defaultComponents.a;
@@ -73,19 +77,24 @@ export function MarkdownContent({
         );
       },
     }),
-    [onClickFileRef],
+    [onClickFileRef, loadImage],
   );
 
   return (
-    <Message from="assistant">
+    <Message from="assistant" className="group/reply">
       <MessageContent data-message-body="">
-        <MessageResponse components={components} isAnimating={streaming}>
+        <MessageResponse
+          remarkPlugins={messageRemarkPlugins}
+          components={components}
+          isAnimating={streaming}
+        >
           {normalizedMarkdown}
         </MessageResponse>
         {stopped && <span role="status">已停止生成</span>}
       </MessageContent>
       {showActions && (
         <TextActions
+          className="pointer-events-none opacity-0 transition-opacity group-hover/reply:pointer-events-auto group-hover/reply:opacity-100 has-[:focus-visible]:pointer-events-auto has-[:focus-visible]:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100 motion-reduce:transition-none"
           text={text}
           onQuote={onQuote}
           onRegenerate={onRegenerate}

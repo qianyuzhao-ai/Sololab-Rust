@@ -17,11 +17,13 @@ use tauri::State;
 pub struct DesktopHostState {
     pub session_manager: Arc<AcpSessionManager>,
     pub store: Mutex<LocalStore>,
+    pub(crate) images: crate::message_image::SessionImages,
 }
 
 impl Default for DesktopHostState {
     fn default() -> Self {
         Self {
+            images: Default::default(),
             session_manager: Arc::new(AcpSessionManager::new(build_acp_child_env())),
             store: Mutex::new(LocalStore::load_or_default(LocalStore::default_data_dir())),
         }
@@ -218,6 +220,9 @@ pub async fn load_acp_session(
         .load_session(request, acp_session_id)
         .await
         .map_err(|e| e.to_string())?;
+    state
+        .images
+        .register(&summary.session_id, &summary.cwd, &history);
     Ok(LoadedSession { summary, history })
 }
 
@@ -408,6 +413,7 @@ pub async fn start_acp_session(
         return Err(e);
     }
 
+    state.images.register(&summary.session_id, &summary.cwd, &[]);
     Ok(summary)
 }
 
@@ -513,5 +519,6 @@ pub async fn close_acp_session(
     state: State<'_, DesktopHostState>,
 ) -> Result<(), String> {
     state.session_manager.close_session(&session_id).await;
+    state.images.remove(&session_id);
     Ok(())
 }

@@ -4,11 +4,13 @@ import { MessageAction, MessageActions } from "../../ai-elements/message";
 
 export function TextActions({
   text,
+  className,
   onQuote,
   onReuse,
   onRegenerate,
 }: {
   text: string;
+  className?: string;
   onQuote?: (text: string) => void;
   onReuse?: (text: string) => void;
   onRegenerate?: () => void;
@@ -25,7 +27,7 @@ export function TextActions({
   }
 
   return (
-    <MessageActions>
+    <MessageActions className={className}>
       {onReuse && (
         <MessageAction
           label="编辑"

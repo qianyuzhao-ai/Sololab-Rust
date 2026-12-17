@@ -9,14 +9,22 @@ export function SubagentProgressCard({ subagent }: SubagentProgressCardProps) {
   const title = `${subagent.role} · ${subagent.turns} 轮 · ${subagent.toolCalls} 次工具调用`;
 
   return (
-    <Task>
+    <Task defaultOpen={false}>
       <TaskTrigger title={title} />
       <TaskContent>
-        <TaskItem>{subagent.summary}</TaskItem>
-        {subagent.detailSteps?.map((step, index) => (
-          <TaskItem key={index}>{step}</TaskItem>
-        ))}
+        <SubagentDetails subagent={subagent} />
       </TaskContent>
     </Task>
+  );
+}
+
+export function SubagentDetails({ subagent }: SubagentProgressCardProps) {
+  return (
+    <>
+      <TaskItem>{subagent.summary}</TaskItem>
+      {subagent.detailSteps?.map((step, index) => (
+        <TaskItem key={index}>{step}</TaskItem>
+      ))}
+    </>
   );
 }

@@ -54,6 +54,12 @@ pub enum WorkbenchEvent {
         models: Option<SessionModelsState>,
     },
     #[serde(rename_all = "camelCase")]
+    MessageImage {
+        session_id: String,
+        mime_type: String,
+        data: String,
+    },
+    #[serde(rename_all = "camelCase")]
     MessageDelta {
         session_id: String,
         message_id: Option<String>,
@@ -67,6 +73,8 @@ pub enum WorkbenchEvent {
     },
     #[serde(rename_all = "camelCase")]
     UserMessageDelta {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        image_url: Option<String>,
         session_id: String,
         message_id: Option<String>,
         text: String,

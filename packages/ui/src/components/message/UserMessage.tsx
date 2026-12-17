@@ -5,24 +5,41 @@ import {
   Attachments,
 } from "../../ai-elements/attachments";
 import { Message, MessageContent } from "../../ai-elements/message";
+import { ImagePreview } from "./MessageImage";
 import { TextActions } from "./TextActions";
 import type { TimelineEntry } from "./turns";
 
 export function UserMessage({
   entry,
+  loadImage,
   onQuote,
   onReuse,
 }: {
   entry: Extract<TimelineEntry, { kind: "user" }>;
+  loadImage?: (path: string) => Promise<Blob>;
   onQuote?: (text: string) => void;
   onReuse?: (text: string) => void;
 }) {
+  const files = entry.attachments?.filter((item) => typeof item === "string");
+  const images = entry.attachments?.filter((item) => typeof item !== "string");
   return (
     <Message from="user">
       <MessageContent data-message-body="">
-        {!!entry.attachments?.length && (
+        {!!images?.length && (
+          <div className="flex max-w-full flex-wrap justify-end gap-2">
+            {images.map((image, index) => (
+              <ImagePreview
+                key={index}
+                src={image.imageUrl}
+                alt={image.name}
+                loadImage={loadImage}
+              />
+            ))}
+          </div>
+        )}
+        {!!files?.length && (
           <Attachments variant="inline">
-            {entry.attachments.map((filename, index) => (
+            {files.map((filename, index) => (
               <Attachment
                 key={index}
                 data={{
@@ -39,11 +56,17 @@ export function UserMessage({
             ))}
           </Attachments>
         )}
-        <span className="whitespace-pre-wrap wrap-anywhere">{entry.text}</span>
+        {entry.text && (
+          <span className="whitespace-pre-wrap wrap-anywhere">
+            {entry.text}
+          </span>
+        )}
       </MessageContent>
-      <div className="self-end">
-        <TextActions text={entry.text} onQuote={onQuote} onReuse={onReuse} />
-      </div>
+      {entry.text && (
+        <div className="self-end">
+          <TextActions text={entry.text} onQuote={onQuote} onReuse={onReuse} />
+        </div>
+      )}
     </Message>
   );
 }

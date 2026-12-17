@@ -114,6 +114,7 @@ export interface ToolCallSnapshot {
   status?: string | null;
   locations: ToolCallLocation[];
   textOutput?: string | null;
+  imageUrls?: string[];
   terminalId?: string | null;
   rawInput?: unknown;
   cwd?: string | null;
@@ -262,6 +263,12 @@ export type WorkbenchEvent =
       models?: SessionModelsState | null;
     }
   | {
+      type: "message_image";
+      sessionId: string;
+      mimeType: string;
+      data: string;
+    }
+  | {
       type: "message_delta";
       sessionId: string;
       messageId?: string | null;
@@ -275,6 +282,7 @@ export type WorkbenchEvent =
     }
   | {
       type: "user_message_delta";
+      imageUrl?: string;
       sessionId: string;
       messageId?: string | null;
       text: string;

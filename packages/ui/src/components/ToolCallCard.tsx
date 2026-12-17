@@ -17,6 +17,7 @@ export type { TerminalLiveOutput };
 export interface ToolCallCardProps {
   toolCall: ToolCallSnapshot;
   terminal?: TerminalLiveOutput;
+  stopped?: boolean;
   onOpenTerminalInRightPanel?: (terminalId: string) => void;
 }
 
@@ -37,30 +38,27 @@ function mapAcpStatusToAiElementState(status?: string | null): ToolUIState {
 export function ToolCallCard({
   toolCall,
   terminal,
+  stopped,
   onOpenTerminalInRightPanel,
 }: ToolCallCardProps) {
   // Completed file changes with locations are rendered by Activity.
   if (terminal || toolCall.kind === "execute") {
-    const resolvedTerminal: TerminalLiveOutput = terminal ?? {
-      command: toolCall.title || "执行命令",
-      cwd: toolCall.cwd,
+    const resolvedTerminal: TerminalLiveOutput = {
+      terminalId:
+        terminal?.terminalId ?? toolCall.terminalId ?? toolCall.toolCallId,
+      command: terminal?.command || toolCall.title || "命令",
+      output: terminal?.output ?? toolCall.textOutput ?? "",
+      exitStatus: terminal?.exitStatus,
       durationLabel:
-        typeof toolCall.durationMs === "number"
+        terminal?.durationLabel ??
+        (toolCall.durationMs != null
           ? `${(toolCall.durationMs / 1000).toFixed(1)}s`
-          : null,
-      exitStatus:
-        toolCall.status === "completed"
-          ? { exitCode: 0 }
-          : toolCall.status === "failed"
-            ? { exitCode: 1 }
-            : undefined,
-      output: toolCall.textOutput || "",
-      terminalId: toolCall.terminalId || toolCall.toolCallId,
+          : undefined),
     };
     return (
       <TerminalStreamCard
-        onOpenInRightPanel={onOpenTerminalInRightPanel}
-        status={toolCall.status}
+        onOpenInRightPanel={terminal ? onOpenTerminalInRightPanel : undefined}
+        status={stopped ? "cancelled" : toolCall.status}
         terminal={resolvedTerminal}
       />
     );
@@ -72,7 +70,6 @@ export function ToolCallCard({
       ? ` · ${toolCall.locations[0].path}${toolCall.locations[0].line ? `:${toolCall.locations[0].line}` : ""}`
       : "";
   const title = `${toolCall.title || toolCall.kind || "工具调用"}${locationHint}`;
-  const isError = state === "output-error";
 
   return (
     <Tool>
@@ -84,19 +81,29 @@ export function ToolCallCard({
       />
       {(toolCall.rawInput !== undefined || Boolean(toolCall.textOutput)) && (
         <ToolContent>
-          {toolCall.rawInput !== undefined && (
-            <ToolInput input={toolCall.rawInput} />
-          )}
-          {Boolean(toolCall.textOutput) && (
-            <ToolOutput
-              errorText={
-                isError ? (toolCall.textOutput ?? undefined) : undefined
-              }
-              output={isError ? undefined : toolCall.textOutput}
-            />
-          )}
+          <ToolCallDetails toolCall={toolCall} />
         </ToolContent>
       )}
     </Tool>
+  );
+}
+
+export function ToolCallDetails({
+  toolCall,
+}: Pick<ToolCallCardProps, "toolCall">) {
+  const isError =
+    mapAcpStatusToAiElementState(toolCall.status) === "output-error";
+  return (
+    <>
+      {toolCall.rawInput !== undefined && (
+        <ToolInput input={toolCall.rawInput} />
+      )}
+      {Boolean(toolCall.textOutput) && (
+        <ToolOutput
+          errorText={isError ? (toolCall.textOutput ?? undefined) : undefined}
+          output={isError ? undefined : toolCall.textOutput}
+        />
+      )}
+    </>
   );
 }

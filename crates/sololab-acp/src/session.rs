@@ -703,6 +703,14 @@ pub fn normalize_session_update(
 
     match kind {
         "agent_message_chunk" => {
+            if let Some((mime, data)) = inline_image(&update["content"]) {
+                events.push(WorkbenchEvent::MessageImage {
+                    session_id: workbench_session_id.to_string(),
+                    mime_type: mime.to_owned(),
+                    data: data.to_owned(),
+                });
+                return events;
+            }
             if let Some(text) = extract_content_text(update) {
                 let message_id = update
                     .get("messageId")
@@ -729,12 +737,19 @@ pub fn normalize_session_update(
             }
         }
         "user_message_chunk" => {
-            if let Some(text) = extract_content_text(update) {
+            let image_url = image_source(&update["content"]);
+            let text = if image_url.is_some() {
+                Some(String::new())
+            } else {
+                extract_content_text(update)
+            };
+            if let Some(text) = text {
                 let message_id = update
                     .get("messageId")
                     .and_then(Value::as_str)
                     .map(str::to_string);
                 events.push(WorkbenchEvent::UserMessageDelta {
+                    image_url,
                     session_id: workbench_session_id.to_string(),
                     message_id,
                     text,
@@ -744,12 +759,16 @@ pub fn normalize_session_update(
         "tool_call" | "tool_call_update" => {
             if let Some(tool_call_id) = update.get("toolCallId").and_then(Value::as_str) {
                 let mut text_parts = Vec::new();
+                let mut image_urls = Vec::new();
                 let mut terminal_id = None;
 
                 if let Some(items) = update.get("content").and_then(Value::as_array) {
                     for item in items {
                         match item.get("type").and_then(Value::as_str) {
                             Some("content") => {
+                                if let Some(src) = image_source(&item["content"]) {
+                                    image_urls.push(src);
+                                }
                                 if let Some(t) = item
                                     .get("content")
                                     .and_then(|c| c.get("text"))
@@ -821,6 +840,7 @@ pub fn normalize_session_update(
                         .and_then(Value::as_str)
                         .map(str::to_string),
                     locations,
+                    image_urls,
                     text_output: if text_parts.is_empty() {
                         None
                     } else {
@@ -904,6 +924,44 @@ pub fn normalize_session_update(
     }
 
     events
+}
+
+fn inline_image(content: &Value) -> Option<(&str, &str)> {
+    let (source, field) = match content["type"].as_str()? {
+        "image" => (content, "data"),
+        "resource" => (&content["resource"], "blob"),
+        _ => return None,
+    };
+    let mime = source["mimeType"].as_str()?;
+    let data = source[field].as_str()?;
+    (matches!(
+        mime,
+        "image/png" | "image/jpeg" | "image/gif" | "image/webp" | "image/avif"
+    ) && !data.is_empty()
+        && data.len() <= 32 * 1024 * 1024
+        && data
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'/' | b'=')))
+    .then_some((mime, data))
+}
+
+fn image_source(content: &Value) -> Option<String> {
+    if let Some((mime, data)) = inline_image(content) {
+        return Some(format!("data:{mime};base64,{data}"));
+    }
+    let resource = match content["type"].as_str()? {
+        "resource_link" => content,
+        "resource" => &content["resource"],
+        _ => return None,
+    };
+    let uri = resource["uri"].as_str()?;
+    let extension = uri.rsplit_once('.')?.1.to_ascii_lowercase();
+    ((uri.starts_with("file:///") || (uri.starts_with('/') && !uri.starts_with("//")))
+        && matches!(
+            extension.as_str(),
+            "png" | "jpg" | "jpeg" | "webp" | "gif" | "avif" | "icns"
+        ))
+    .then(|| uri.to_owned())
 }
 
 fn extract_content_text(update: &Value) -> Option<String> {

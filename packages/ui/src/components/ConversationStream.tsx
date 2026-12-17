@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { conversationColumn } from "./conversationLayout";
 import {
   Conversation,
   ConversationContent,
@@ -12,8 +13,10 @@ export interface ConversationStreamProps {
 
 export function ConversationStream({ children }: ConversationStreamProps) {
   return (
-    <Conversation>
-      <ConversationContent>{children}</ConversationContent>
+    <Conversation className="@container min-h-0">
+      <ConversationContent className={`${conversationColumn} px-0`}>
+        {children}
+      </ConversationContent>
       <ConversationScrollButton />
     </Conversation>
   );

@@ -127,7 +127,7 @@ type Action =
       type: "APPEND_USER_TURN";
       sessionId: string;
       text: string;
-      attachments?: string[];
+      attachments?: Extract<TimelineEntry, { kind: "user" }>["attachments"];
     }
   | { type: "SET_TURN_RUNNING"; sessionId: string; running: boolean }
   | { type: "SET_SESSION_MODE"; sessionId: string; modeId: string }
@@ -179,9 +179,9 @@ function mergeToolCall(
     locations:
       incoming.locations.length > 0 ? incoming.locations : prev.locations,
     textOutput: incoming.textOutput ?? prev.textOutput,
+    imageUrls: incoming.imageUrls?.length ? incoming.imageUrls : prev.imageUrls,
     terminalId: incoming.terminalId ?? prev.terminalId,
-    rawInput:
-      incoming.rawInput !== undefined ? incoming.rawInput : prev.rawInput,
+    rawInput: incoming.rawInput ?? prev.rawInput,
     cwd: incoming.cwd ?? prev.cwd,
     durationMs: incoming.durationMs ?? prev.durationMs,
     fileChangeId: incoming.fileChangeId ?? prev.fileChangeId,
@@ -197,6 +197,16 @@ function stopStreamingBlocks(timeline: TimelineEntry[]): TimelineEntry[] {
       ? { ...item, streaming: false }
       : item,
   );
+}
+
+function attachmentLabel(src: string) {
+  if (src.startsWith("data:")) return "用户发送的图片";
+  const name = src.split("/").pop() || "用户发送的图片";
+  try {
+    return src.startsWith("file:///") ? decodeURIComponent(name) : name;
+  } catch {
+    return name;
+  }
 }
 
 function reduceAcpEvent(
@@ -260,6 +270,28 @@ function reduceAcpEvent(
       return updateSession({ timeline: tl });
     }
 
+    case "message_image": {
+      const id = crypto.randomUUID();
+      return updateSession({
+        timeline: [
+          ...stopStreamingBlocks(session.timeline),
+          {
+            kind: "media",
+            id,
+            items: [
+              {
+                id,
+                type: "image",
+                title: "智能体输出的图片",
+                mimeType: event.mimeType,
+                dataUrl: `data:${event.mimeType};base64,${event.data}`,
+              },
+            ],
+          },
+        ],
+      });
+    }
+
     case "message_delta": {
       const tl = session.timeline.map((item) =>
         item.kind === "thought" && item.streaming
@@ -300,13 +332,31 @@ function reduceAcpEvent(
       const id = event.messageId
         ? "user-" + event.messageId
         : crypto.randomUUID();
-      if (last?.kind === "user" && last.id === id) {
+      const image = event.imageUrl
+        ? { name: attachmentLabel(event.imageUrl), imageUrl: event.imageUrl }
+        : undefined;
+      // Some providers omit messageId on adjacent attachment chunks.
+      if (
+        last?.kind === "user" &&
+        (last.id === id ||
+          (!event.messageId &&
+            (image || (!last.text && last.attachments?.length))))
+      ) {
         timeline[timeline.length - 1] = {
           ...last,
           text: last.text + event.text,
+          attachments: image
+            ? [...(last.attachments ?? []), image]
+            : last.attachments,
         };
       } else {
-        timeline.push({ id, kind: "user", text: event.text, createdAt: "" });
+        timeline.push({
+          id,
+          kind: "user",
+          text: event.text,
+          createdAt: "",
+          attachments: image ? [image] : undefined,
+        });
       }
       return updateSession({ timeline });
     }
@@ -475,6 +525,7 @@ function reduceAcpEvent(
           timeline[i] = {
             ...item,
             stopped: event.stopReason === "cancelled",
+            completedAt: item.completedAt ?? (replay ? undefined : Date.now()),
             model: session.models?.availableModels.find(
               (m) => m.modelId === session.models?.currentModelId,
             )?.name,
@@ -1360,7 +1411,14 @@ export function useWorkbenchController(bridge: HostBridge) {
       files: PromptAttachment[] = [],
       onTarget?: (id: string) => void,
     ) => {
-      const attachments = files.map((file) => file.name);
+      const attachments = files.map(({ name, content }) =>
+        content.type === "image"
+          ? {
+              name,
+              imageUrl: `data:${content.mimeType};base64,${content.data}`,
+            }
+          : name,
+      );
       const text = rawText.trim();
       if (!text && !files.length) return false;
 
@@ -1379,7 +1437,7 @@ export function useWorkbenchController(bridge: HostBridge) {
         const workspaceId = activeWorkspace?.id ?? null;
         const title =
           text.split("\n")[0].slice(0, 38) ||
-          attachments[0] ||
+          files[0]?.name ||
           providerDisplayName(provider);
         const position = navigation.current;
         try {
