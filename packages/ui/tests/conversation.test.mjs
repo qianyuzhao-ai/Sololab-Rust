@@ -14,6 +14,12 @@ import {
   timelineGroups,
 } from "../src/components/message/turns.ts";
 import { readAttachment } from "../src/components/prompt/attachments.ts";
+import {
+  estimateAttachmentBytes,
+  formatFileAttachmentMeta,
+  formatImageLightboxMeta,
+  isCodeFilename,
+} from "../src/components/attachmentMeta.ts";
 
 const user = (id) => ({ id, kind: "user", text: "同一问题" });
 const reply = (id) => ({ id, kind: "assistant", text: "正文" });
@@ -114,8 +120,27 @@ test("a failed turn does not mark the following turn as failed", () => {
 test("text attachments retain source formatting and reject binary input", async () => {
   const file = await readAttachment(new File(["  hello\n"], "test.txt"));
   assert.equal(file.content.text, "附件 test.txt\n  hello\n");
+  assert.equal(file.size, 8);
   await assert.rejects(
     readAttachment(new File([new Uint8Array([0, 2])], "binary")),
+  );
+});
+
+test("attachment metadata formats code/doc labels, byte sizes and lightbox dimensions", () => {
+  assert.equal(isCodeFilename("tokens.css"), true);
+  assert.equal(isCodeFilename("notes.md"), false);
+  assert.equal(formatFileAttachmentMeta("tokens.css", 14 * 1024), "CSS · 14 KB");
+  assert.equal(formatFileAttachmentMeta("README"), "FILE");
+  assert.equal(
+    formatImageLightboxMeta({ width: 1440, height: 900 }, 420 * 1024),
+    "1440 × 900 · 420 KB",
+  );
+  assert.equal(
+    estimateAttachmentBytes({
+      name: "demo.png",
+      content: { type: "image", mimeType: "image/png", data: "iVBORw0KGgo=" },
+    }),
+    8,
   );
 });
 

@@ -1,22 +1,80 @@
-import {
-  Attachment,
-  AttachmentInfo,
-  AttachmentPreview,
-  Attachments,
-} from "../../ai-elements/attachments";
 import { useState } from "react";
-import { Pencil } from "lucide-react";
+import { ImageOff, Pencil } from "lucide-react";
 import { Button } from "../../ui/button";
 import { Message, MessageContent, MessageFooter } from "../../ui/message";
 import { MessageResponse } from "../../ai-elements/message";
 import type { PromptAttachment } from "@sololab/shared-types";
 import {
-  ImagePreview,
+  FileAttachmentCard,
+  ImageAttachmentTile,
+  ImageLightbox,
+  type ImageLightboxItem,
+} from "../AttachmentCards";
+import {
+  estimateAttachmentBytes,
+  estimateBase64Bytes,
+} from "../attachmentMeta";
+import {
   MessageImage,
   messageRemarkPlugins,
+  resolveLocalImagePath,
+  useLocalImage,
 } from "./MessageImage";
 import { TextActions } from "./TextActions";
 import type { TimelineEntry } from "./turns";
+
+function UserMessageImageTile({
+  src,
+  name,
+  sizeBytes,
+  loadImage,
+  onPreview,
+}: {
+  src: string;
+  name: string;
+  sizeBytes?: number;
+  loadImage?: (path: string) => Promise<Blob>;
+  onPreview: (item: ImageLightboxItem) => void;
+}) {
+  const inline = src.startsWith("data:image/");
+  const path = resolveLocalImagePath(src);
+  const result = useLocalImage(path, loadImage);
+  const url = inline ? src : result?.url;
+  const [failed, setFailed] = useState<string>();
+
+  if (!inline && path && loadImage && !result) {
+    return (
+      <div
+        role="status"
+        aria-label={`正在加载图片 ${name}`}
+        className="size-14 shrink-0 animate-pulse rounded-oreo-card-sm border border-oreo-border bg-oreo-elevated"
+      />
+    );
+  }
+
+  if (!url || url === failed) {
+    return (
+      <div
+        title={result?.error ? `${result.error} · ${name}` : name}
+        className="flex size-14 shrink-0 flex-col items-center justify-center gap-1 rounded-oreo-card-sm border border-oreo-border bg-oreo-elevated px-1 text-center text-oreo-tertiary"
+      >
+        <ImageOff className="size-4" aria-hidden="true" />
+        <span className="max-w-full truncate text-[10px] leading-tight">
+          无法加载
+        </span>
+      </div>
+    );
+  }
+
+  return (
+    <ImageAttachmentTile
+      src={url}
+      name={name}
+      onPreview={() => onPreview({ src: url, name, sizeBytes })}
+      onError={() => setFailed(url)}
+    />
+  );
+}
 
 export function UserMessage({
   entry,
@@ -31,9 +89,11 @@ export function UserMessage({
 }) {
   const files = entry.attachments?.filter((item) => typeof item === "string");
   const images = entry.attachments?.filter((item) => typeof item !== "string");
+  const hasAttachments = Boolean(images?.length || files?.length);
   const [edit, setEdit] = useState<string>();
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
+  const [lightbox, setLightbox] = useState<ImageLightboxItem | null>(null);
   const time = new Date(entry.createdAt);
   const canResend =
     !!entry.files?.length ||
@@ -67,16 +127,53 @@ export function UserMessage({
       setSending(false);
     }
   }
+
+  function findAttachmentSize(name: string, imageUrl?: string): number | undefined {
+    const matched = entry.files?.find((file) => file.name === name);
+    if (matched) return estimateAttachmentBytes(matched);
+    if (imageUrl && /^data:image\/[\w.+-]+;base64,/i.test(imageUrl)) {
+      const comma = imageUrl.indexOf(",");
+      if (comma >= 0) return estimateBase64Bytes(imageUrl.slice(comma + 1));
+    }
+    return undefined;
+  }
+
   return (
-    <Message align="end">
-      <MessageContent className="group/prompt w-fit max-w-4/5 gap-1.5">
+    <>
+      <Message align="end">
+        <MessageContent className="group/prompt w-fit max-w-4/5 gap-2">
+          {hasAttachments && (
+            <div
+              data-slot="user-attachments"
+              aria-label="消息附件"
+              className="flex max-w-full flex-wrap items-center justify-end gap-2.5"
+            >
+              {images?.map((image, index) => (
+                <UserMessageImageTile
+                  key={`img-${index}-${image.name}`}
+                  src={image.imageUrl}
+                  name={image.name}
+                  sizeBytes={findAttachmentSize(image.name, image.imageUrl)}
+                  loadImage={loadImage}
+                  onPreview={setLightbox}
+                />
+              ))}
+              {files?.map((filename, index) => (
+                <FileAttachmentCard
+                  key={`file-${index}-${filename}`}
+                  name={filename}
+                  sizeBytes={findAttachmentSize(filename)}
+                />
+              ))}
+            </div>
+          )}
         {edit === undefined ? (
-          <div
-            data-slot="bubble-content"
-            data-message-body=""
-            className="flex w-fit max-w-full flex-col gap-2 rounded-2xl bg-muted px-4 py-2.5 text-sm leading-relaxed wrap-anywhere [&_p]:whitespace-pre-line"
-          >
-            {entry.text && (
+          entry.text ? (
+            <div
+              data-slot="bubble-content"
+              data-message-body=""
+              className="flex w-fit max-w-full flex-col gap-2 rounded-2xl bg-muted px-4 py-2.5 text-sm leading-relaxed wrap-anywhere [&_p]:whitespace-pre-line"
+            >
               <MessageResponse
                 isAnimating={false}
                 remarkPlugins={messageRemarkPlugins}
@@ -88,39 +185,8 @@ export function UserMessage({
               >
                 {entry.text}
               </MessageResponse>
-            )}
-            {!!images?.length && (
-              <div className="flex max-w-full flex-wrap justify-end gap-2">
-                {images.map((image, index) => (
-                  <ImagePreview
-                    key={index}
-                    src={image.imageUrl}
-                    alt={image.name}
-                    loadImage={loadImage}
-                  />
-                ))}
-              </div>
-            )}
-            {!!files?.length && (
-              <Attachments variant="inline">
-                {files.map((filename, index) => (
-                  <Attachment
-                    key={index}
-                    data={{
-                      id: entry.id + "-" + index,
-                      type: "file",
-                      filename,
-                      mediaType: "application/octet-stream",
-                      url: "",
-                    }}
-                  >
-                    <AttachmentPreview />
-                    <AttachmentInfo />
-                  </Attachment>
-                ))}
-              </Attachments>
-            )}
-          </div>
+            </div>
+          ) : null
         ) : (
           <textarea
             autoFocus
@@ -194,6 +260,8 @@ export function UserMessage({
           )}
         </MessageFooter>
       </MessageContent>
-    </Message>
+      </Message>
+      <ImageLightbox item={lightbox} onClose={() => setLightbox(null)} />
+    </>
   );
 }

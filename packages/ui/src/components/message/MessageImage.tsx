@@ -62,7 +62,12 @@ export function MessageImage({ loadImage, ...props }: ImageProps) {
   return <Image {...props} src={result.url} />;
 }
 
-function useLocalImage(
+export function resolveLocalImagePath(src: string): string | undefined {
+  if (src.startsWith("data:image/")) return undefined;
+  return src.startsWith("file:///") ? localPath(src.slice(7)) : src;
+}
+
+export function useLocalImage(
   path: string | undefined,
   loadImage: ImageProps["loadImage"],
 ) {

@@ -12,7 +12,11 @@ export async function readAttachment(file: File): Promise<PromptAttachment> {
       reader.onerror = () => reject(Error("读取图片失败"));
       reader.readAsDataURL(file);
     });
-    return { name, content: { type: "image", data, mimeType: file.type } };
+    return {
+      name,
+      size: file.size,
+      content: { type: "image", data, mimeType: file.type },
+    };
   }
   if (file.size > 512 * 1024) throw Error(name + " 超出文本附件 512 KB 限制");
   let text: string;
@@ -27,6 +31,7 @@ export async function readAttachment(file: File): Promise<PromptAttachment> {
     throw Error(name + " 为空或不支持该格式");
   return {
     name,
+    size: file.size,
     content: { type: "text", text: "附件 " + name + "\n" + text },
   };
 }

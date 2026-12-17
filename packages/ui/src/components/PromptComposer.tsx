@@ -288,7 +288,6 @@ export function PromptComposer(props: PromptComposerProps) {
           {(busy || files.length > 0) && (
             <AttachmentBar
               files={files}
-              showNames={hasPrompt}
               busy={busy}
               remove={(file) =>
                 onDraft({ text, files: files.filter((f) => f !== file) })

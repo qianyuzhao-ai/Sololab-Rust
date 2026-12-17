@@ -27,6 +27,7 @@ export * from "./ai-elements";
 
 // Sololab domain workbench components composed over shadcn/ui + AI Elements
 export * from "./components/AgentStatusBadge";
+export * from "./components/AttachmentCards";
 export * from "./components/ContextUsageRing";
 export * from "./components/PromptComposer";
 export { buildModelMenu } from "./components/prompt/modelMenu";
