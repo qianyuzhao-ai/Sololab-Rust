@@ -27,7 +27,7 @@ import { ModelSelector, ModeSelector } from "./prompt/ModelSelector";
 import { PromptStatus } from "./prompt/PromptStatus";
 import type { Editor } from "@tiptap/core";
 import { PromptEditor } from "./prompt/PromptEditor";
-import { VoiceButton, VoiceStatus, useDictation } from "./prompt/VoiceButton";
+import { type Dictate, VoiceButton, VoiceStatus, useDictation } from "./prompt/VoiceButton";
 import { readAttachment } from "./prompt/attachments";
 import {
   PromptWorkspace,
@@ -36,6 +36,7 @@ import {
 
 export type PromptDraft = { text: string; files: PromptAttachment[] };
 export interface PromptComposerProps {
+  dictate?: Dictate;
   disabled?: boolean;
   running?: boolean;
   placeholder?: string;
@@ -99,7 +100,7 @@ export function PromptComposer(props: PromptComposerProps) {
       mounted.current = false;
     };
   }, []);
-  const voice = useDictation(insert, report);
+  const voice = useDictation(insert, report, props.dictate);
   const hasPrompt = text.trim().length > 0;
   const canSend = !busy && !disabled && hasPrompt && voice.phase === "idle";
   function submit() {

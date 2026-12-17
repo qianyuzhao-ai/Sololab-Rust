@@ -8,6 +8,8 @@ mod terminal;
 mod usage;
 #[cfg(target_os = "macos")]
 mod usage_tray;
+#[cfg(target_os = "macos")]
+mod voice;
 
 use commands::*;
 use std::sync::Arc;
@@ -58,6 +60,8 @@ pub fn run() {
         .manage(terminal::Terminals::default())
         .on_window_event(|window, event| {
             if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
+                #[cfg(target_os = "macos")]
+                let _ = window.run_on_main_thread(voice::reset_composer);
                 if let Some(panel) = window.get_webview_window("usage") {
                     let _ = panel.destroy();
                 }
@@ -68,12 +72,16 @@ pub fn run() {
                 && matches!(payload.event(), tauri::webview::PageLoadEvent::Started)
             {
                 webview.state::<terminal::Terminals>().close_all();
+                #[cfg(target_os = "macos")]
+                let _ = webview.run_on_main_thread(voice::reset_composer);
                 let _ = webview.run_on_main_thread(browser::close_all);
             }
         })
         .setup(move |app| {
             #[cfg(target_os = "macos")]
             fullscreen::observe(app)?;
+            #[cfg(target_os = "macos")]
+            voice::install(app.handle());
             #[cfg(target_os = "macos")]
             if let Err(error) = usage_tray::setup(app) {
                 tracing::warn!(%error, "Could not create usage tray");
@@ -101,6 +109,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             #[cfg(target_os = "macos")]
             commands::title_bar_double_click,
+            #[cfg(target_os = "macos")]
+            voice::voice,
             usage::read_usage,
             usage::open_usage_settings,
             usage::hide_usage_panel,

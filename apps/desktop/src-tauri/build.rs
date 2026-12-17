@@ -1,3 +1,48 @@
 fn main() {
+    if std::env::var("CARGO_CFG_TARGET_OS").unwrap() == "macos" {
+        build_voice();
+    }
     tauri_build::build()
+}
+
+fn build_voice() {
+    use std::{env, path::Path, process::Command};
+    println!("cargo:rerun-if-changed=voice");
+    let out = env::var("OUT_DIR").unwrap();
+    let arch = match env::var("CARGO_CFG_TARGET_ARCH").unwrap().as_str() {
+        "aarch64" => "arm64",
+        _ => "x86_64",
+    };
+    let swift = Command::new("xcrun")
+        .args(["--find", "swiftc"])
+        .output()
+        .unwrap();
+    let swift = String::from_utf8(swift.stdout).unwrap();
+    let libs = Path::new(swift.trim())
+        .parent()
+        .unwrap()
+        .join("../lib/swift/macosx");
+    assert!(Command::new("xcrun")
+        .arg("swiftc")
+        .args([
+            "-target",
+            &format!("{arch}-apple-macosx12.0"),
+            "-emit-library",
+            "-static",
+            "-O",
+            "-module-name",
+            "SoloVoice",
+            "voice/Voice.swift",
+            "voice/Stream.swift",
+            "-o",
+            &format!("{out}/libSoloVoice.a")
+        ])
+        .status()
+        .unwrap()
+        .success());
+    println!("cargo:rustc-link-search=native={out}");
+    println!("cargo:rustc-link-search=native={}", libs.display());
+    println!("cargo:rustc-link-search=native=/usr/lib/swift");
+    println!("cargo:rustc-link-arg=-Wl,-rpath,/usr/lib/swift");
+    println!("cargo:rustc-link-lib=static=SoloVoice");
 }

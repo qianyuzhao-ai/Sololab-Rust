@@ -20,28 +20,57 @@ function abort(rec: Recognizer) {
   rec.abort();
 }
 
+export type Dictate = (
+  update: (phase: "recording" | "transcribing" | "cancel" | "error" | "final", text: string) => void,
+) => { stop(): void; cancel(): void };
+
 export function useDictation(
   insert: (text: string) => void,
   report: (message: string) => void,
+  dictate?: Dictate,
 ) {
+  const native = useRef<ReturnType<Dictate> | null>(null);
   const current = useRef<Recognizer | null>(null);
   const [phase, setPhase] = useState<"idle" | "recording" | "transcribing">(
     "idle",
   );
   useEffect(
     () => () => {
+      native.current?.cancel();
       if (current.current) abort(current.current);
     },
     [],
   );
 
   function cancel() {
+    native.current?.cancel();
+    native.current = null;
     if (current.current) abort(current.current);
     current.current = null;
     setPhase("idle");
   }
 
   function toggle() {
+    if (dictate) {
+      if (native.current) {
+        setPhase("transcribing");
+        native.current.stop();
+        return;
+      }
+      report("");
+      setPhase("recording");
+      native.current = dictate((state, text) => {
+        if (state === "recording" || state === "transcribing") {
+          setPhase(state);
+          return;
+        }
+        native.current = null;
+        setPhase("idle");
+        if (state === "final") insert(text);
+        if (state === "error") report(text);
+      });
+      return;
+    }
     if (current.current) {
       setPhase("transcribing");
       current.current.stop();

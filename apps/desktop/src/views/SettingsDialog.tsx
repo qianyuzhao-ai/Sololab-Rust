@@ -1,3 +1,5 @@
+import { supportsVoice } from "../bridge/voice";
+import { VoiceSettings } from "./VoiceSettings";
 import { UsageSettings } from "./usage/UsageSettings";
 import { useState } from "react";
 import {
@@ -5,6 +7,7 @@ import {
   ChartNoAxesColumn,
   Check,
   ChevronDown,
+  Mic,
   Monitor,
   Moon,
   Plus,
@@ -33,7 +36,7 @@ import {
   type ArchivedSessionsProps,
 } from "./ArchivedSessions";
 
-type Tab = "appearance" | "health" | "archive" | "usage";
+type Tab = "appearance" | "health" | "archive" | "usage" | "voice";
 const themes = [
   ["system", "跟随系统", Monitor],
   ["light", "浅色", Sun],
@@ -132,6 +135,14 @@ export function SettingsDialog({
       keywords:
         "CLI ACP 模型 默认 " + agents.map((a) => a.displayName).join(" "),
     },
+    ...(supportsVoice ? [{
+      id: "voice",
+      group: "工作区",
+      label: "语音输入",
+      description: "用麦克风把语音转成文字，确认后自行发送。",
+      icon: Mic,
+      keywords: "听写 Gemini Google API Key 麦克风 快捷键",
+    }] as const : []),
     {
       id: "usage",
       group: "工作区",
@@ -214,7 +225,7 @@ export function SettingsDialog({
               ? "从本机检测到的 CLI 中选择一个，设置新对话使用的模型。"
               : currentTab?.description}
           </DialogDescription>
-          {tab === "archive" ? (
+          {tab === "voice" ? <VoiceSettings /> : tab === "archive" ? (
             <ArchivedSessions {...archive} />
           ) : appearance ? (
             <>

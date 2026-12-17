@@ -1,3 +1,4 @@
+import { startVoice, supportsVoice } from "../bridge/voice";
 import { useCallback } from "react";
 import { isTauriRuntime, readMessageImage } from "../bridge/tauriBridge";
 import { useComposer } from "./useComposer";
@@ -281,6 +282,7 @@ export function SessionStage({
 
       <div className="@container shrink-0 pt-5 pb-[17px]">
         <PromptComposer
+          dictate={supportsVoice ? startVoice : undefined}
           key={composer.id}
           draft={composer.draft}
           onDraft={(draft) => composer.patch({ draft })}

@@ -15,6 +15,16 @@ SoloLab 通过各 CLI 的 ACP 接口列出、恢复和继续会话。聊天内�
 
 应用启动、窗口重新获得焦点、展开项目和完成对话后会同步列表，也可点击「最近」旁的刷新按钮。Codex 会话被其他客户端占用时，支持只读回放的适配器可先展示历史。关闭占用该会话的客户端后点击「重新连接」即可尝试续聊。
 
+## macOS 语音输入
+
+桌面端需要 macOS 12 或更高版本。构建时使用 Xcode 或 Command Line Tools 提供的 Swift 编译器。
+
+在「设置 → 语音输入」中配置 Google AI Studio API Key。密钥存入此 Mac 的登录钥匙串，可在同一页面更换或删除。点击聊天框中的麦克风开始听写，点击「完成录音」插入文字。首次使用需要允许麦克风访问。
+
+如需在其他应用使用，开启「全局听写」并授予 SoloLab 辅助功能权限。保持 SoloLab 运行，可以用 ⌘H 隐藏窗口。在目标输入框按 ⌃⌥D 开始，再按一次结束，Esc 取消。听写时请保持光标位置。焦点改变或检测到目标不支持写入时，可以选择复制结果。密码框不适用，部分自定义编辑器可能忽略模拟输入。
+
+音频仅在听写时发送给 [Gemini Transcribe Live 1](https://aistudio.google.com/docs/live-api/live-transcribe)，可能产生 Google API 费用。SoloLab 不将录音保存到磁盘。单次听写约两分钟后自动停止，识别结果不会自动发送给 Agent。
+
 ## 仓库结构
 
 - `crates/sololab-protocol`：ACP v1 协议结构、JSON-RPC 2.0 信封与归一化事件模型
