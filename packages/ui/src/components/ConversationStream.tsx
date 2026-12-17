@@ -36,6 +36,34 @@ function ConversationShadow({
     if (running) void scrollToBottom("instant");
   }, [running, scrollToBottom]);
 
+  // Restoring a preview can replace the layout without changing the last
+  // turn ID. Correct scroll resets before the library treats them as a
+  // manual scroll up. Hand control back on the first user interaction.
+  useLayoutEffect(() => {
+    const viewport = scrollRef.current;
+    const content = contentRef.current;
+    if (running || !viewport || !content || !state.isAtBottom) return;
+
+    const align = () => {
+      const target = state.targetScrollTop;
+      if (state.scrollTop < target) state.scrollTop = target;
+    };
+    const observer = new ResizeObserver(align);
+    observer.observe(content);
+    const controller = new AbortController();
+    const options = { capture: true, passive: true, signal: controller.signal };
+    const release = () => {
+      observer.disconnect();
+      controller.abort();
+    };
+    viewport.addEventListener("scroll", align, options);
+    // The turn navigator and custom scrollbar live outside the viewport.
+    document.addEventListener("pointerdown", release, options);
+    document.addEventListener("wheel", release, options);
+    document.addEventListener("keydown", release, options);
+    return release;
+  }, [running, watchKey, scrollRef, contentRef, state]);
+
   // The library observes content growth, but the viewport can also shrink
   // when the composer wraps, attachments load or a status bar appears.
   useLayoutEffect(() => {

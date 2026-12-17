@@ -108,6 +108,7 @@ export function App() {
               id === undefined ? void openProject() : wb.newChat(id)
             }
             activeSession={wb.activeSession}
+            sessionOpenCount={wb.sessionOpenCount}
             onRenameSession={setRenaming}
             activeWorkspace={wb.activeWorkspace}
             agents={wb.agents}

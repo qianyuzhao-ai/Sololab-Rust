@@ -36,6 +36,7 @@ export interface SessionStageProps {
   agents: AgentHealthStatus[];
   activeWorkspace: WorkspaceProject | null;
   activeSession: SessionViewModel | null;
+  sessionOpenCount: number;
   onRenameSession: (session: SessionViewModel) => void;
   options: ChatOptions;
   defaultThinkingEffort: ThinkingEffortLevel;
@@ -74,6 +75,7 @@ export function SessionStage({
   agents,
   activeWorkspace,
   activeSession,
+  sessionOpenCount,
   onRenameSession,
   options,
   defaultThinkingEffort,
@@ -275,6 +277,7 @@ export function SessionStage({
         <MessageStream
           key={activeSession.id}
           entries={activeSession.timeline}
+          openKey={sessionOpenCount}
           loadImage={isTauriRuntime() ? loadImage : undefined}
           running={activeSession.runningTurn}
           terminals={activeSession.terminals}

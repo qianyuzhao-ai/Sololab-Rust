@@ -28,6 +28,7 @@ import { extractTurnNavItems } from "./CodingTurnNav";
 
 export interface MessageStreamProps {
   entries: TimelineEntry[];
+  openKey?: number;
   loadImage?: (path: string) => Promise<Blob>;
   running?: boolean;
   stopped?: boolean;
@@ -46,6 +47,7 @@ export interface MessageStreamProps {
 
 export function MessageStream({
   entries,
+  openKey,
   loadImage,
   running,
   stopped,
@@ -71,7 +73,11 @@ export function MessageStream({
   );
   return (
     <ReadingTools onQuote={onQuote}>
-      <ConversationStream navigation={navigation} running={running} watchKey={turns.at(-1)?.id}>
+      <ConversationStream
+        navigation={navigation}
+        running={running}
+        watchKey={`${openKey ?? 0}:${turns.at(-1)?.id ?? ""}`}
+      >
         {turns.map((turn, index) => {
           const latest = index === turns.length - 1;
           const live = Boolean(latest && running);

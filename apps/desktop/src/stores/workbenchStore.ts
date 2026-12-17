@@ -89,6 +89,7 @@ interface WorkbenchState {
   activeWorkspaceId: string | null;
   sessions: Record<string, SessionViewModel>;
   activeSessionId: string | null;
+  sessionOpenCount: number;
   defaultThinkingEffort: ThinkingEffortLevel;
   theme: ThemePreference;
   inspectorOpen: boolean;
@@ -174,6 +175,7 @@ const initialState: WorkbenchState = {
   activeWorkspaceId: null,
   sessions: {},
   activeSessionId: null,
+  sessionOpenCount: 0,
   defaultThinkingEffort: "high",
   theme: "system",
   inspectorOpen: false,
@@ -868,6 +870,7 @@ function reducer(state: WorkbenchState, action: Action): WorkbenchState {
       return {
         ...state,
         activeSessionId: action.sessionId,
+        sessionOpenCount: state.sessionOpenCount + 1,
         bannerError: null,
         activeWorkspaceId: target
           ? target.workspaceId
