@@ -50,17 +50,17 @@ export function percent(v: number) {
 export const tone = (v: number) =>
   v > 50 ? "#61e6b1" : v >= 20 ? "#ffb455" : "#ff7278";
 export function reset(l: UsageLimit, now: number) {
-  if (!l.reset) return "重置时间未知";
+  if (!l.reset) return l.remaining >= 99.9 ? "满额" : "重置时间未知";
   const minutes = Math.ceil((l.reset - now) / 60);
   if (minutes <= 0) return "等待更新";
-  const days = Math.floor(minutes / 1440),
-    hours = Math.floor(minutes / 60) % 24;
-  return (
-    (days ? days + " 天 " : "") +
-    (hours ? hours + " 小时 " : "") +
-    (!days && minutes % 60 ? (minutes % 60) + " 分钟" : "") +
-    "后重置"
-  );
+  const days = Math.floor(minutes / 1440);
+  const hours = Math.floor(minutes / 60) % 24;
+  const parts = [
+    days ? `${days} 天` : "",
+    hours ? `${hours} 小时` : "",
+    !days && minutes % 60 ? `${minutes % 60} 分钟` : "",
+  ].filter(Boolean);
+  return parts.join(" ") + "后重置";
 }
 export function groupName(s: string) {
   return /gemini|google/i.test(s)
@@ -169,4 +169,76 @@ export function useUsage(tray = false) {
     .concat(failed.map((p) => names[p] + " 读取失败"));
   if (!isTauriRuntime()) warnings.push("请在 SoloLab 桌面端查看本机数据");
   return { data, rows, now, pending, warnings, refresh: () => void load(true) };
+}
+
+export const agyPlanOptions = [
+  { value: "", label: "自动检测", hint: "优先读取 CLI 返回套餐" },
+  { value: "AI Ultra 20x", label: "AI Ultra 20x", hint: "金色 · 20x 旗舰" },
+  { value: "AI Pro 5x", label: "AI Pro 5x", hint: "银色 · 5x 专业" },
+  { value: "AI Plus", label: "AI Plus", hint: "铜色 · 普通订阅" },
+] as const;
+
+const AGY_PLAN_STORAGE_KEY = "sololab.agyPlanPreference";
+
+export function useAgyPlanPreference() {
+  const [plan, setPlanState] = useState<string | null>(() => {
+    if (isTauriRuntime()) return null;
+    try {
+      return localStorage.getItem(AGY_PLAN_STORAGE_KEY) || null;
+    } catch {
+      return null;
+    }
+  });
+
+  useEffect(() => {
+    if (!isTauriRuntime()) {
+      const onStorage = (event: StorageEvent) => {
+        if (event.key === AGY_PLAN_STORAGE_KEY) {
+          setPlanState(event.newValue || null);
+        }
+      };
+      window.addEventListener("storage", onStorage);
+      return () => window.removeEventListener("storage", onStorage);
+    }
+
+    let cancelled = false;
+    void invoke<string | null>("get_agy_plan_preference")
+      .then((saved) => {
+        if (!cancelled) setPlanState(saved || null);
+      })
+      .catch(() => {});
+
+    const off = listen<string | null>("sololab://agy-plan-changed", (event) => {
+      setPlanState(event.payload || null);
+    });
+
+    return () => {
+      cancelled = true;
+      void off.then((unlisten) => unlisten());
+    };
+  }, []);
+
+  const setPlan = useCallback(async (next: string | null) => {
+    const normalized = next?.trim() || null;
+    setPlanState(normalized);
+    if (!isTauriRuntime()) {
+      try {
+        if (normalized) localStorage.setItem(AGY_PLAN_STORAGE_KEY, normalized);
+        else localStorage.removeItem(AGY_PLAN_STORAGE_KEY);
+      } catch {
+        // Ignore storage write failures in restricted preview environments.
+      }
+      return;
+    }
+    try {
+      const saved = await invoke<string | null>("set_agy_plan_preference", {
+        plan: normalized,
+      });
+      setPlanState(saved || null);
+    } catch {
+      // Keep optimistic value if IPC temporarily fails.
+    }
+  }, []);
+
+  return { agyPlan: plan, setAgyPlan: setPlan };
 }

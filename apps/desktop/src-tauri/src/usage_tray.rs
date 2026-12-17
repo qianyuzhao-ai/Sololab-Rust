@@ -8,8 +8,13 @@ use objc2_foundation::{NSPoint, NSRect, NSSize};
 use std::cell::RefCell;
 use tauri::{
     tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent},
-    App, Emitter, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+    utils::{config::WindowEffectsConfig, WindowEffect, WindowEffectState},
+    App, Emitter, Theme, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
+
+const PANEL_WIDTH: f64 = 522.;
+const PANEL_HEIGHT: f64 = 528.;
+const PANEL_RADIUS: f64 = 16.;
 
 // A nonactivating panel can receive keyboard events without bringing the
 // main application or its Space forward. Set the style at initialization.
@@ -81,9 +86,16 @@ pub fn hide() {
 pub fn setup(app: &App) -> tauri::Result<()> {
     let panel = WebviewWindowBuilder::new(app, "usage", WebviewUrl::App("index.html#usage".into()))
         .title("SoloLab · 用量统计")
-        .inner_size(522., 610.)
+        .inner_size(PANEL_WIDTH, PANEL_HEIGHT)
         .decorations(false)
         .transparent(true)
+        .theme(Some(Theme::Dark))
+        .effects(WindowEffectsConfig {
+            effects: vec![WindowEffect::Popover],
+            state: Some(WindowEffectState::Active),
+            radius: Some(PANEL_RADIUS),
+            ..Default::default()
+        })
         .accept_first_mouse(true)
         .skip_taskbar(true)
         .visible(false)
@@ -129,13 +141,13 @@ pub fn setup(app: &App) -> tauri::Result<()> {
 // AppKit uses points with a bottom-left origin, including for displays with
 // negative coordinates. Never convert through the panel's previous scale.
 fn panel_frame(icon: NSRect, work: NSRect) -> NSRect {
-    let width = 522_f64.min(work.size.width);
+    let width = PANEL_WIDTH.min(work.size.width);
     let center = icon.origin.x + icon.size.width / 2.;
     let left = (center - width / 2.)
         .round()
         .clamp(work.origin.x, work.origin.x + work.size.width - width);
     let top = icon.origin.y.min(work.origin.y + work.size.height) - 5.;
-    let height = 610_f64.min(top - work.origin.y);
+    let height = PANEL_HEIGHT.min(top - work.origin.y);
     NSRect::new(NSPoint::new(left, top - height), NSSize::new(width, height))
 }
 
@@ -200,13 +212,13 @@ mod tests {
     #[test]
     fn anchors_below_icon_in_points_on_retina() {
         let frame = panel_frame(rect(1100., 875., 32., 25.), rect(0., 60., 1440., 815.));
-        assert_eq!(frame, rect(855., 260., 522., 610.));
+        assert_eq!(frame, rect(855., 342., 522., 528.));
     }
 
     #[test]
     fn right_edge_keeps_panel_visible_without_changing_vertical_gap() {
         let frame = panel_frame(rect(1172., 875., 32., 25.), rect(0., 60., 1440., 815.));
-        assert_eq!(frame, rect(918., 260., 522., 610.));
+        assert_eq!(frame, rect(918., 342., 522., 528.));
     }
 
     #[test]
@@ -215,12 +227,12 @@ mod tests {
             rect(-45., 1032., 32., 24.),
             rect(-1920., -24., 1920., 1056.),
         );
-        assert_eq!(frame, rect(-522., 417., 522., 610.));
+        assert_eq!(frame, rect(-522., 499., 522., 528.));
     }
 
     #[test]
     fn fits_small_work_area_above_primary_display() {
-        let frame = panel_frame(rect(6., 1475., 30., 25.), rect(0., 900., 1024., 575.));
-        assert_eq!(frame, rect(0., 900., 522., 570.));
+        let frame = panel_frame(rect(6., 1400., 30., 25.), rect(0., 900., 1024., 500.));
+        assert_eq!(frame, rect(0., 900., 522., 495.));
     }
 }

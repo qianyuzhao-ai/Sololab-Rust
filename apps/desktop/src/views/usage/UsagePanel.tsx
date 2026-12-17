@@ -8,6 +8,10 @@ import type {
 } from "@sololab/shared-types";
 import { AlignCenter, RefreshCw, Settings, TriangleAlert } from "lucide-react";
 import {
+  SubscriptionBadge,
+  resolveSubscriptionBadge,
+} from "./SubscriptionBadge";
+import {
   compact,
   days,
   dollars,
@@ -21,6 +25,7 @@ import {
   reset,
   sum,
   tone,
+  useAgyPlanPreference,
   useUsage,
   type Snapshots,
   type Row,
@@ -28,15 +33,30 @@ import {
 
 type Tab = UsageProvider | "all";
 const tabs: Tab[] = ["all", ...providers.slice(0, 3)];
-function Meter({ limit: l }: { limit: UsageLimit }) {
+
+function Meter({
+  limit: l,
+  size = "md",
+}: {
+  limit: UsageLimit;
+  size?: "sm" | "md" | "hero";
+}) {
   return (
-    <span className="quota-track">
+    <span className={`quota-track quota-track--${size}`}>
       <span
         style={{ width: l.remaining + "%", background: tone(l.remaining) }}
       />
     </span>
   );
 }
+
+function groupSubtitle(group: string) {
+  return groupName(group) !== group
+    ? group.replace(/ models/i, "").replace(" and ", " / ")
+    : "";
+}
+
+/** Exported for UsageSettings detail view. */
 export function QuotaGroups({
   limits,
   now,
@@ -51,11 +71,7 @@ export function QuotaGroups({
         <section key={group}>
           <header>
             <strong>{groupName(group)}</strong>
-            <small>
-              {groupName(group) !== group
-                ? group.replace(/ models/i, "").replace(" and ", " / ")
-                : ""}
-            </small>
+            <small>{groupSubtitle(group)}</small>
           </header>
           {limits
             .filter((l) => l.group === group)
@@ -77,6 +93,46 @@ export function QuotaGroups({
     </div>
   );
 }
+
+function AccountCard({
+  p,
+  s,
+  planOverride,
+}: {
+  p: UsageProvider;
+  s: UsageSnapshot;
+  planOverride?: string | null;
+}) {
+  const effectivePlan = s.plan ?? planOverride ?? null;
+  const badge = resolveSubscriptionBadge(p, effectivePlan);
+  const showResetMetric = p !== "grok" && s.resets != null;
+
+  return (
+    <aside className={`account-card account-card--${badge.tier}`}>
+      <b>账户</b>
+      <strong className="account-plan" title={effectivePlan ?? badge.planTitle}>
+        {badge.planTitle}
+      </strong>
+      {p === "grok" ? (
+        <div className="account-metric">
+          <span>按量付费</span>
+          <b>{s.payCents == null ? "—" : dollars(s.payCents / 100)}</b>
+        </div>
+      ) : showResetMetric ? (
+        <div className="account-metric">
+          <span>重置次数</span>
+          <b>{`${s.resets} 次`}</b>
+        </div>
+      ) : null}
+      <SubscriptionBadge
+        provider={p}
+        tier={badge.tier}
+        label={badge.badgeLabel}
+      />
+    </aside>
+  );
+}
+
 function Overview({
   data,
   now,
@@ -104,37 +160,86 @@ function Overview({
           <small key={m}>{period(m)}剩余</small>
         ))}
       </header>
-      {providers.slice(0, 3).flatMap((p) => {
-        const limits = data[p]?.limits ?? [];
-        return [...new Set(limits.map((l) => l.group))].map((group) => (
-          <button key={p + group} onClick={() => select(p)} style={grid}>
-            <b>
-              <CliBrandLogo provider={p} size={18} />
-              {p === "agy" ? groupName(group) : names[p]}
-            </b>
-            {columns.map((minutes) => {
-              const l = limits.find(
-                (x) => x.group === group && x.minutes === minutes,
-              );
-              return l ? (
-                <span
-                  key={minutes}
-                  title={reset(l, now)}
-                  style={{ color: tone(l.remaining) }}
-                >
-                  <Meter limit={l} />
-                  {percent(l.remaining)}
+      <div className="quota-overview-rows">
+        {providers.slice(0, 3).flatMap((p) => {
+          const limits = data[p]?.limits ?? [];
+          return [...new Set(limits.map((l) => l.group))].map((group) => (
+            <button key={p + group} onClick={() => select(p)} style={grid}>
+              <b>
+                <span className="overview-logo">
+                  <CliBrandLogo provider={p} size={15} className="!invert-0" />
                 </span>
-              ) : (
-                <small key={minutes}>—</small>
-              );
-            })}
-          </button>
-        ));
-      })}
+                {p === "agy" ? groupName(group) : names[p]}
+              </b>
+              {columns.map((minutes) => {
+                const l = limits.find(
+                  (x) => x.group === group && x.minutes === minutes,
+                );
+                return l ? (
+                  <span
+                    key={minutes}
+                    title={reset(l, now)}
+                    style={{ color: tone(l.remaining) }}
+                  >
+                    <Meter limit={l} />
+                    <span>{percent(l.remaining)}</span>
+                  </span>
+                ) : (
+                  <small key={minutes}>—</small>
+                );
+              })}
+            </button>
+          ));
+        })}
+      </div>
     </section>
   );
 }
+
+function AgyQuota({
+  s,
+  now,
+  agyPlan,
+}: {
+  s: UsageSnapshot;
+  now: number;
+  agyPlan: string | null;
+}) {
+  const groups = [...new Set(s.limits.map((l) => l.group))];
+  return (
+    <section className="quota-account">
+      <div className="agy-groups">
+        {groups.map((group) => (
+          <div className="agy-group" key={group}>
+            <header className="agy-group-head">
+              <strong>{groupName(group)}</strong>
+              <small>{groupSubtitle(group)}</small>
+            </header>
+            <div className="agy-windows">
+              {s.limits
+                .filter((l) => l.group === group)
+                .sort((a, b) => a.minutes - b.minutes)
+                .map((l) => (
+                  <div className="agy-window" key={l.minutes}>
+                    <div className="agy-window-head">
+                      <span>{period(l.minutes)}</span>
+                      <strong style={{ color: tone(l.remaining) }}>
+                        {percent(l.remaining)}
+                      </strong>
+                    </div>
+                    <Meter limit={l} size="sm" />
+                    <small>{reset(l, now)}</small>
+                  </div>
+                ))}
+            </div>
+          </div>
+        ))}
+      </div>
+      <AccountCard p="agy" s={s} planOverride={agyPlan} />
+    </section>
+  );
+}
+
 function Account({
   p,
   s,
@@ -146,28 +251,37 @@ function Account({
   now: number;
   rows: Row[];
 }) {
-  const l = s.limits.find((l) => l.minutes === 10080) ?? s.limits[0];
+  const l = s.limits.find((x) => x.minutes === 10080) ?? s.limits[0];
   const dates = days(30, now);
   const recent = rows.filter((r) => r.day >= dates[0]);
   const today = rows.filter((r) => r.day === dates[29]);
+  const lifetime =
+    s.lifetime != null ? s.lifetime : rows.length ? sum(rows, "total") : null;
+
   return (
     <section className="quota-account">
-      <div>
+      <div className="quota-account-main">
         {s.limits.length > 1 ? (
-          s.limits.map((q) => (
-            <div className="quota-mini" key={q.minutes}>
-              <header>
-                {period(q.minutes)}额度<small>{reset(q, now)}</small>
-                <strong style={{ color: tone(q.remaining) }}>
-                  {percent(q.remaining)}
-                </strong>
-              </header>
-              <Meter limit={q} />
-            </div>
-          ))
+          <div className="quota-minis">
+            {s.limits
+              .slice()
+              .sort((a, b) => a.minutes - b.minutes)
+              .map((q) => (
+                <div className="quota-mini" key={q.minutes}>
+                  <header>
+                    <b>{period(q.minutes)}额度</b>
+                    <small>{reset(q, now)}</small>
+                    <strong style={{ color: tone(q.remaining) }}>
+                      {percent(q.remaining)}
+                    </strong>
+                  </header>
+                  <Meter limit={q} />
+                </div>
+              ))}
+          </div>
         ) : (
-          <>
-            <header>
+          <div className="quota-hero">
+            <header className="quota-hero-head">
               <b>{period(l.minutes)}额度</b>
               <small>{reset(l, now)}</small>
             </header>
@@ -175,51 +289,32 @@ function Account({
               <strong style={{ color: tone(l.remaining) }}>
                 {percent(l.remaining)}
               </strong>
-              剩余<small>已用 {percent(100 - l.remaining)}</small>
+              <span>剩余</span>
+              <small>已用 {percent(100 - l.remaining)}</small>
             </header>
-            <Meter limit={l} />
-          </>
+            <Meter limit={l} size="hero" />
+          </div>
         )}
         <div className="token-totals">
-          {[
-            ["本机今日", today.length ? sum(today, "total") : null],
-            ["本机 30 天", recent.length ? sum(recent, "total") : null],
-            ...(s.lifetime != null ? [["账户累计", s.lifetime] as const] : []),
-          ].map(([label, v]) => (
+          {(
+            [
+              ["近 1 天 Tokens", today.length ? sum(today, "total") : null],
+              ["30 天 Tokens", recent.length ? sum(recent, "total") : null],
+              ["累计 Tokens", lifetime],
+            ] as const
+          ).map(([label, v]) => (
             <div key={label}>
               <small>{label}</small>
-              <b>{compact(v as number)}</b>
+              <b>{compact(v)}</b>
             </div>
           ))}
         </div>
       </div>
-      <aside>
-        <b>账户</b>
-        <strong>{s.plan ?? "—"}</strong>
-        {p === "grok" ? (
-          <>
-            <header>
-              额度周期<b>{period(l.minutes)}</b>
-            </header>
-            <header>
-              按量付费
-              <b>{s.payCents == null ? "—" : dollars(s.payCents / 100)}</b>
-            </header>
-          </>
-        ) : (
-          <>
-            <header>
-              积分<b>{s.credits ?? "—"}</b>
-            </header>
-            <header>
-              额度重置<b>{s.resets == null ? "—" : s.resets + " 次"}</b>
-            </header>
-          </>
-        )}
-      </aside>
+      <AccountCard p={p} s={s} />
     </section>
   );
 }
+
 function Activity({
   rows,
   now,
@@ -229,13 +324,14 @@ function Activity({
   now: number;
   account?: UsageSnapshot;
 }) {
-  const dates = days(280, now),
-    recent = dates.slice(-30),
-    month = rows.filter((r) => r.day >= recent[0]),
-    today = month.filter((r) => r.day === recent[29]);
+  const dates = days(280, now);
+  const recent = dates.slice(-30);
+  const month = rows.filter((r) => r.day >= recent[0]);
+  const today = month.filter((r) => r.day === recent[29]);
   const totals = new Map<string, number>();
-  for (const row of rows)
+  for (const row of rows) {
     totals.set(row.day, (totals.get(row.day) ?? 0) + row.total);
+  }
   const useAccount = !!account?.daily.length;
   const activity = useAccount ? new Map(account.daily) : totals;
   const costs = recent.map((d) =>
@@ -244,16 +340,17 @@ function Activity({
       "cost",
     ),
   );
-  const hasCosts = costs.some((v) => v != null),
-    series = hasCosts ? costs : recent.map((d) => totals.get(d) ?? null);
-  const high = Math.max(1, ...series.map((v) => v ?? 0)),
-    peak = Math.max(1, ...activity.values());
+  const hasCosts = costs.some((v) => v != null);
+  const series = hasCosts ? costs : recent.map((d) => totals.get(d) ?? null);
+  const high = Math.max(1, ...series.map((v) => v ?? 0));
+  const peak = Math.max(1, ...activity.values());
   const hasData = totals.size > 0;
+
   return (
     <>
-      <div className="quota-cost">
-        <div>
-          <b>{hasCosts ? "估算成本" : "本机用量"}</b>
+      <section className="quota-cost">
+        <div className="quota-cost-stat">
+          <b>{hasCosts ? "成本估算" : "本机用量"}</b>
           <strong>
             {hasCosts
               ? price(month)
@@ -269,56 +366,73 @@ function Activity({
               key={i}
               title={recent[i] + " · " + (hasCosts ? dollars(v) : compact(v))}
               style={{
-                height: v == null ? 2 : Math.max(3, (v / high) * 100) + "%",
-                opacity: v == null ? 0.08 : 0.27 + (0.73 * v) / high,
+                height:
+                  v == null ? "3px" : Math.max(7, (v / high) * 100) + "%",
+                opacity: v == null ? 0.14 : 0.28 + (0.72 * v) / high,
               }}
             />
           ))}
         </div>
-        <div>
-          <small>今天</small>
+        <div className="quota-cost-stat quota-cost-stat--right">
+          <small>近 1 天</small>
           <strong>{hasCosts ? price(today) : compact(series[29])}</strong>
           <small>{hasCosts ? "估算值" : "Tokens"}</small>
         </div>
-      </div>
-      <header className="heat-title">
-        <strong>Token 活动</strong>
-        <small>{useAccount ? "账户统计可能延迟 · " : ""}少</small>
-        {[0, 0.2, 0.45, 0.72, 1].map((v) => (
-          <i key={v} style={{ opacity: 0.1 + 0.9 * v }} />
-        ))}
-        <small>多</small>
-      </header>
-      <div className="token-heat">
-        {dates.map((d) => {
-          const value = activity.get(d);
-          return (
-            <i
-              key={d}
-              title={d + " · " + compact(value)}
-              style={{ opacity: 0.085 + 0.9 * Math.sqrt((value ?? 0) / peak) }}
-            />
-          );
-        })}
-      </div>
-      <div className="heat-months">
-        {dates.map((d, i) =>
-          d.endsWith("-01") && i < 267 ? (
-            <small key={d} style={{ left: Math.floor(i / 7) * 2.5 + "%" }}>
-              {Number(d.slice(5, 7))}月
-            </small>
-          ) : null,
-        )}
-      </div>
+      </section>
+      <section className="usage-heat">
+        <header className="heat-title">
+          <strong>Token 活动</strong>
+          <div className="heat-legend">
+            <small>{useAccount ? "账户统计可能延迟 · " : ""}少</small>
+            <div className="heat-swatches">
+              {[0.08, 0.22, 0.42, 0.68, 0.94].map((alpha, idx) => (
+                <i
+                  key={idx}
+                  style={{ background: `rgba(228, 229, 240, ${alpha})` }}
+                />
+              ))}
+            </div>
+            <small>多</small>
+          </div>
+        </header>
+        <div className="token-heat">
+          {dates.map((d) => {
+            const value = activity.get(d);
+            const alpha =
+              value && value > 0
+                ? 0.14 + 0.8 * Math.sqrt(value / peak)
+                : 0.065;
+            return (
+              <i
+                key={d}
+                title={d + " · " + compact(value)}
+                style={{ background: `rgba(228, 229, 240, ${alpha.toFixed(3)})` }}
+              />
+            );
+          })}
+        </div>
+        <div className="heat-months">
+          {dates.map((d, i) =>
+            d.endsWith("-01") && i < 267 ? (
+              <small key={d} style={{ left: Math.floor(i / 7) * 2.5 + "%" }}>
+                {Number(d.slice(5, 7))}月
+              </small>
+            ) : null,
+          )}
+        </div>
+      </section>
     </>
   );
 }
+
 export function UsagePanel() {
   const { data, rows, pending, refresh, warnings, now } = useUsage(true);
+  const { agyPlan } = useAgyPlanPreference();
   const [tab, select] = useState<Tab>("all");
-  const s = tab === "all" ? undefined : data[tab],
-    updated =
-      s?.updated ?? Math.max(0, ...Object.values(data).map((s) => s.updated));
+  const s = tab === "all" ? undefined : data[tab];
+  const updated =
+    s?.updated ?? Math.max(0, ...Object.values(data).map((item) => item.updated));
+
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key === "Escape") void invoke("hide_usage_panel");
@@ -326,10 +440,10 @@ export function UsagePanel() {
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, []);
+
   return (
     <main className="usage-panel">
-      <h1>用量统计</h1>
-      <nav>
+      <nav className="usage-segments" aria-label="服务切换">
         {tabs.map((t) => (
           <button key={t} aria-pressed={t === tab} onClick={() => select(t)}>
             {t === "all" ? (
@@ -339,7 +453,7 @@ export function UsagePanel() {
               </>
             ) : (
               <>
-                <span>
+                <span className="segment-logo">
                   <CliBrandLogo provider={t} size={13} className="!invert-0" />
                 </span>
                 {names[t]}
@@ -348,27 +462,21 @@ export function UsagePanel() {
           </button>
         ))}
       </nav>
+
       <div className="quota-slot">
         {tab === "all" && Object.values(data).some((v) => v.limits.length) ? (
           <Overview data={data} now={now} select={select} />
         ) : tab !== "all" && s?.limits.length ? (
-          <>
-            <header className="quota-heading">
-              <CliBrandLogo provider={tab} size={20} />
-              {names[tab]}
-              {tab === "agy" && <small>剩余额度</small>}
-            </header>
-            {tab === "agy" ? (
-              <QuotaGroups limits={s.limits} now={now} />
-            ) : (
-              <Account
-                p={tab}
-                s={s}
-                now={now}
-                rows={rows.filter((r) => r.provider === tab)}
-              />
-            )}
-          </>
+          tab === "agy" ? (
+            <AgyQuota s={s} now={now} agyPlan={agyPlan} />
+          ) : (
+            <Account
+              p={tab}
+              s={s}
+              now={now}
+              rows={rows.filter((r) => r.provider === tab)}
+            />
+          )
         ) : (
           <div className="usage-empty">
             {(tab === "all" ? pending.length > 0 : pending.includes(tab))
@@ -377,12 +485,14 @@ export function UsagePanel() {
           </div>
         )}
       </div>
+
       <Activity
         rows={tab === "all" ? rows : rows.filter((r) => r.provider === tab)}
         now={now}
         account={s}
       />
-      <footer>
+
+      <footer className="usage-footer">
         <small>
           {updated
             ? "更新于 " +
@@ -392,23 +502,31 @@ export function UsagePanel() {
               })
             : "尚未更新"}
         </small>
-        {!!warnings.length && (
-          <span title={warnings.join("\n")}>
-            <TriangleAlert size={14} />
-          </span>
-        )}
-        <button title="刷新" disabled={!!pending.length} onClick={refresh}>
-          <RefreshCw
-            size={16}
-            className={pending.length ? "animate-spin" : ""}
-          />
-        </button>
-        <button
-          title="打开用量统计设置"
-          onClick={() => void invoke("open_usage_settings")}
-        >
-          <Settings size={18} />
-        </button>
+        <div className="usage-footer-actions">
+          {!!warnings.length && (
+            <span className="usage-warning" title={warnings.join("\n")}>
+              <TriangleAlert size={14} />
+            </span>
+          )}
+          <button
+            title="刷新"
+            aria-label="刷新"
+            disabled={!!pending.length}
+            onClick={refresh}
+          >
+            <RefreshCw
+              size={16}
+              className={pending.length ? "animate-spin" : ""}
+            />
+          </button>
+          <button
+            title="打开用量统计设置"
+            aria-label="打开用量统计设置"
+            onClick={() => void invoke("open_usage_settings")}
+          >
+            <Settings size={18} />
+          </button>
+        </div>
       </footer>
     </main>
   );

@@ -12,7 +12,7 @@ use sololab_storage::LocalStore;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use tauri::State;
+use tauri::{AppHandle, Emitter, State};
 
 pub struct DesktopHostState {
     pub session_manager: Arc<AcpSessionManager>,
@@ -280,6 +280,35 @@ pub fn set_theme_preference(
     #[cfg(not(target_os = "macos"))]
     let _ = window;
     Ok(())
+}
+
+#[tauri::command]
+pub fn get_agy_plan_preference(
+    state: State<'_, DesktopHostState>,
+) -> Result<Option<String>, String> {
+    Ok(state
+        .store
+        .lock()
+        .map_err(|_| "Store lock poisoned".to_string())?
+        .agy_plan()
+        .map(str::to_string))
+}
+
+#[tauri::command]
+pub fn set_agy_plan_preference(
+    plan: Option<String>,
+    app: AppHandle,
+    state: State<'_, DesktopHostState>,
+) -> Result<Option<String>, String> {
+    let mut store = state
+        .store
+        .lock()
+        .map_err(|_| "Store lock poisoned".to_string())?;
+    store.set_agy_plan(plan).map_err(|e| e.to_string())?;
+    let saved = store.agy_plan().map(str::to_string);
+    drop(store);
+    let _ = app.emit("sololab://agy-plan-changed", &saved);
+    Ok(saved)
 }
 
 #[tauri::command]

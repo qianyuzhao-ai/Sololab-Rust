@@ -64,7 +64,14 @@ fn limit(
     }
 }
 fn agy(s: &mut Snapshot, v: &Value) {
-    let Some(groups) = v.pointer("/command/data/groups").and_then(Value::as_array) else {
+    let Some(data) = v.pointer("/command/data") else {
+        return;
+    };
+    s.plan = text(&data["plan"]).or_else(|| text(&data["tier"]));
+    s.resets = data["resets"]
+        .as_u64()
+        .or_else(|| data["resetCredits"]["availableCount"].as_u64());
+    let Some(groups) = data["groups"].as_array() else {
         return;
     };
     for g in groups {

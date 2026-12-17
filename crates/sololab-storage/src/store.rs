@@ -19,6 +19,8 @@ pub struct WorkbenchStateSnapshot {
     pub custom_agents: Vec<CustomAgentConfig>,
     #[serde(default = "default_theme")]
     pub theme_preference: String,
+    #[serde(default)]
+    pub agy_plan: Option<String>,
 }
 
 fn default_theme() -> String {
@@ -31,6 +33,7 @@ impl Default for WorkbenchStateSnapshot {
             workspaces: Vec::new(),
             custom_agents: Vec::new(),
             theme_preference: default_theme(),
+            agy_plan: None,
         }
     }
 }
@@ -159,6 +162,17 @@ impl LocalStore {
 
     pub fn set_theme_preference(&mut self, pref: String) -> Result<()> {
         self.state.theme_preference = pref;
+        self.persist()
+    }
+
+    pub fn agy_plan(&self) -> Option<&str> {
+        self.state.agy_plan.as_deref()
+    }
+
+    pub fn set_agy_plan(&mut self, plan: Option<String>) -> Result<()> {
+        self.state.agy_plan = plan
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty());
         self.persist()
     }
 

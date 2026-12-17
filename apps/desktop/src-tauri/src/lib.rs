@@ -124,6 +124,8 @@ pub fn run() {
             remove_custom_agent,
             get_theme_preference,
             set_theme_preference,
+            get_agy_plan_preference,
+            set_agy_plan_preference,
             start_acp_session,
             send_acp_prompt,
             project_context::project_context,

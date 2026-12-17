@@ -11,6 +11,7 @@ import type {
   UsageSnapshot,
 } from "@sololab/shared-types";
 import {
+  agyPlanOptions,
   compact,
   days,
   dollars,
@@ -23,6 +24,7 @@ import {
   providers,
   reset,
   sum,
+  useAgyPlanPreference,
   useUsage,
   type Row,
 } from "./usage";
@@ -278,6 +280,7 @@ function Chart({ dates, rows }: { dates: string[]; rows: Row[] }) {
 }
 export function UsageSettings() {
   const { data, rows: source, pending, refresh, now, warnings } = useUsage();
+  const { agyPlan, setAgyPlan } = useAgyPlanPreference();
   const [p, choose] = useState<Provider>();
   const [model, pick] = useState("");
   const [detail, show] = useState(false);
@@ -386,7 +389,13 @@ export function UsageSettings() {
       ) : (
         <>
           <NativeMenuContext.Provider value={undefined}>
-            <div className="usage-filters">
+            <div
+              className={
+                !p || p === "agy"
+                  ? "usage-filters usage-filters--with-plan"
+                  : "usage-filters"
+              }
+            >
               <div>
                 CLI
                 <ActionMenu
@@ -457,6 +466,38 @@ export function UsageSettings() {
                   </button>
                 </ActionMenu>
               </div>
+              {(!p || p === "agy") && (
+                <div>
+                  Google / Antigravity 订阅
+                  <ActionMenu
+                    align="start"
+                    className="w-[var(--radix-dropdown-menu-trigger-width)]"
+                    items={agyPlanOptions.map((option) => ({
+                      label: option.label,
+                      checked: (agyPlan ?? "") === option.value,
+                      content: (
+                        <div className="min-w-0">
+                          <div>{option.label}</div>
+                          <div className="text-xs text-oreo-secondary">
+                            {option.hint}
+                          </div>
+                        </div>
+                      ),
+                      action: () => void setAgyPlan(option.value || null),
+                    }))}
+                  >
+                    <button title="手动指定 Google / Antigravity 订阅档位">
+                      {logo("agy")}
+                      <span>
+                        {agyPlanOptions.find(
+                          (option) => option.value === (agyPlan ?? ""),
+                        )?.label ?? agyPlan}
+                      </span>
+                      <ChevronDown size={16} />
+                    </button>
+                  </ActionMenu>
+                </div>
+              )}
             </div>
           </NativeMenuContext.Provider>
           {rows.length ? (
