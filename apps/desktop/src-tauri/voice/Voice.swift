@@ -29,9 +29,9 @@ func action(_ action: UnsafePointer<CChar>, _ identifier: UnsafePointer<CChar>) 
         guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"),
               NSWorkspace.shared.open(url) else { return -3 }
     case "enable":
-        if !AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary) { return -1 }
         voice.enable(true)
         if voice.hotkey == nil { return -2 }
+    case "focusComposer": voice.show("请先点击 SoloLab 的聊天输入框", brief: true)
     case "disable": voice.enable(false)
     case "reset":
         voice.recordingShortcut = false
@@ -81,20 +81,59 @@ private func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
     return result
 }
 
+// A registered Carbon shortcut needs no Accessibility grant. Only the
+// external write path should prompt, and only for the foreground application.
+private func hasAccess(to app: NSRunningApplication) -> Bool {
+    var options: [String: Any] = ["AXTrustedCheckOptionPrompt": true]
+    #if compiler(>=6.4)
+    if #available(macOS 27.3, *), let bundle = app.bundleIdentifier {
+        options[kAXTrustedCheckOptionTargetBundleIdentifier as String] = bundle
+    }
+    #endif
+    return AXIsProcessTrustedWithOptions(options as CFDictionary)
+}
+
+enum DictationRoute: Equatable {
+    case composer, external, blocked(String)
+
+    static func resolve(ownApp: Bool, secure: Bool, allowed: @autoclosure () -> Bool) -> Self {
+        if ownApp { return .composer }
+        if secure { return .blocked("安全输入已开启，请先退出密码输入框") }
+        if !allowed() { return .blocked("未获当前应用授权，请在系统设置中重新添加 SoloLab") }
+        return .external
+    }
+}
+
+private enum FocusError: String, Error {
+    case denied = "无法访问当前应用，请在系统设置中检查 SoloLab 授权"
+    case missing = "未找到输入焦点，请点击目标输入框后重试"
+    case password = "密码输入框不支持听写"
+    case unavailable = "当前应用未响应，请重新聚焦输入框后重试"
+}
+
 private struct Target {
     let pid: pid_t
     let field: AXUIElement
-    init?() {
-        guard !IsSecureEventInputEnabled(), let app = NSWorkspace.shared.frontmostApplication,
-              let item = attribute(AXUIElementCreateApplication(app.processIdentifier), kAXFocusedUIElementAttribute),
-              CFGetTypeID(item) == AXUIElementGetTypeID() else { return nil }
+
+    init(_ app: NSRunningApplication) throws {
         pid = app.processIdentifier
+        var item: CFTypeRef?
+        let status = AXUIElementCopyAttributeValue(AXUIElementCreateApplication(pid),
+                                                   kAXFocusedUIElementAttribute as CFString, &item)
+        if status == .apiDisabled { throw FocusError.denied }
+        if status == .cannotComplete { throw FocusError.unavailable }
+        guard status == .success, let item, CFGetTypeID(item) == AXUIElementGetTypeID()
+        else { throw FocusError.missing }
         field = item as! AXUIElement
-        guard attribute(field, kAXSubroleAttribute) as? String != kAXSecureTextFieldSubrole else { return nil }
+        if attribute(field, kAXSubroleAttribute) as? String == kAXSecureTextFieldSubrole {
+            throw FocusError.password
+        }
     }
 
     func insert(_ text: String) -> Bool {
-        guard let current = Target(), current.pid == pid, CFEqual(current.field, field) else { return false }
+        guard !IsSecureEventInputEnabled(), let app = NSWorkspace.shared.frontmostApplication,
+              app.processIdentifier == pid, let current = try? Target(app),
+              CFEqual(current.field, field) else { return false }
         if AXUIElementSetAttributeValue(field, kAXSelectedTextAttribute as CFString, text as CFString) == .success {
             return true
         }
@@ -290,10 +329,17 @@ private final class Voice: NSObject {
             return
         }
         if let stream { stream.stop(); return }
-        guard AXIsProcessTrusted(), let target = Target() else {
-            show("请检查辅助功能权限，并聚焦普通输入框", brief: true); return
+        guard !configuring, let app = NSWorkspace.shared.frontmostApplication else { return }
+        switch DictationRoute.resolve(ownApp: app.processIdentifier == getpid(),
+                                      secure: IsSecureEventInputEnabled(), allowed: hasAccess(to: app)) {
+        case .composer:
+            callback?("", "composerShortcut", "")
+        case .blocked(let message):
+            show(message, brief: true)
+        case .external:
+            do { start("", try Target(app)) }
+            catch { show((error as? FocusError ?? .missing).rawValue, brief: true) }
         }
-        start("", target)
     }
 
     func start(_ id: String, _ destination: Target?) {

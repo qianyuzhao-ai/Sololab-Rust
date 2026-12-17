@@ -13,8 +13,7 @@ export function VoiceSettings() {
     setError("");
     try {
       const result = await voiceAction(action);
-      if (result === -1) setError("请点击「打开系统设置」，允许 SoloLab 访问需要听写的应用，然后再次开启。");
-      else if (result === -2) setError("快捷键已被占用，请先解除冲突。");
+      if (result === -2) setError("快捷键已被占用，请先解除冲突。");
       else if (result === -3) setError("无法打开权限页面，请前往系统设置 → 隐私与安全性。");
       else setStatus(result);
     } catch {
@@ -52,7 +51,8 @@ export function VoiceSettings() {
       </div>
       <p className="leading-5 text-oreo-secondary">
         SoloLab 运行时，在输入框按 {formatKeys(binding("dictate"))} 开始听写，再按一次写入文字，{formatKeys(binding("cancelVoice"))} 取消。
-        跨应用写入需在「系统与 App 保护覆盖」（旧版为「辅助功能」）中授权。
+        聊天框内无需辅助功能权限。首次跨应用使用时，请按系统提示授权后再按快捷键。
+        若更新后授权失效，请在「系统与 App 保护覆盖」（旧版为「辅助功能」）中移除旧条目并重新添加当前 SoloLab。
       </p>
       <p className="text-xs leading-5 text-oreo-secondary">
         听写时音频会发送到 Google，可能产生 API 费用。SoloLab 不保存录音。单次最长约两分钟。

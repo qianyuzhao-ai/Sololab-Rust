@@ -1,3 +1,4 @@
+import { listen } from "@tauri-apps/api/event";
 import { binding, formatKeys, getKeys, saveKeys, type Bindings } from "@sololab/ui";
 import { supportsVoice, voiceAction } from "./voice";
 
@@ -11,7 +12,18 @@ async function syncVoice(keys: Bindings) {
 }
 
 export function initializeShortcuts() {
-  if (supportsVoice) void syncVoice(getKeys()).catch(error => console.warn(error.message));
+  if (!supportsVoice) return;
+  const ready = listen<{ phase: string }>("sololab://voice", ({ payload }) => {
+    if (payload.phase !== "composerShortcut" || !document.hasFocus()) return;
+    const composer = document.activeElement?.closest("[data-prompt-composer]");
+    const button = composer?.querySelector<HTMLButtonElement>("[data-dictation-toggle]");
+    if (button && !document.querySelector('[role="dialog"]')) {
+      button.click();
+    } else {
+      void voiceAction("focusComposer");
+    }
+  });
+  void ready.then(() => syncVoice(getKeys())).catch(error => console.warn(error.message));
 }
 
 export async function applyShortcuts(keys: Bindings) {

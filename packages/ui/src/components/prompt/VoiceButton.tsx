@@ -167,6 +167,7 @@ export function VoiceButton({ phase, toggle }: Dictation) {
       type="button"
       variant="ghost"
       size="icon"
+      data-dictation-toggle=""
       aria-label={recording ? "结束录音" : "语音输入"}
       aria-pressed={recording}
       disabled={phase === "transcribing"}
