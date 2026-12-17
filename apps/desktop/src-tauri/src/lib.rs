@@ -3,10 +3,11 @@ pub mod commands;
 mod fullscreen;
 mod message_image;
 mod project_context;
+mod terminal;
 
 use commands::*;
 use std::sync::Arc;
-use tauri::Emitter;
+use tauri::{Emitter, Manager};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -49,6 +50,14 @@ pub fn run() {
 
     tauri::Builder::default()
         .manage(host_state)
+        .manage(terminal::Terminals::default())
+        .on_page_load(|webview, payload| {
+            if webview.label() == "main"
+                && matches!(payload.event(), tauri::webview::PageLoadEvent::Started)
+            {
+                webview.state::<terminal::Terminals>().close_all();
+            }
+        })
         .setup(move |app| {
             #[cfg(target_os = "macos")]
             fullscreen::observe(app)?;
@@ -61,7 +70,9 @@ pub fn run() {
                         Ok(event) => {
                             let _ = app_handle.emit("sololab://acp-event", &event);
                         }
-                        Err(RecvError::Lagged(count)) => tracing::warn!(count, "ACP events skipped"),
+                        Err(RecvError::Lagged(count)) => {
+                            tracing::warn!(count, "ACP events skipped")
+                        }
                         Err(RecvError::Closed) => break,
                     }
                 }
@@ -69,6 +80,11 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            terminal::open_terminal,
+            terminal::read_terminal,
+            terminal::write_terminal,
+            terminal::resize_terminal,
+            terminal::close_terminal,
             list_agent_presets,
             probe_agent_handshake,
             install_acp_adapter,
@@ -99,8 +115,9 @@ pub fn run() {
         ])
         .build(context)
         .expect("error while building Sololab desktop application")
-        .run(move |_app_handle, event| {
+        .run(move |app_handle, event| {
             if let tauri::RunEvent::Exit = event {
+                app_handle.state::<terminal::Terminals>().close_all();
                 let mgr = Arc::clone(&session_mgr_for_exit);
                 tauri::async_runtime::block_on(async move {
                     mgr.shutdown_all().await;

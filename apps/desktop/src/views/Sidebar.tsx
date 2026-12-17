@@ -1,3 +1,4 @@
+import { usePaneWidth } from "./usePaneWidth";
 import {
   useContext,
   useEffect,
@@ -86,83 +87,14 @@ function readPins(): Set<string> {
   return new Set();
 }
 
-const WIDTH_KEY = "sololab-sidebar-width";
-const DEFAULT_WIDTH = 248;
-const MIN_WIDTH = 200;
-const MAX_WIDTH = 420;
-
 function useSidebarWidth(inspectorOpen: boolean) {
-  const [preferred, setPreferred] = useState(() => {
-    const saved = Number(localStorage.getItem(WIDTH_KEY));
-    return saved >= MIN_WIDTH && saved <= MAX_WIDTH ? saved : DEFAULT_WIDTH;
-  });
   const [viewport, setViewport] = useState(window.innerWidth);
-  const [drag, setDrag] = useState<{ pointer: number; offset: number } | null>(
-    null,
-  );
   useEffect(() => {
     const update = () => setViewport(window.innerWidth);
     window.addEventListener("resize", update);
     return () => window.removeEventListener("resize", update);
   }, []);
-
-  // Reserve room for the composer and the inspector without losing the saved width.
-  const available = viewport - 380 - (inspectorOpen ? 320 : 0);
-  const max = Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, available));
-  const width = Math.min(preferred, max);
-  function resize(value: number, persist: boolean) {
-    const next = Math.max(MIN_WIDTH, Math.min(max, Math.round(value)));
-    setPreferred(next);
-    if (persist) localStorage.setItem(WIDTH_KEY, String(next));
-  }
-
-  const handle = (
-    <div
-      role="separator"
-      aria-label="调整左侧栏宽度"
-      aria-orientation="vertical"
-      aria-valuemin={MIN_WIDTH}
-      aria-valuemax={max}
-      aria-valuenow={width}
-      aria-valuetext={`${width} 像素`}
-      tabIndex={0}
-      title="拖动调整宽度，双击恢复默认宽度"
-      className="sl-sidebar-resizer"
-      data-dragging={!!drag}
-      onPointerDown={(event) => {
-        if (!event.isPrimary || event.button !== 0) return;
-        event.currentTarget.setPointerCapture(event.pointerId);
-        setDrag({ pointer: event.pointerId, offset: event.clientX - width });
-      }}
-      onPointerMove={(event) => {
-        if (drag?.pointer === event.pointerId)
-          resize(event.clientX - drag.offset, false);
-      }}
-      onPointerUp={(event) => {
-        if (drag?.pointer === event.pointerId) {
-          resize(event.clientX - drag.offset, true);
-          setDrag(null);
-        }
-      }}
-      onLostPointerCapture={() => setDrag(null)}
-      onDoubleClick={() => resize(DEFAULT_WIDTH, true)}
-      onKeyDown={(event) => {
-        const step = event.shiftKey ? 32 : 8;
-        const targets: Record<string, number> = {
-          ArrowLeft: width - step,
-          ArrowRight: width + step,
-          Home: MIN_WIDTH,
-          End: max,
-          Enter: DEFAULT_WIDTH,
-        };
-        const next = targets[event.key];
-        if (next === undefined) return;
-        event.preventDefault();
-        resize(next, true);
-      }}
-    />
-  );
-  return { width, handle };
+  return usePaneWidth("left", viewport - 380 - (inspectorOpen ? 320 : 0));
 }
 
 function GroupToggle({

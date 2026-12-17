@@ -88,55 +88,58 @@ export function App() {
           workspaces={wb.workspaces}
         />
 
-        <SessionStage
-          loading={wb.loading}
-          projects={wb.workspaces}
-          onProject={(id) =>
-            id === undefined ? void openProject() : wb.newChat(id)
-          }
-          activeSession={wb.activeSession}
-          activeWorkspace={wb.activeWorkspace}
-          agents={wb.agents}
-          bannerError={wb.bannerError}
-          defaultThinkingEffort={wb.defaultThinkingEffort}
-          inspectorOpen={wb.inspectorOpen}
-          onAnswerQuestion={wb.answerQuestion}
-          onCancelTurn={wb.cancelTurn}
-          onChangeMode={(modeId) => void wb.changeMode(modeId)}
-          onChangeModel={wb.changeModel}
-          onRetrySession={wb.selectSession}
-          onDismissError={wb.clearBannerError}
-          onDismissNotice={wb.dismissNotice}
-          onJumpToDiff={wb.jumpToDiff}
-          onOpenDoctor={() => setSettings("health")}
-          onOpenTerminalInInspector={wb.openTerminalInInspector}
-          onResolvePermission={wb.resolvePermission}
-          onSelectProvider={(provider) =>
-            wb.newChat(wb.activeWorkspaceId, provider)
-          }
-          onSelectThinkingEffort={wb.setThinkingEffort}
-          onSendPrompt={wb.sendPrompt}
-          onToggleInspector={() => wb.setInspectorOpen(!wb.inspectorOpen)}
-          options={wb.options}
-          totalPendingPermissions={wb.allPendingPermissions.length}
-        />
+        <div className="sl-workarea flex min-w-0 flex-1">
+          <SessionStage
+            loading={wb.loading}
+            projects={wb.workspaces}
+            onProject={(id) =>
+              id === undefined ? void openProject() : wb.newChat(id)
+            }
+            activeSession={wb.activeSession}
+            activeWorkspace={wb.activeWorkspace}
+            agents={wb.agents}
+            bannerError={wb.bannerError}
+            defaultThinkingEffort={wb.defaultThinkingEffort}
+            inspectorOpen={wb.inspectorOpen}
+            onAnswerQuestion={wb.answerQuestion}
+            onCancelTurn={wb.cancelTurn}
+            onChangeMode={(modeId) => void wb.changeMode(modeId)}
+            onChangeModel={wb.changeModel}
+            onRetrySession={wb.selectSession}
+            onDismissError={wb.clearBannerError}
+            onDismissNotice={wb.dismissNotice}
+            onJumpToDiff={wb.jumpToDiff}
+            onOpenDoctor={() => setSettings("health")}
+            onOpenTerminalInInspector={wb.openTerminalInInspector}
+            onResolvePermission={wb.resolvePermission}
+            onSelectProvider={(provider) =>
+              wb.newChat(wb.activeWorkspaceId, provider)
+            }
+            onSelectThinkingEffort={wb.setThinkingEffort}
+            onSendPrompt={wb.sendPrompt}
+            onToggleInspector={() => wb.setInspectorOpen(!wb.inspectorOpen)}
+            options={wb.options}
+            totalPendingPermissions={wb.allPendingPermissions.length}
+          />
 
-        <Inspector
-          fileChanges={wb.activeSession?.fileChanges ?? []}
-          focusedDiffChangeId={wb.focusedDiffChangeId}
-          focusedTerminalId={wb.focusedTerminalId}
-          onClose={() => wb.setInspectorOpen(false)}
-          onResolvePermission={wb.resolvePermission}
-          onRollbackChange={(sessionId, changeId) =>
-            void wb.rollbackChange(sessionId, changeId)
-          }
-          onSelectTab={wb.setInspectorTab}
-          open={wb.inspectorOpen}
-          pendingPermissions={wb.allPendingPermissions}
-          rollingBackIds={wb.rollingBackIds}
-          tab={wb.inspectorTab}
-          terminals={wb.activeSession?.terminals ?? {}}
-        />
+          <Inspector
+            fileChanges={wb.activeSession?.fileChanges ?? []}
+            activeTabId={wb.activeInspectorTabId}
+            tabs={wb.inspectorTabs}
+            onNewTab={wb.newInspectorTab}
+            onCloseTab={wb.closeInspectorTab}
+            onSelectView={wb.setInspectorView}
+            onResolvePermission={wb.resolvePermission}
+            onRollbackChange={(sessionId, changeId) =>
+              void wb.rollbackChange(sessionId, changeId)
+            }
+            onSelectTab={wb.selectInspectorTab}
+            open={wb.inspectorOpen}
+            pendingPermissions={wb.allPendingPermissions}
+            rollingBackIds={wb.rollingBackIds}
+            terminals={wb.activeSession?.terminals ?? {}}
+          />
+        </div>
 
         {!settings && (notice || wb.archiveBusy) && (
           <div

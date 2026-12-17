@@ -87,6 +87,19 @@ body {
   }
 }
 
+.sl-workarea:has(> .sl-inspector[data-fullscreen="true"]) > main {
+  display: none;
+}
+
+.sl-inspector[data-fullscreen="true"] > [data-tauri-drag-region] {
+  padding-left: calc(12px + (var(--sidebar-toggle-inset) + 32px) * var(--sidebar-closed));
+}
+
+.sl-sidebar-resizer[data-side="right"] {
+  left: -6px;
+  right: auto;
+}
+
 .sl-sidebar-resizer {
   position: absolute;
   inset-block: 0;

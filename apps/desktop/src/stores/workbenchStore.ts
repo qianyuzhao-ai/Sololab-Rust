@@ -66,8 +66,16 @@ export interface SessionViewModel {
   updatedAt: string;
 }
 
-export type InspectorTab =
-  "diffs" | "terminals" | "permissions" | "browser" | "launcher";
+export type InspectorView =
+  "diffs" | "terminal" | "output" | "permissions" | "browser" | "launcher";
+
+export interface InspectorTab {
+  id: number;
+  view: InspectorView;
+  focusId?: string | null;
+  terminalNumber?: number;
+  workspaceId?: string | null;
+}
 
 interface WorkbenchState {
   loading: boolean;
@@ -79,9 +87,9 @@ interface WorkbenchState {
   defaultThinkingEffort: ThinkingEffortLevel;
   theme: ThemePreference;
   inspectorOpen: boolean;
-  inspectorTab: InspectorTab;
-  focusedDiffChangeId: string | null;
-  focusedTerminalId: string | null;
+  inspectorTabs: InspectorTab[];
+  activeInspectorTabId: number;
+  nextInspectorTabId: number;
   rollingBackIds: Record<string, boolean>;
   bannerError: string | null;
 }
@@ -142,7 +150,10 @@ type Action =
     }
   | { type: "DISMISS_NOTICE"; sessionId: string; noticeId: string }
   | { type: "SET_INSPECTOR_OPEN"; open: boolean }
-  | { type: "SET_INSPECTOR_TAB"; tab: InspectorTab }
+  | { type: "NEW_INSPECTOR_TAB" }
+  | { type: "SELECT_INSPECTOR_TAB"; id: number }
+  | { type: "CLOSE_INSPECTOR_TAB"; id: number }
+  | { type: "SET_INSPECTOR_VIEW"; view: InspectorView }
   | { type: "FOCUS_DIFF_IN_INSPECTOR"; changeId: string | null }
   | { type: "FOCUS_TERMINAL_IN_INSPECTOR"; terminalId: string | null }
   | { type: "SET_ROLLING_BACK"; changeId: string; active: boolean }
@@ -159,9 +170,9 @@ const initialState: WorkbenchState = {
   defaultThinkingEffort: "high",
   theme: "light",
   inspectorOpen: false,
-  inspectorTab: "launcher",
-  focusedDiffChangeId: null,
-  focusedTerminalId: null,
+  inspectorTabs: [{ id: 0, view: "launcher" }],
+  activeInspectorTabId: 0,
+  nextInspectorTabId: 1,
   rollingBackIds: {},
   bannerError: null,
 };
@@ -1024,24 +1035,77 @@ function reducer(state: WorkbenchState, action: Action): WorkbenchState {
     case "SET_INSPECTOR_OPEN":
       return { ...state, inspectorOpen: action.open };
 
-    case "SET_INSPECTOR_TAB":
-      return { ...state, inspectorTab: action.tab, inspectorOpen: true };
+    case "SELECT_INSPECTOR_TAB":
+      return { ...state, activeInspectorTabId: action.id };
 
+    case "CLOSE_INSPECTOR_TAB": {
+      const index = state.inspectorTabs.findIndex((tab) => tab.id === action.id);
+      if (index < 0) return state;
+      const tabs = state.inspectorTabs.filter((tab) => tab.id !== action.id);
+      if (!tabs.length) {
+        const id = state.nextInspectorTabId;
+        return {
+          ...state,
+          inspectorOpen: false,
+          inspectorTabs: [{ id, view: "launcher" }],
+          activeInspectorTabId: id,
+          nextInspectorTabId: id + 1,
+        };
+      }
+      return {
+        ...state,
+        inspectorTabs: tabs,
+        activeInspectorTabId: state.activeInspectorTabId === action.id
+          ? (tabs[index] ?? tabs[index - 1]).id
+          : state.activeInspectorTabId,
+      };
+    }
+
+    case "SET_INSPECTOR_VIEW": {
+      const next: InspectorTab = { id: state.activeInspectorTabId, view: action.view };
+      if (action.view === "terminal") {
+        next.workspaceId = state.activeWorkspaceId;
+        next.terminalNumber = 1 + state.inspectorTabs.reduce(
+          (max, tab) => Math.max(max, tab.terminalNumber ?? 0),
+          0,
+        );
+      }
+      return {
+        ...state,
+        inspectorTabs: state.inspectorTabs.map((tab) => tab.id === next.id ? next : tab),
+      };
+    }
+
+    case "NEW_INSPECTOR_TAB":
     case "FOCUS_DIFF_IN_INSPECTOR":
+    case "FOCUS_TERMINAL_IN_INSPECTOR": {
+      const target: Omit<InspectorTab, "id"> =
+        action.type === "FOCUS_DIFF_IN_INSPECTOR"
+          ? { view: "diffs", focusId: action.changeId }
+          : action.type === "FOCUS_TERMINAL_IN_INSPECTOR"
+            ? { view: "output", focusId: action.terminalId }
+            : { view: "launcher" };
+      const existing = target.view !== "launcher" && state.inspectorTabs.find(
+        (tab) => tab.view === target.view && tab.focusId === target.focusId,
+      );
+      if (existing) {
+        return { ...state, inspectorOpen: true, activeInspectorTabId: existing.id };
+      }
+      const reuseLauncher = target.view !== "launcher" && state.inspectorTabs.some(
+        (tab) => tab.id === state.activeInspectorTabId && tab.view === "launcher",
+      );
+      const id = reuseLauncher ? state.activeInspectorTabId : state.nextInspectorTabId;
+      const tab = { id, ...target };
       return {
         ...state,
         inspectorOpen: true,
-        inspectorTab: "diffs",
-        focusedDiffChangeId: action.changeId,
+        inspectorTabs: reuseLauncher
+          ? state.inspectorTabs.map((item) => item.id === id ? tab : item)
+          : [...state.inspectorTabs, tab],
+        activeInspectorTabId: id,
+        nextInspectorTabId: reuseLauncher ? state.nextInspectorTabId : id + 1,
       };
-
-    case "FOCUS_TERMINAL_IN_INSPECTOR":
-      return {
-        ...state,
-        inspectorOpen: true,
-        inspectorTab: "terminals",
-        focusedTerminalId: action.terminalId,
-      };
+    }
 
     case "SET_ROLLING_BACK":
       return {
@@ -1694,8 +1758,13 @@ export function useWorkbenchController(bridge: HostBridge) {
     rollbackChange,
     setInspectorOpen: (open: boolean) =>
       dispatch({ type: "SET_INSPECTOR_OPEN", open }),
-    setInspectorTab: (tab: InspectorTab) =>
-      dispatch({ type: "SET_INSPECTOR_TAB", tab }),
+    newInspectorTab: () => dispatch({ type: "NEW_INSPECTOR_TAB" }),
+    selectInspectorTab: (id: number) =>
+      dispatch({ type: "SELECT_INSPECTOR_TAB", id }),
+    closeInspectorTab: (id: number) =>
+      dispatch({ type: "CLOSE_INSPECTOR_TAB", id }),
+    setInspectorView: (view: InspectorView) =>
+      dispatch({ type: "SET_INSPECTOR_VIEW", view }),
     clearBannerError: () =>
       dispatch({ type: "SET_BANNER_ERROR", message: null }),
   };
