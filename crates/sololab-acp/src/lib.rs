@@ -620,4 +620,95 @@ mod tests {
         assert!(matches!(&tool_events[0], WorkbenchEvent::FileDiffRecorded { .. }));
         assert!(matches!(&tool_events[1], WorkbenchEvent::ToolCallUpdated { .. }));
     }
+
+    #[test]
+    fn normalizes_agy_update_steps_and_acp_plan_events() {
+        let normalize = |update| normalize_session_update("s1", &json!({ "update": update }), None);
+
+        // 1. agy `update_steps` tool call becomes PlanUpdated without emitting a noisy raw tool row
+        let agy_steps = normalize(json!({
+            "sessionUpdate": "tool_call",
+            "toolCallId": "call_steps_1",
+            "name": "update_steps",
+            "title": "Run update_steps",
+            "kind": "other",
+            "status": "completed",
+            "rawInput": {
+                "steps": [
+                    { "status": "done", "title": "盘点消息流对话组件与代码实现" },
+                    { "status": "in_progress", "title": "搭建展示板" },
+                    { "status": "skipped", "title": "旧版兼容" },
+                    { "status": "failed", "title": "截图验收" },
+                    { "status": "pending", "title": "提交代码" }
+                ]
+            }
+        }));
+        assert_eq!(agy_steps.len(), 1);
+        match &agy_steps[0] {
+            WorkbenchEvent::PlanUpdated { entries, .. } => {
+                let pairs: Vec<(&str, &str)> = entries
+                    .iter()
+                    .map(|e| (e.content.as_str(), e.status.as_str()))
+                    .collect();
+                assert_eq!(
+                    pairs,
+                    vec![
+                        ("盘点消息流对话组件与代码实现", "completed"),
+                        ("搭建展示板", "in_progress"),
+                        ("旧版兼容", "skipped"),
+                        ("截图验收", "failed"),
+                        ("提交代码", "pending"),
+                    ]
+                );
+            }
+            other => panic!("Expected PlanUpdated, got {other:?}"),
+        }
+
+        // 2. Humanized title without `name` still normalizes when `rawInput` is purely `{ steps }`
+        let humanized = normalize(json!({
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "call_steps_2",
+            "title": "Update steps",
+            "kind": "other",
+            "status": "completed",
+            "rawInput": {
+                "steps": [{ "status": "done", "title": "完成验收" }]
+            }
+        }));
+        assert_eq!(humanized.len(), 1);
+        assert!(matches!(
+            &humanized[0],
+            WorkbenchEvent::PlanUpdated { entries, .. }
+                if entries.len() == 1 && entries[0].status == "completed"
+        ));
+
+        // 3. `update_steps` pending without args yet is suppressed cleanly
+        let partial = normalize(json!({
+            "sessionUpdate": "tool_call",
+            "toolCallId": "call_steps_3",
+            "name": "update_steps",
+            "title": "Run update_steps",
+            "status": "pending"
+        }));
+        assert!(partial.is_empty());
+
+        // 4. `plan_update` and `plan_removed`
+        let updated = normalize(json!({
+            "sessionUpdate": "plan_update",
+            "plan": {
+                "entries": [{ "content": "Run tests", "status": "done" }]
+            }
+        }));
+        assert!(matches!(
+            &updated[0],
+            WorkbenchEvent::PlanUpdated { entries, .. }
+                if entries.len() == 1 && entries[0].status == "completed"
+        ));
+
+        let removed = normalize(json!({ "sessionUpdate": "plan_removed" }));
+        assert!(matches!(
+            &removed[0],
+            WorkbenchEvent::PlanUpdated { entries, .. } if entries.is_empty()
+        ));
+    }
 }

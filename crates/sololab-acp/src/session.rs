@@ -987,6 +987,19 @@ pub fn normalize_session_update(
             }
         }
         "tool_call" | "tool_call_update" => {
+            if let Some(entries) = extract_update_steps_plan(update) {
+                events.push(WorkbenchEvent::PlanUpdated {
+                    session_id: workbench_session_id.to_string(),
+                    entries,
+                });
+                if update.get("status").and_then(Value::as_str) != Some("failed") {
+                    return events;
+                }
+            } else if is_update_steps_tool(update)
+                && update.get("status").and_then(Value::as_str) != Some("failed")
+            {
+                return events;
+            }
             if let Some(tool_call_id) = update.get("toolCallId").and_then(Value::as_str) {
                 let mut text_parts = Vec::new();
                 let mut image_urls = Vec::new();
@@ -1087,24 +1100,30 @@ pub fn normalize_session_update(
             }
         }
         "plan" => {
-            if let Some(entries_val) = update.get("entries") {
-                if let Ok(entries) = serde_json::from_value::<Vec<PlanEntry>>(entries_val.clone()) {
-                    events.push(WorkbenchEvent::PlanUpdated {
-                        session_id: workbench_session_id.to_string(),
-                        entries,
-                    });
-                }
+            if let Some(entries) = update.get("entries").and_then(parse_plan_entries) {
+                events.push(WorkbenchEvent::PlanUpdated {
+                    session_id: workbench_session_id.to_string(),
+                    entries,
+                });
             }
         }
         "plan_update" => {
-            if let Some(entries_val) = update.get("plan").and_then(|p| p.get("entries")) {
-                if let Ok(entries) = serde_json::from_value::<Vec<PlanEntry>>(entries_val.clone()) {
-                    events.push(WorkbenchEvent::PlanUpdated {
-                        session_id: workbench_session_id.to_string(),
-                        entries,
-                    });
-                }
+            let entries_val = update
+                .get("plan")
+                .and_then(|p| p.get("entries"))
+                .or_else(|| update.get("entries"));
+            if let Some(entries) = entries_val.and_then(parse_plan_entries) {
+                events.push(WorkbenchEvent::PlanUpdated {
+                    session_id: workbench_session_id.to_string(),
+                    entries,
+                });
             }
+        }
+        "plan_removed" => {
+            events.push(WorkbenchEvent::PlanUpdated {
+                session_id: workbench_session_id.to_string(),
+                entries: Vec::new(),
+            });
         }
         "available_commands_update" => {
             if let Some(arr) = update.get("availableCommands").and_then(Value::as_array) {
@@ -1154,6 +1173,111 @@ pub fn normalize_session_update(
     }
 
     events
+}
+
+fn normalize_plan_status(raw: &str) -> String {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "done" | "completed" => "completed".to_string(),
+        "in_progress" | "in-progress" | "running" => "in_progress".to_string(),
+        "skipped" | "cancelled" | "canceled" => "skipped".to_string(),
+        "failed" | "error" => "failed".to_string(),
+        _ => "pending".to_string(),
+    }
+}
+
+fn is_known_step_status(raw: &str) -> bool {
+    matches!(
+        raw.trim().to_ascii_lowercase().as_str(),
+        "pending"
+            | "in_progress"
+            | "in-progress"
+            | "running"
+            | "done"
+            | "completed"
+            | "skipped"
+            | "cancelled"
+            | "canceled"
+            | "failed"
+            | "error"
+    )
+}
+
+fn parse_plan_entries(value: &Value) -> Option<Vec<PlanEntry>> {
+    let mut entries = serde_json::from_value::<Vec<PlanEntry>>(value.clone()).ok()?;
+    for entry in &mut entries {
+        entry.status = normalize_plan_status(&entry.status);
+    }
+    Some(entries)
+}
+
+fn is_update_steps_tool(update: &Value) -> bool {
+    if update.get("name").and_then(Value::as_str) == Some("update_steps") {
+        return true;
+    }
+    update
+        .get("title")
+        .and_then(Value::as_str)
+        .is_some_and(|title| title.to_ascii_lowercase().contains("update_steps"))
+}
+
+fn extract_update_steps_plan(update: &Value) -> Option<Vec<PlanEntry>> {
+    let input = update.get("rawInput").or_else(|| update.get("args"))?;
+    let input_obj = input.as_object()?;
+    let steps = input_obj.get("steps").and_then(Value::as_array)?;
+    if steps.is_empty() {
+        return None;
+    }
+
+    let explicit_tool = is_update_steps_tool(update);
+    if !explicit_tool {
+        let allowed_kind = update
+            .get("kind")
+            .and_then(Value::as_str)
+            .is_none_or(|k| k == "other" || k == "think");
+        if !allowed_kind || input_obj.len() != 1 {
+            return None;
+        }
+        let all_valid_steps = steps.iter().all(|step| {
+            step.get("title")
+                .and_then(Value::as_str)
+                .is_some_and(|t| !t.trim().is_empty())
+                && step
+                    .get("status")
+                    .and_then(Value::as_str)
+                    .is_some_and(is_known_step_status)
+        });
+        if !all_valid_steps {
+            return None;
+        }
+    }
+
+    let entries: Vec<PlanEntry> = steps
+        .iter()
+        .filter_map(|step| {
+            let content = step
+                .get("title")
+                .or_else(|| step.get("content"))
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())?
+                .to_string();
+            let status = step
+                .get("status")
+                .and_then(Value::as_str)
+                .map(normalize_plan_status)
+                .unwrap_or_else(|| "pending".to_string());
+            let priority = step
+                .get("priority")
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            Some(PlanEntry {
+                content,
+                priority,
+                status,
+            })
+        })
+        .collect();
+    (!entries.is_empty()).then_some(entries)
 }
 
 fn inline_image(content: &Value) -> Option<(&str, &str)> {

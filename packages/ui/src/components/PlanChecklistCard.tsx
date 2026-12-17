@@ -1,4 +1,9 @@
-import { CheckIcon, CircleDashedIcon } from "lucide-react";
+import {
+  AlertCircleIcon,
+  CheckIcon,
+  CircleDashedIcon,
+  CircleSlashIcon,
+} from "lucide-react";
 import type { PlanEntry } from "@sololab/shared-types";
 import { cn } from "../lib/utils";
 import {
@@ -44,6 +49,9 @@ export function PlanChecklistCard({ entries }: { entries: PlanEntry[] }) {
           {entries.map((entry, idx) => {
             const done =
               entry.status === "completed" || entry.status === "done";
+            const skipped =
+              entry.status === "skipped" || entry.status === "cancelled";
+            const failed = entry.status === "failed";
             const active = entry.status === "in_progress";
             return (
               <div
@@ -52,6 +60,10 @@ export function PlanChecklistCard({ entries }: { entries: PlanEntry[] }) {
               >
                 {done ? (
                   <CheckIcon className="size-3.5 shrink-0 text-status-success" />
+                ) : skipped ? (
+                  <CircleSlashIcon className="size-3.5 shrink-0 text-oreo-disabled" />
+                ) : failed ? (
+                  <AlertCircleIcon className="size-3.5 shrink-0 text-status-error" />
                 ) : active ? (
                   <LoadingSpinner className="size-3.5 shrink-0 text-oreo-secondary" />
                 ) : (
@@ -59,7 +71,7 @@ export function PlanChecklistCard({ entries }: { entries: PlanEntry[] }) {
                 )}
                 <span
                   className={cn(
-                    done
+                    done || skipped
                       ? "text-oreo-disabled line-through"
                       : active
                         ? "font-medium text-foreground"

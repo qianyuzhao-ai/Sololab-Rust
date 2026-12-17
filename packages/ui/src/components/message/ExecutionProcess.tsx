@@ -1,5 +1,11 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { CheckCircle2, Circle, LoaderCircle, CircleAlert } from "lucide-react";
+import {
+  CheckCircle2,
+  Circle,
+  CircleAlert,
+  CircleSlash,
+  LoaderCircle,
+} from "lucide-react";
 import type { PlanEntry } from "@sololab/shared-types";
 import { ExecutionRow } from "./ExecutionRow";
 import {
@@ -24,29 +30,51 @@ export function PlanCard({
     >
       <ol className="flex flex-col gap-2 text-[13.5px]">
         {entries.map(({ content, status }, index) => {
-          const done = status === "completed";
+          const done = status === "completed" || status === "done";
+          const skipped = status === "skipped" || status === "cancelled";
+          const failed = status === "failed";
           const active = status === "in_progress";
           const Icon = done
             ? CheckCircle2
-            : active && running
-              ? LoaderCircle
-              : active || status === "failed"
-                ? CircleAlert
-                : Circle;
+            : skipped
+              ? CircleSlash
+              : active && running
+                ? LoaderCircle
+                : active || failed
+                  ? CircleAlert
+                  : Circle;
           return (
             <li key={index} className="flex items-start gap-2.5 leading-snug">
               <Icon
-                className={`mt-0.5 size-4 shrink-0 ${active && running ? "motion-safe:animate-spin" : "text-muted-foreground"}`}
+                className={`mt-0.5 size-4 shrink-0 ${
+                  active && running
+                    ? "motion-safe:animate-spin"
+                    : failed
+                      ? "text-destructive"
+                      : "text-muted-foreground"
+                }`}
               />
               <span
                 className={
-                  done ? "text-muted-foreground line-through" : "wrap-anywhere"
+                  done || skipped
+                    ? "text-muted-foreground line-through"
+                    : "wrap-anywhere"
                 }
               >
                 {content}
               </span>
               {active && !running && (
-                <span className="text-xs text-muted-foreground">已中断</span>
+                <span className="shrink-0 text-xs text-muted-foreground">
+                  已中断
+                </span>
+              )}
+              {skipped && (
+                <span className="shrink-0 text-xs text-muted-foreground">
+                  已跳过
+                </span>
+              )}
+              {failed && (
+                <span className="shrink-0 text-xs text-destructive">失败</span>
               )}
             </li>
           );
@@ -119,8 +147,12 @@ export function ExecutionProcess({
             className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2 py-0.5 text-[13px] text-muted-foreground tabular-nums hover:bg-accent/60 hover:text-foreground aria-expanded:bg-accent aria-expanded:text-foreground"
           >
             <Circle className="size-3.5" />
-            {plan.filter((e) => e.status === "completed").length}/{plan.length}{" "}
-            步
+            {
+              plan.filter(
+                (e) => e.status === "completed" || e.status === "done",
+              ).length
+            }
+            /{plan.length} 步
           </button>
         ) : null
       }

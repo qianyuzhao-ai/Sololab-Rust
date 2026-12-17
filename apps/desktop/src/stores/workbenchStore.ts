@@ -356,6 +356,7 @@ function reduceAcpEvent(
       const image = event.imageUrl
         ? { name: attachmentLabel(event.imageUrl), imageUrl: event.imageUrl }
         : undefined;
+      let startedNewUserTurn = false;
       // Some providers omit messageId on adjacent attachment chunks.
       if (
         last?.kind === "user" &&
@@ -371,6 +372,7 @@ function reduceAcpEvent(
             : last.attachments,
         };
       } else {
+        startedNewUserTurn = true;
         timeline.push({
           id,
           kind: "user",
@@ -379,7 +381,10 @@ function reduceAcpEvent(
           attachments: image ? [image] : undefined,
         });
       }
-      return updateSession({ timeline });
+      return updateSession({
+        timeline,
+        ...(startedNewUserTurn ? { planEntries: [] } : {}),
+      });
     }
 
     case "tool_call_updated": {
@@ -710,6 +715,7 @@ function restoreHistory(
       ...state.sessions,
       [id]: {
         ...restored,
+        planEntries: [],
         updatedAt: original.updatedAt,
         timeline: stopStreamingBlocks(restored.timeline),
       },
@@ -991,6 +997,7 @@ function reducer(state: WorkbenchState, action: Action): WorkbenchState {
             title: autoTitle,
             runningTurn: true,
             stopReason: undefined,
+            planEntries: [],
             timeline: [
               ...s.timeline,
               {
