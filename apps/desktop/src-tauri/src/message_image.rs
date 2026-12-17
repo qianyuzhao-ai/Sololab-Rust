@@ -18,7 +18,7 @@ pub(crate) struct SessionImages(Mutex<HashMap<String, Arc<ImageScope>>>);
 
 struct ImageScope {
     cwd: PathBuf,
-    temp: PathBuf,
+    temp_roots: Vec<PathBuf>,
     attachments: HashSet<PathBuf>,
 }
 
@@ -45,7 +45,12 @@ impl SessionImages {
             })
             .collect();
         let scope = ImageScope {
-            temp: std::env::temp_dir(),
+            temp_roots: vec![
+                std::env::temp_dir(),
+                // macOS sets TMPDIR per user, but CLI tools also write to /tmp.
+                #[cfg(target_os = "macos")]
+                PathBuf::from("/tmp"),
+            ],
             cwd: PathBuf::from(cwd),
             attachments,
         };
@@ -94,8 +99,8 @@ fn read_raster(path: &Path, scope: &ImageScope) -> Result<Vec<u8>, String> {
     let path = scope.cwd.join(path);
     let file = path.canonicalize().map_err(|_| "图片不存在")?;
     if !scope.attachments.contains(&file)
-        && ![&scope.cwd, &scope.temp]
-            .iter()
+        && !std::iter::once(&scope.cwd)
+            .chain(&scope.temp_roots)
             .filter_map(|root| root.canonicalize().ok())
             .any(|root| file.starts_with(root))
     {
@@ -148,6 +153,31 @@ pub async fn read_message_image(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn reads_cli_images_through_both_macos_tmp_paths() {
+        let root = Path::new("/tmp").join(uuid::Uuid::new_v4().to_string());
+        fs::create_dir(&root).unwrap();
+        let image = root.join("preview.png");
+        let png = include_bytes!("../icons/128x128.png");
+        fs::write(&image, png).unwrap();
+        let images = SessionImages::default();
+        images.register("s1", "/workspace", &[]);
+        let scope = images.get("s1").unwrap();
+        assert_eq!(read_raster(&image, &scope).unwrap(), png);
+        assert_eq!(
+            read_raster(&image.canonicalize().unwrap(), &scope).unwrap(),
+            png
+        );
+        let link = root.join("link.png");
+        std::os::unix::fs::symlink("/etc/hosts", &link).unwrap();
+        assert_eq!(
+            read_raster(&link, &scope).unwrap_err(),
+            "图片不在可访问的目录中"
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn replay_only_grants_the_named_external_attachment() {
         let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
@@ -176,7 +206,7 @@ mod tests {
         images.remove("s1");
         assert!(images.get("s1").is_err());
         // Isolate the fixture from the default system temporary directory grant.
-        Arc::get_mut(&mut scope).unwrap().temp = project.clone();
+        Arc::get_mut(&mut scope).unwrap().temp_roots.clear();
         assert_eq!(read_raster(&icon, &scope).unwrap(), png);
         assert_eq!(read_raster(Path::new("logo.png"), &scope).unwrap(), png);
         assert!(read_raster(&other, &scope).is_err());
@@ -194,7 +224,7 @@ mod tests {
         let bytes = b"\x89PNG\r\n\x1a\n";
         fs::write(&image, bytes).unwrap();
         let scope = ImageScope {
-            temp: project.clone(),
+            temp_roots: Vec::new(),
             cwd: project.clone(),
             attachments: HashSet::new(),
         };
