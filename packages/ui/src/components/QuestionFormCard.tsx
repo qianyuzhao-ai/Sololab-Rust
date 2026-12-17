@@ -1,124 +1,606 @@
-import { useState } from "react";
-import type { ElicitationQuestionRequest } from "@sololab/shared-types";
-import { CircleHelp, Circle, CircleDot } from "lucide-react";
+import { useState, type FormEvent, type KeyboardEvent } from "react";
+import type {
+  ElicitationField,
+  ElicitationQuestionRequest,
+  ElicitationResult,
+} from "@sololab/shared-types";
 import {
-  Question,
-  QuestionPrompt,
-  QuestionDescription,
-  QuestionOptions,
-  QuestionOption,
-  QuestionInput,
-  QuestionActions,
-  QuestionSubmit,
-  type QuestionValue,
-} from "../ai-elements/question";
+  Circle,
+  CircleDot,
+  CircleHelp,
+  Square,
+  SquareCheck,
+} from "lucide-react";
+import { Button } from "../ai-elements/ui/button";
+import { Textarea } from "../ai-elements/ui/textarea";
+import { cn } from "../lib/utils";
 
 export interface QuestionFormCardProps {
   request: ElicitationQuestionRequest;
   onSubmit?: (
-    questionId: string,
-    optionId: string,
-    customNote?: string,
-  ) => void;
+    elicitationId: string,
+    response: ElicitationResult,
+  ) => void | Promise<void>;
+}
+
+interface FieldDraft {
+  selected: string[];
+  other: string;
+  text: string;
+  boolValue: boolean | null;
+}
+
+const BOILERPLATE_MESSAGE_RE = /^The agent has \d+ questions?\.?$/i;
+
+function isCustomMessage(message: string): boolean {
+  const trimmed = message.trim();
+  return Boolean(trimmed) && !BOILERPLATE_MESSAGE_RE.test(trimmed);
+}
+
+function createInitialDrafts(
+  fields: ElicitationField[],
+): Record<string, FieldDraft> {
+  const drafts: Record<string, FieldDraft> = {};
+  for (const field of fields) {
+    const options = field.options ?? [];
+    if (field.kind === "single_select") {
+      const def =
+        typeof field.defaultValue === "string" &&
+        options.some((o) => o.id === field.defaultValue)
+          ? field.defaultValue
+          : options.find((o) => o.recommended)?.id;
+      drafts[field.key] = {
+        selected: def ? [def] : [],
+        other: "",
+        text: "",
+        boolValue: null,
+      };
+    } else if (field.kind === "multi_select") {
+      const def = Array.isArray(field.defaultValue)
+        ? field.defaultValue.filter(
+            (v): v is string =>
+              typeof v === "string" && options.some((o) => o.id === v),
+          )
+        : options.filter((o) => o.recommended).map((o) => o.id);
+      drafts[field.key] = {
+        selected: def,
+        other: "",
+        text: "",
+        boolValue: null,
+      };
+    } else if (field.kind === "boolean") {
+      drafts[field.key] = {
+        selected: [],
+        other: "",
+        text: "",
+        boolValue:
+          typeof field.defaultValue === "boolean" ? field.defaultValue : null,
+      };
+    } else if (field.kind === "number") {
+      drafts[field.key] = {
+        selected: [],
+        other: "",
+        text:
+          typeof field.defaultValue === "number"
+            ? String(field.defaultValue)
+            : "",
+        boolValue: null,
+      };
+    } else {
+      drafts[field.key] = {
+        selected: [],
+        other: "",
+        text:
+          typeof field.defaultValue === "string" ? field.defaultValue : "",
+        boolValue: null,
+      };
+    }
+  }
+  return drafts;
+}
+
+function parseNumberValue(field: ElicitationField, raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const num = Number(trimmed);
+  if (!Number.isFinite(num)) return null;
+  if (field.integerOnly && !Number.isInteger(num)) return null;
+  if (field.minimum != null && num < field.minimum) return null;
+  if (field.maximum != null && num > field.maximum) return null;
+  return num;
+}
+
+function isFieldFilled(field: ElicitationField, draft: FieldDraft): boolean {
+  switch (field.kind) {
+    case "single_select":
+    case "multi_select":
+      return (
+        draft.selected.length > 0 ||
+        (Boolean(field.otherKey) && draft.other.trim().length > 0)
+      );
+    case "boolean":
+      return draft.boolValue !== null;
+    case "number":
+      return parseNumberValue(field, draft.text) !== null;
+    case "text":
+      return draft.text.trim().length > 0;
+  }
+}
+
+function hasInvalidNumber(
+  fields: ElicitationField[],
+  drafts: Record<string, FieldDraft>,
+): boolean {
+  return fields.some((field) => {
+    if (field.kind !== "number") return false;
+    const raw = drafts[field.key]?.text.trim() ?? "";
+    return raw.length > 0 && parseNumberValue(field, raw) === null;
+  });
+}
+
+function buildContent(
+  fields: ElicitationField[],
+  drafts: Record<string, FieldDraft>,
+): Record<string, unknown> {
+  const content: Record<string, unknown> = {};
+  for (const field of fields) {
+    const draft = drafts[field.key];
+    if (!draft) continue;
+    switch (field.kind) {
+      case "single_select": {
+        if (draft.selected[0] !== undefined) {
+          content[field.key] = draft.selected[0];
+        }
+        if (field.otherKey && draft.other.trim()) {
+          content[field.otherKey] = draft.other.trim();
+        }
+        break;
+      }
+      case "multi_select": {
+        if (draft.selected.length > 0) {
+          content[field.key] = draft.selected;
+        }
+        if (field.otherKey && draft.other.trim()) {
+          content[field.otherKey] = draft.other.trim();
+        }
+        break;
+      }
+      case "boolean": {
+        if (draft.boolValue !== null) {
+          content[field.key] = draft.boolValue;
+        }
+        break;
+      }
+      case "number": {
+        const num = parseNumberValue(field, draft.text);
+        if (num !== null) {
+          content[field.key] = num;
+        }
+        break;
+      }
+      case "text": {
+        if (draft.text.trim()) {
+          content[field.key] = draft.text.trim();
+        }
+        break;
+      }
+    }
+  }
+  return content;
+}
+
+function formatFieldAnswer(
+  field: ElicitationField,
+  content: Record<string, unknown> | undefined,
+): string {
+  if (!content) return "未填写";
+  const value = content[field.key];
+  const otherRaw = field.otherKey ? content[field.otherKey] : undefined;
+  const otherText =
+    typeof otherRaw === "string" && otherRaw.trim() ? otherRaw.trim() : "";
+  const options = field.options ?? [];
+
+  if (field.kind === "single_select") {
+    const parts: string[] = [];
+    if (value !== undefined && value !== null && String(value) !== "") {
+      const match = options.find((o) => o.id === String(value));
+      parts.push(match?.label ?? String(value));
+    }
+    if (otherText) parts.push(otherText);
+    return parts.length ? parts.join(" · ") : "已跳过";
+  }
+
+  if (field.kind === "multi_select") {
+    const parts: string[] = [];
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        const match = options.find((o) => o.id === String(item));
+        parts.push(match?.label ?? String(item));
+      }
+    }
+    if (otherText) parts.push(otherText);
+    return parts.length ? parts.join(" · ") : "已跳过";
+  }
+
+  if (field.kind === "boolean") {
+    if (typeof value === "boolean") return value ? "是" : "否";
+    return "已跳过";
+  }
+
+  if (value !== undefined && value !== null && String(value).trim()) {
+    return String(value).trim();
+  }
+  return "已跳过";
 }
 
 export function QuestionFormCard(props: QuestionFormCardProps) {
   const { request } = props;
-  if (request.selectedOptionId) {
-    const selected = request.options.find(
-      (o) => o.id === request.selectedOptionId,
-    );
-    return (
-      <section
-        role="status"
-        className="overflow-hidden rounded-xl border border-border bg-background text-sm"
-      >
-        <div className="flex items-center gap-1.5 border-b border-border/60 px-3.5 py-2 text-xs font-medium text-muted-foreground">
-          <CircleHelp className="size-3.5" />
-          已向你提问（1 题）
-        </div>
-        <div className="px-3.5 py-3">
-          <p className="font-semibold leading-snug">{request.question}</p>
-          <p className="mt-1.5 text-[13.5px] leading-relaxed whitespace-pre-wrap text-muted-foreground">
-            {[selected?.label ?? request.selectedOptionId, request.customNote]
-              .filter(Boolean)
-              .join(" · ")}
-          </p>
-        </div>
-      </section>
-    );
+  if (request.resolution) {
+    return <ResolvedQuestionCard request={request} resolution={request.resolution} />;
   }
-  return <QuestionForm key={request.questionId} {...props} />;
+  return <QuestionForm key={request.elicitationId} {...props} />;
+}
+
+function ResolvedQuestionCard({
+  request,
+  resolution,
+}: {
+  request: ElicitationQuestionRequest;
+  resolution: ElicitationResult;
+}) {
+  const count = request.fields.length;
+  const header =
+    resolution.action === "accept"
+      ? count > 1
+        ? `已回答（${count} 题）`
+        : "已回答"
+      : resolution.action === "decline"
+        ? "已跳过提问"
+        : "提问已取消";
+
+  return (
+    <section
+      role="status"
+      className="overflow-hidden rounded-xl border border-border bg-background text-sm"
+    >
+      <div className="flex items-center gap-1.5 border-b border-border/60 px-3.5 py-2 text-xs font-medium text-muted-foreground">
+        <CircleHelp className="size-3.5 shrink-0" />
+        <span>{header}</span>
+      </div>
+      {count > 0 ? (
+        <div className="divide-y divide-border/60">
+          {request.fields.map((field, index) => (
+            <div key={field.key} className="px-3.5 py-2.5">
+              <p className="font-medium leading-snug text-foreground">
+                {count > 1 ? `${index + 1}. ` : ""}
+                {field.label}
+              </p>
+              {resolution.action === "accept" && (
+                <p className="mt-1 text-[13.5px] leading-relaxed whitespace-pre-wrap text-muted-foreground">
+                  {formatFieldAnswer(field, resolution.content)}
+                </p>
+              )}
+            </div>
+          ))}
+        </div>
+      ) : isCustomMessage(request.message) ? (
+        <div className="px-3.5 py-2.5 text-muted-foreground">
+          {request.message}
+        </div>
+      ) : null}
+    </section>
+  );
 }
 
 function QuestionForm({ request, onSubmit }: QuestionFormCardProps) {
-  const [value, setValue] = useState<QuestionValue>(() => {
-    const recommended = request.options.find((option) => option.recommended);
-    return {
-      selectedValues: recommended ? [recommended.id] : [],
-      text: request.customNote ?? "",
-    };
-  });
-  const needsChoice =
-    request.options.length > 0 && !value.selectedValues.length;
+  const [drafts, setDrafts] = useState<Record<string, FieldDraft>>(() =>
+    createInitialDrafts(request.fields),
+  );
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState("");
+
+  const fields = request.fields;
+  const count = fields.length;
+  const hasRequired = fields.some((f) => f.required);
+  const requiredSatisfied = fields
+    .filter((f) => f.required)
+    .every((f) => isFieldFilled(f, drafts[f.key]));
+  const anyFilled =
+    count === 0 || fields.some((f) => isFieldFilled(f, drafts[f.key]));
+  const numberInvalid = hasInvalidNumber(fields, drafts);
+  const canSubmit =
+    Boolean(onSubmit) &&
+    !sending &&
+    !numberInvalid &&
+    requiredSatisfied &&
+    (hasRequired || anyFilled);
+
+  function updateField(key: string, patch: Partial<FieldDraft>) {
+    setDrafts((prev) => ({
+      ...prev,
+      [key]: { ...prev[key], ...patch },
+    }));
+  }
+
+  function toggleOption(field: ElicitationField, optionId: string) {
+    const current = drafts[field.key]?.selected ?? [];
+    if (field.kind === "single_select") {
+      const next = current[0] === optionId ? [] : [optionId];
+      updateField(field.key, { selected: next });
+    } else {
+      const next = current.includes(optionId)
+        ? current.filter((v) => v !== optionId)
+        : [...current, optionId];
+      updateField(field.key, { selected: next });
+    }
+  }
+
+  async function send(response: ElicitationResult) {
+    if (!onSubmit || sending) return;
+    setSending(true);
+    setError("");
+    try {
+      await onSubmit(request.elicitationId, response);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      setSending(false);
+    }
+  }
+
+  function handleFormSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!canSubmit) return;
+    void send({ action: "accept", content: buildContent(fields, drafts) });
+  }
+
+  function handleShortcut(event: KeyboardEvent) {
+    if ((event.metaKey || event.ctrlKey) && event.key === "Enter" && canSubmit) {
+      event.preventDefault();
+      void send({ action: "accept", content: buildContent(fields, drafts) });
+    }
+  }
+
+  const headerTitle = isCustomMessage(request.message)
+    ? request.message
+    : count > 1
+      ? `需要你回答（${count} 题）`
+      : "需要你确认";
+
   return (
-    <Question
-      className="gap-3 rounded-xl border border-border bg-background p-4 shadow-none"
-      value={value}
-      onValueChange={setValue}
-      disabled={!onSubmit}
-      onSubmit={({ selectedValues, text }) => {
-        if (!needsChoice)
-          onSubmit?.(request.questionId, selectedValues[0] ?? "", text);
-      }}
+    <form
+      onSubmit={handleFormSubmit}
+      className="overflow-hidden rounded-xl border border-border bg-background text-sm"
     >
-      <QuestionPrompt>{request.header || request.question}</QuestionPrompt>
-      {request.header && (
-        <QuestionDescription>{request.question}</QuestionDescription>
-      )}
-      {!!request.options.length && (
-        <QuestionOptions
-          className="flex-col gap-1.5"
-          aria-label={request.question}
-        >
-          {request.options.map((option) => (
-            <QuestionOption
-              key={option.id}
-              value={option.id}
-              variant="ghost"
-              className="w-full items-start justify-start rounded-lg border border-transparent px-3 py-2 text-left aria-checked:border-border aria-checked:bg-muted"
-            >
-              {value.selectedValues.includes(option.id) ? (
-                <CircleDot className="mt-0.5 size-4" />
-              ) : (
-                <Circle className="mt-0.5 size-4 text-muted-foreground" />
-              )}
-              <span className="flex min-w-0 flex-col gap-0.5 leading-snug">
-                <span>
-                  {option.label}
-                  {option.recommended && (
-                    <span className="ml-1.5 rounded-md bg-green-500/10 px-1.5 text-[11px] text-green-700 dark:text-green-400">
-                      推荐
-                    </span>
+      <div className="flex items-center gap-1.5 border-b border-border/60 px-3.5 py-2.5 text-xs font-medium text-muted-foreground">
+        <CircleHelp className="size-3.5 shrink-0" />
+        <span className="min-w-0 break-words">{headerTitle}</span>
+      </div>
+
+      {count > 0 && (
+        <div className="divide-y divide-border/60">
+          {fields.map((field, index) => {
+            const draft = drafts[field.key];
+            const options = field.options ?? [];
+            const isMulti = field.kind === "multi_select";
+            const isSelect =
+              field.kind === "single_select" || field.kind === "multi_select";
+            const numberBad =
+              field.kind === "number" &&
+              draft.text.trim().length > 0 &&
+              parseNumberValue(field, draft.text) === null;
+
+            return (
+              <div key={field.key} className="flex flex-col gap-2.5 px-3.5 py-3">
+                <div className="flex flex-col gap-0.5">
+                  <p className="font-medium leading-snug text-foreground">
+                    {count > 1 ? `${index + 1}. ` : ""}
+                    {field.label}
+                    {isMulti && (
+                      <span className="ml-1.5 text-xs font-normal text-muted-foreground">
+                        可多选
+                      </span>
+                    )}
+                    {field.required && (
+                      <span className="ml-1 text-xs font-normal text-muted-foreground">
+                        *
+                      </span>
+                    )}
+                  </p>
+                  {field.description && (
+                    <p className="text-xs leading-relaxed text-muted-foreground">
+                      {field.description}
+                    </p>
                   )}
-                </span>
-                {option.description && (
-                  <span className="font-normal text-muted-foreground">
-                    {option.description}
-                  </span>
+                </div>
+
+                {isSelect && options.length > 0 && (
+                  <div
+                    role={isMulti ? "group" : "radiogroup"}
+                    aria-label={field.label}
+                    className="flex flex-col gap-1.5"
+                  >
+                    {options.map((option) => {
+                      const checked = draft.selected.includes(option.id);
+                      const Icon = isMulti
+                        ? checked
+                          ? SquareCheck
+                          : Square
+                        : checked
+                          ? CircleDot
+                          : Circle;
+                      return (
+                        <button
+                          key={option.id}
+                          type="button"
+                          role={isMulti ? "checkbox" : "radio"}
+                          aria-checked={checked}
+                          disabled={sending || !onSubmit}
+                          onClick={() => toggleOption(field, option.id)}
+                          className={cn(
+                            "flex w-full cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2 text-left text-[13.5px] leading-snug transition-colors disabled:cursor-not-allowed disabled:opacity-60",
+                            checked
+                              ? "border-border bg-muted text-foreground"
+                              : "border-transparent bg-transparent text-foreground hover:bg-muted/50",
+                          )}
+                        >
+                          <Icon
+                            className={cn(
+                              "mt-0.5 size-4 shrink-0",
+                              checked
+                                ? "text-foreground"
+                                : "text-muted-foreground",
+                            )}
+                          />
+                          <span className="flex min-w-0 flex-col gap-0.5">
+                            <span className="wrap-anywhere">
+                              {option.label}
+                              {option.recommended && (
+                                <span className="ml-1.5 inline-flex items-center rounded-md bg-green-500/10 px-1.5 py-0.5 text-[11px] font-medium text-green-700 dark:text-green-400">
+                                  推荐
+                                </span>
+                              )}
+                            </span>
+                            {option.description && (
+                              <span className="text-xs font-normal text-muted-foreground">
+                                {option.description}
+                              </span>
+                            )}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 )}
-              </span>
-            </QuestionOption>
-          ))}
-        </QuestionOptions>
+
+                {isSelect && field.otherKey && (
+                  <Textarea
+                    rows={1}
+                    aria-label={`${field.label} - 其他或补充说明`}
+                    placeholder={
+                      field.otherPlaceholder || "其他想法或补充说明（可选）"
+                    }
+                    disabled={sending || !onSubmit}
+                    value={draft.other}
+                    onKeyDown={handleShortcut}
+                    onChange={(event) =>
+                      updateField(field.key, { other: event.currentTarget.value })
+                    }
+                    className="min-h-9 resize-y text-[13.5px]"
+                  />
+                )}
+
+                {field.kind === "text" && (
+                  <Textarea
+                    rows={2}
+                    aria-label={field.label}
+                    placeholder={field.required ? "请输入回答" : "请输入回答（可选）"}
+                    disabled={sending || !onSubmit}
+                    value={draft.text}
+                    onKeyDown={handleShortcut}
+                    onChange={(event) =>
+                      updateField(field.key, { text: event.currentTarget.value })
+                    }
+                    className="min-h-16 resize-y text-[13.5px]"
+                  />
+                )}
+
+                {field.kind === "boolean" && (
+                  <div
+                    role="radiogroup"
+                    aria-label={field.label}
+                    className="flex items-center gap-2"
+                  >
+                    {[
+                      { label: "是", val: true },
+                      { label: "否", val: false },
+                    ].map(({ label, val }) => {
+                      const checked = draft.boolValue === val;
+                      return (
+                        <button
+                          key={label}
+                          type="button"
+                          role="radio"
+                          aria-checked={checked}
+                          disabled={sending || !onSubmit}
+                          onClick={() =>
+                            updateField(field.key, {
+                              boolValue: checked ? null : val,
+                            })
+                          }
+                          className={cn(
+                            "inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-[13.5px] transition-colors disabled:cursor-not-allowed disabled:opacity-60",
+                            checked
+                              ? "border-border bg-muted font-medium text-foreground"
+                              : "border-border/60 text-muted-foreground hover:bg-muted/50 hover:text-foreground",
+                          )}
+                        >
+                          {checked ? (
+                            <CircleDot className="size-3.5" />
+                          ) : (
+                            <Circle className="size-3.5" />
+                          )}
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {field.kind === "number" && (
+                  <div className="flex flex-col gap-1">
+                    <input
+                      type="number"
+                      step={field.integerOnly ? 1 : "any"}
+                      min={field.minimum ?? undefined}
+                      max={field.maximum ?? undefined}
+                      aria-label={field.label}
+                      disabled={sending || !onSubmit}
+                      value={draft.text}
+                      onKeyDown={handleShortcut}
+                      onChange={(event) =>
+                        updateField(field.key, { text: event.currentTarget.value })
+                      }
+                      placeholder={
+                        field.integerOnly ? "请输入整数" : "请输入数字"
+                      }
+                      className="h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-[13.5px] shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50"
+                    />
+                    {numberBad && (
+                      <p role="alert" className="text-xs text-destructive">
+                        请输入有效{field.integerOnly ? "整数" : "数字"}
+                        {field.minimum != null || field.maximum != null
+                          ? `（范围 ${field.minimum ?? "-∞"} ~ ${field.maximum ?? "+∞"}）`
+                          : ""}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
       )}
-      <QuestionInput
-        aria-label="补充说明"
-        placeholder={request.options.length ? "补充说明（可选）" : "请输入回答"}
-      />
-      <QuestionActions>
-        <QuestionSubmit disabled={needsChoice}>提交</QuestionSubmit>
-      </QuestionActions>
-    </Question>
+
+      {error && (
+        <p role="alert" className="px-3.5 pb-2 text-xs text-destructive">
+          {error}
+        </p>
+      )}
+
+      <div className="flex items-center justify-end gap-2 border-t border-border/60 px-3.5 py-2.5">
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={sending || !onSubmit}
+          onClick={() => void send({ action: "decline" })}
+        >
+          跳过
+        </Button>
+        <Button type="submit" size="sm" disabled={!canSubmit}>
+          {sending ? "提交中…" : count === 0 ? "确认" : "提交回答"}
+        </Button>
+      </div>
+    </form>
   );
 }

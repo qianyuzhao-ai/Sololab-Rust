@@ -4,6 +4,8 @@ import test from "node:test";
 import {
   completionLabel,
   executionSummary,
+  parseAskQuestionTool,
+  stepAction,
   stepTarget,
 } from "../src/components/message/execution.ts";
 import {
@@ -306,5 +308,94 @@ test("subagent updates appear in one card before the answer", () => {
   assert.deepEqual(
     groups[1].parts[0].steps.map((s) => s.id),
     ["t"],
+  );
+});
+
+test("ask_question tool calls are parsed cleanly and deduplicated when linked to an elicitation", () => {
+  const askTool = {
+    id: "tool-ask",
+    kind: "tool",
+    toolCall: {
+      toolCallId: "call_ask_1",
+      kind: "other",
+      title: "Run ask_question",
+      status: "pending",
+      locations: [],
+      rawInput: {
+        questions: [
+          {
+            is_multi_select: false,
+            question: "这次调整的范围是？",
+            options: [
+              "(Recommended) 同步更新 Figma 和源码",
+              "仅调整 Figma",
+            ],
+          },
+          {
+            is_multi_select: true,
+            question: "选择语言",
+            options: ["Rust", "TypeScript"],
+          },
+        ],
+      },
+    },
+  };
+
+  const parsed = parseAskQuestionTool(askTool.toolCall);
+  assert.deepEqual(parsed, [
+    {
+      question: "这次调整的范围是？",
+      multiSelect: false,
+      options: [
+        { label: "同步更新 Figma 和源码", recommended: true },
+        { label: "仅调整 Figma", recommended: false },
+      ],
+    },
+    {
+      question: "选择语言",
+      multiSelect: true,
+      options: [
+        { label: "Rust", recommended: false },
+        { label: "TypeScript", recommended: false },
+      ],
+    },
+  ]);
+  assert.equal(stepAction(askTool), "向你提问");
+  assert.equal(
+    parseAskQuestionTool({
+      title: "Read file",
+      kind: "read",
+      rawInput: { path: "a.ts" },
+    }),
+    null,
+  );
+
+  // Linked elicitation hides duplicate Run ask_question tool step in live turns
+  const [liveTurn] = groupTurns([
+    user("u"),
+    askTool,
+    {
+      id: "question-e1",
+      kind: "question",
+      request: {
+        elicitationId: "e1",
+        sessionId: "s1",
+        toolCallId: "call_ask_1",
+        message: "The agent has 2 questions.",
+        fields: [],
+        createdAt: "2026-12-18T00:00:00Z",
+      },
+    },
+  ]);
+  assert.deepEqual(
+    liveTurn.groups.map((g) => (g.type === "entry" ? g.entry.id : g.id)),
+    ["u", "question-e1"],
+  );
+
+  // Standalone historical ask_question tool call remains visible
+  const [historyTurn] = groupTurns([user("u"), askTool]);
+  assert.deepEqual(
+    historyTurn.groups.map((g) => (g.type === "entry" ? g.entry.id : g.id)),
+    ["u", "tool-ask"],
   );
 });

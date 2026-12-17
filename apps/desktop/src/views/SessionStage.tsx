@@ -22,6 +22,7 @@ import {
 import type {
   AgentHealthStatus,
   AgentProviderId,
+  ElicitationResult,
   StreamNoticeInfo,
   ThinkingEffortLevel,
   WorkspaceProject,
@@ -60,10 +61,9 @@ export interface SessionStageProps {
   onChangeModel: (modelId: string, modeId?: string) => void;
   onResolvePermission: (approvalId: string, optionId: string | null) => void;
   onAnswerQuestion: (
-    questionId: string,
-    optionId: string,
-    customNote?: string,
-  ) => void;
+    elicitationId: string,
+    response: ElicitationResult,
+  ) => Promise<void>;
   onDismissNotice: (noticeId: string) => void;
   onJumpToDiff: (filePath: string, changeId?: string | null) => void;
   onOpenTerminalInInspector: (terminalId: string) => void;

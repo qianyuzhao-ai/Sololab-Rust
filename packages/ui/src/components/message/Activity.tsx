@@ -1,6 +1,7 @@
 import {
   Bot,
   Brain,
+  CircleHelp,
   FileCode2,
   FileSearch,
   Globe,
@@ -16,12 +17,14 @@ import { SubagentDetails } from "../SubagentProgressCard";
 import { ExecutionRow } from "./ExecutionRow";
 import { ToolCallCard, type TerminalLiveOutput } from "../ToolCallCard";
 import {
+  parseAskQuestionTool,
   stepAction,
   stepState,
   stepTarget,
   summarizeThought,
   formatDuration,
   stateLabels,
+  type ParsedAskQuestionItem,
 } from "./execution";
 import { TextActions } from "./TextActions";
 import { ImagePreview } from "./MessageImage";
@@ -84,6 +87,45 @@ function Output({ title, text }: { title: string; text: string }) {
   );
 }
 
+function AskQuestionDetail({ items }: { items: ParsedAskQuestionItem[] }) {
+  return (
+    <div className="divide-y divide-border/60 overflow-hidden rounded-lg border border-border bg-background">
+      {items.map((item, idx) => (
+        <div key={idx} className="px-3 py-2.5">
+          <p className="font-medium leading-snug text-foreground">
+            {items.length > 1 ? `${idx + 1}. ` : ""}
+            {item.question}
+            {item.multiSelect && (
+              <span className="ml-1.5 text-xs font-normal text-muted-foreground">
+                多选
+              </span>
+            )}
+          </p>
+          {item.options.length > 0 && (
+            <ul className="mt-1.5 flex flex-col gap-1 text-xs text-muted-foreground">
+              {item.options.map((opt, optIdx) => (
+                <li key={optIdx} className="flex items-start gap-1.5">
+                  <span className="shrink-0 tabular-nums text-muted-foreground/80">
+                    {optIdx + 1}.
+                  </span>
+                  <span className="min-w-0 wrap-anywhere">
+                    {opt.label}
+                    {opt.recommended && (
+                      <span className="ml-1.5 rounded bg-green-500/10 px-1 py-0.5 text-[10px] font-medium text-green-700 dark:text-green-400">
+                        推荐
+                      </span>
+                    )}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function StepDetail({
   step,
   onJump,
@@ -107,6 +149,15 @@ function StepDetail({
       </>
     );
   const tool = step.toolCall;
+  const askedQuestions = parseAskQuestionTool(tool);
+  if (askedQuestions) {
+    return (
+      <>
+        <AskQuestionDetail items={askedQuestions} />
+        {tool.textOutput && <Output title="结果" text={tool.textOutput} />}
+      </>
+    );
+  }
   const input =
     typeof tool.rawInput === "string"
       ? tool.rawInput
@@ -169,13 +220,22 @@ export function Activity({
           );
         }
         const images = tool ? toolImages(tool) : [];
-        const Icon = images.length ? Image : stepIcon(step);
+        const askedQuestions = tool ? parseAskQuestionTool(tool) : null;
+        const Icon = images.length
+          ? Image
+          : askedQuestions
+            ? CircleHelp
+            : stepIcon(step);
         const title =
           step.kind === "thought"
             ? ["思考过程", summarizeThought(step.text)]
                 .filter(Boolean)
                 .join(" · ")
-            : tool?.title || stepAction(step);
+            : askedQuestions
+              ? askedQuestions.length > 1
+                ? `向你提问（${askedQuestions.length} 题）`
+                : "向你提问"
+              : tool?.title || stepAction(step);
         const detail =
           active && stopped
             ? "已停止"

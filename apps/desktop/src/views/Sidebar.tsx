@@ -352,7 +352,9 @@ export function Sidebar({
     const actions = [pinMenuItem(pinKey), archiveSessionItem(session)];
     const selected = session.id === activeSessionId;
     const menuOpen = contextSession === session;
-    const waiting = session.pendingPermissions.length > 0;
+    const waiting =
+      session.pendingPermissions.length > 0 ||
+      session.pendingElicitations.length > 0;
     return (
       <div
         key={session.id}

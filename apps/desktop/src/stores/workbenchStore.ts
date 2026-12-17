@@ -17,8 +17,10 @@ import type {
   AgentProviderId,
   AvailableCommandInfo,
   ContextUsageSnapshot,
+  ElicitationResult,
   FileChangeRecord,
   HostBridge,
+  PendingElicitationRequest,
   PendingPermissionRequest,
   PromptAttachment,
   PlanEntry,
@@ -67,6 +69,7 @@ export interface SessionViewModel {
   timeline: TimelineEntry[];
   terminals: Record<string, TerminalLiveOutput>;
   pendingPermissions: PendingPermissionRequest[];
+  pendingElicitations: PendingElicitationRequest[];
   fileChanges: FileChangeRecord[];
   // Keep the previous position until a live reply finishes.
   sidebarOrderAt?: string;
@@ -153,13 +156,6 @@ type Action =
   | { type: "SET_SESSION_MODE"; sessionId: string; modeId: string }
   | { type: "SET_SESSION_MODEL"; sessionId: string; modelId: string; modes: SessionModesState | null }
   | { type: "SET_SESSION_AUTO_APPROVE"; sessionId: string; enabled: boolean }
-  | {
-      type: "ANSWER_QUESTION";
-      sessionId: string;
-      questionId: string;
-      optionId: string;
-      customNote?: string;
-    }
   | { type: "DISMISS_NOTICE"; sessionId: string; noticeId: string }
   | { type: "SET_INSPECTOR_OPEN"; open: boolean }
   | { type: "NEW_INSPECTOR_TAB"; browserUrl?: string }
@@ -492,6 +488,40 @@ function reduceAcpEvent(
         ),
       });
     }
+
+    case "elicitation_requested":
+      return updateSession({
+        timeline: [
+          ...stopStreamingBlocks(session.timeline),
+          {
+            id: "question-" + event.request.elicitationId,
+            kind: "question",
+            request: event.request,
+          },
+        ],
+        pendingElicitations: [...session.pendingElicitations, event.request],
+      });
+
+    case "elicitation_resolved": {
+      const timeline = session.timeline.map((e) =>
+        e.kind === "question" &&
+        e.request.elicitationId === event.elicitationId
+          ? {
+              ...e,
+              request: {
+                ...e.request,
+                resolution: event.response,
+              },
+            }
+          : e,
+      );
+      return updateSession({
+        timeline,
+        pendingElicitations: session.pendingElicitations.filter(
+          (q) => q.elicitationId !== event.elicitationId,
+        ),
+      });
+    }
     case "file_diff_recorded": {
       const nextChanges = [event.change, ...session.fileChanges];
       // Never attach a later write to every historical edit of the same path.
@@ -601,7 +631,18 @@ function reduceAcpEvent(
         live: false,
         runningTurn: false,
         pendingPermissions: [],
-        timeline: stopStreamingBlocks(session.timeline),
+        pendingElicitations: [],
+        timeline: stopStreamingBlocks(session.timeline).map((e) =>
+          e.kind === "question" && !e.request.resolution
+            ? {
+                ...e,
+                request: {
+                  ...e.request,
+                  resolution: { action: "cancel" },
+                },
+              }
+            : e,
+        ),
       });
   }
 }
@@ -649,6 +690,7 @@ function restoreHistory(
     modes: summary.modes ?? null,
     models: summary.models ?? null,
     pendingPermissions: [],
+    pendingElicitations: [],
     terminals: {},
     fileChanges: [],
     availableCommands: [],
@@ -742,7 +784,8 @@ function reducer(state: WorkbenchState, action: Action): WorkbenchState {
           if (
             prior.runningTurn ||
             prior.starting ||
-            prior.pendingPermissions.length
+            prior.pendingPermissions.length ||
+            prior.pendingElicitations.length
           )
             continue;
           const changed =
@@ -771,6 +814,7 @@ function reducer(state: WorkbenchState, action: Action): WorkbenchState {
             timeline: [],
             terminals: {},
             pendingPermissions: [],
+            pendingElicitations: [],
             fileChanges: [],
           };
         }
@@ -911,6 +955,7 @@ function reducer(state: WorkbenchState, action: Action): WorkbenchState {
         timeline: existing?.timeline ?? [],
         terminals: existing?.terminals ?? {},
         pendingPermissions: existing?.pendingPermissions ?? [],
+        pendingElicitations: existing?.pendingElicitations ?? [],
         fileChanges: existing?.fileChanges ?? [],
         updatedAt: new Date().toISOString(),
       };
@@ -1033,33 +1078,6 @@ function reducer(state: WorkbenchState, action: Action): WorkbenchState {
         sessions: {
           ...state.sessions,
           [action.sessionId]: { ...s, autoApprove: action.enabled },
-        },
-      };
-    }
-
-    case "ANSWER_QUESTION": {
-      const s = state.sessions[action.sessionId];
-      if (!s) return state;
-      return {
-        ...state,
-        sessions: {
-          ...state.sessions,
-          [action.sessionId]: {
-            ...s,
-            timeline: s.timeline.map((item) =>
-              item.kind === "question" &&
-              item.request.questionId === action.questionId
-                ? {
-                    ...item,
-                    request: {
-                      ...item.request,
-                      selectedOptionId: action.optionId,
-                      customNote: action.customNote,
-                    },
-                  }
-                : item,
-            ),
-          },
         },
       };
     }
@@ -1457,7 +1475,8 @@ export function useWorkbenchController(bridge: HostBridge) {
         restoring.current.has(id) ||
         session.runningTurn ||
         session.starting ||
-        session.pendingPermissions.length
+        session.pendingPermissions.length ||
+        session.pendingElicitations.length
       )
         return;
       restoring.current.add(id);
@@ -1555,7 +1574,8 @@ export function useWorkbenchController(bridge: HostBridge) {
     if (
       !session?.live ||
       session.runningTurn ||
-      session.pendingPermissions.length
+      session.pendingPermissions.length ||
+      session.pendingElicitations.length
     )
       return;
     if (state.activeSessionId === sessionId) newChat(session.workspaceId);
@@ -1744,17 +1764,11 @@ export function useWorkbenchController(bridge: HostBridge) {
   );
 
   const answerQuestion = useCallback(
-    (questionId: string, optionId: string, customNote?: string) => {
-      if (!activeSession) return;
-      dispatch({
-        type: "ANSWER_QUESTION",
-        sessionId: activeSession.id,
-        questionId,
-        optionId,
-        customNote,
-      });
+    async (elicitationId: string, response: ElicitationResult) => {
+      const ok = await bridge.resolveElicitation(elicitationId, response);
+      if (!ok) throw Error("提问已失效，请刷新任务状态");
     },
-    [activeSession],
+    [bridge],
   );
 
   const dismissNotice = useCallback(

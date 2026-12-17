@@ -1,4 +1,68 @@
+import type { ToolCallSnapshot } from "@sololab/shared-types";
 import type { ExecutionStep } from "./turns";
+
+export interface ParsedAskQuestionOption {
+  label: string;
+  recommended: boolean;
+}
+
+export interface ParsedAskQuestionItem {
+  question: string;
+  options: ParsedAskQuestionOption[];
+  multiSelect: boolean;
+}
+
+const RECOMMENDED_PREFIXES = [
+  "(Recommended)",
+  "(recommended)",
+  "（Recommended）",
+  "(推荐)",
+  "（推荐）",
+];
+
+function stripRecommendedPrefix(raw: string): ParsedAskQuestionOption {
+  const trimmed = raw.trim();
+  for (const prefix of RECOMMENDED_PREFIXES) {
+    if (trimmed.startsWith(prefix)) {
+      const rest = trimmed.slice(prefix.length).trim();
+      if (rest) return { label: rest, recommended: true };
+    }
+  }
+  return { label: trimmed, recommended: false };
+}
+
+export function parseAskQuestionTool(
+  tool: Pick<ToolCallSnapshot, "title" | "kind" | "rawInput">,
+): ParsedAskQuestionItem[] | null {
+  const input = tool.rawInput;
+  if (!input || typeof input !== "object" || Array.isArray(input)) return null;
+  const rawQuestions = (input as Record<string, unknown>).questions;
+  if (!Array.isArray(rawQuestions) || rawQuestions.length === 0) return null;
+
+  const title = tool.title?.toLowerCase() ?? "";
+  if (title && !title.includes("ask_question") && !title.includes("question")) {
+    return null;
+  }
+
+  const parsed: ParsedAskQuestionItem[] = [];
+  for (const item of rawQuestions) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return null;
+    const record = item as Record<string, unknown>;
+    if (typeof record.question !== "string" || !record.question.trim()) {
+      return null;
+    }
+    const rawOptions = Array.isArray(record.options) ? record.options : [];
+    const options = rawOptions
+      .filter((opt): opt is string => typeof opt === "string" && !!opt.trim())
+      .map(stripRecommendedPrefix);
+    parsed.push({
+      question: record.question.trim(),
+      options,
+      multiSelect: Boolean(record.is_multi_select ?? record.isMultiSelect),
+    });
+  }
+  return parsed.length > 0 ? parsed : null;
+}
 
 const toolActions = new Map([
   ["read", "读取文件"],
@@ -13,6 +77,7 @@ const toolActions = new Map([
 export function stepAction(step: ExecutionStep) {
   if (step.kind === "thought") return "分析";
   if (step.kind === "subagent") return "子任务";
+  if (parseAskQuestionTool(step.toolCall)) return "向你提问";
   return toolActions.get(step.toolCall.kind ?? "") ?? "调用工具";
 }
 

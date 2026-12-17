@@ -7,8 +7,9 @@ use sololab_env::detector::{
 use sololab_env::installer::{install_isolated_adapter, AdapterInstallOutcome};
 use sololab_env::shell_path::build_acp_child_env;
 use sololab_protocol::{
-    AcpSessionInfo, AgentHealthStatus, AgentProviderId, CustomAgentConfig, FileChangeRecord,
-    PromptContentBlock, PromptResult, RequestPermissionOutcome, WorkbenchEvent, WorkspaceProject,
+    AcpSessionInfo, AgentHealthStatus, AgentProviderId, CustomAgentConfig, ElicitationResult,
+    FileChangeRecord, PromptContentBlock, PromptResult, RequestPermissionOutcome, WorkbenchEvent,
+    WorkspaceProject,
 };
 use sololab_storage::LocalStore;
 use std::collections::HashMap;
@@ -553,6 +554,17 @@ pub fn resolve_acp_permission(
     state
         .session_manager
         .resolve_permission(&approval_id, outcome)
+}
+
+#[tauri::command]
+pub fn resolve_acp_elicitation(
+    elicitation_id: String,
+    response: ElicitationResult,
+    state: State<'_, DesktopHostState>,
+) -> bool {
+    state
+        .session_manager
+        .resolve_elicitation(&elicitation_id, response)
 }
 
 #[tauri::command]

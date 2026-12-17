@@ -83,7 +83,9 @@ export function useComposer(
       pending.current.has(id) ||
       running ||
       switching ||
-      (queued && session?.pendingPermissions.length)
+      (queued &&
+        (session?.pendingPermissions.length ||
+          session?.pendingElicitations.length))
     )
       return;
     pending.current.add(id);
@@ -155,7 +157,8 @@ export function useComposer(
     if (
       current.queue.length &&
       !current.paused &&
-      !session.pendingPermissions.length
+      !session.pendingPermissions.length &&
+      !session.pendingElicitations.length
     ) {
       // A completion event can arrive before the invoke promise settles.
       if (pending.current.has(id)) {

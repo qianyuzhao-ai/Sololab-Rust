@@ -228,18 +228,50 @@ export interface SubagentProgressInfo {
 export interface ElicitationOptionItem {
   id: string;
   label: string;
-  description?: string;
+  description?: string | null;
   recommended?: boolean;
 }
 
-export interface ElicitationQuestionRequest {
-  questionId: string;
+export type ElicitationFieldKind =
+  | "single_select"
+  | "multi_select"
+  | "text"
+  | "boolean"
+  | "number";
+
+export interface ElicitationField {
+  key: string;
+  label: string;
+  description?: string | null;
+  kind: ElicitationFieldKind;
+  required?: boolean;
+  options?: ElicitationOptionItem[];
+  otherKey?: string | null;
+  otherPlaceholder?: string | null;
+  defaultValue?: unknown;
+  integerOnly?: boolean;
+  minimum?: number | null;
+  maximum?: number | null;
+}
+
+export type ElicitationAction = "accept" | "decline" | "cancel";
+
+export interface ElicitationResult {
+  action: ElicitationAction;
+  content?: Record<string, unknown>;
+}
+
+export interface PendingElicitationRequest {
+  elicitationId: string;
   sessionId: string;
-  header?: string;
-  question: string;
-  options: ElicitationOptionItem[];
-  selectedOptionId?: string | null;
-  customNote?: string | null;
+  toolCallId?: string | null;
+  message: string;
+  fields: ElicitationField[];
+  createdAt: string;
+}
+
+export interface ElicitationQuestionRequest extends PendingElicitationRequest {
+  resolution?: ElicitationResult | null;
 }
 
 export interface StreamNoticeInfo {
@@ -322,6 +354,17 @@ export type WorkbenchEvent =
       sessionId: string;
       approvalId: string;
       outcome: RequestPermissionOutcome;
+    }
+  | {
+      type: "elicitation_requested";
+      sessionId: string;
+      request: PendingElicitationRequest;
+    }
+  | {
+      type: "elicitation_resolved";
+      sessionId: string;
+      elicitationId: string;
+      response: ElicitationResult;
     }
   | {
       type: "file_diff_recorded";

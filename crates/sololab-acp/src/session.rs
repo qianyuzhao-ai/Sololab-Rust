@@ -1,6 +1,7 @@
 //! ACP session lifecycle orchestrator (`initialize`, `session/list`, `session/load`, `session/new`, `session/prompt`,
 //! `session/cancel`, `session/set_mode`, `session/set_model`) and `session/update` normalizer.
 
+use crate::elicitations::ElicitationBroker;
 use crate::fs_guard::WorkspaceFsGuard;
 use crate::permissions::PermissionBroker;
 use crate::terminal::ManagedTerminalPool;
@@ -9,12 +10,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sololab_protocol::{
     AcpSessionInfo, AgentInfo, AgentProviderId, AvailableCommandInfo, CancelSessionParams,
-    CreateTerminalParams, FileChangeRecord, InitializeParams, InitializeResult, NewSessionParams,
-    NewSessionResult, PlanEntry, PromptContentBlock, PromptParams, PromptResult,
-    ReadTextFileParams, RequestPermissionOutcome, RequestPermissionParams, RpcError,
-    SessionListPage, SessionModelsState, SessionModesState, SetSessionModeParams,
-    SetSessionModelParams, TerminalRefParams, ToolCallLocation, ToolCallSnapshot, WorkbenchEvent,
-    WriteTextFileParams,
+    CreateTerminalParams, ElicitationCreateParams, ElicitationResult, FileChangeRecord,
+    InitializeParams, InitializeResult, NewSessionParams, NewSessionResult, PlanEntry,
+    PromptContentBlock, PromptParams, PromptResult, ReadTextFileParams, RequestPermissionOutcome,
+    RequestPermissionParams, RpcError, SessionListPage, SessionModelsState, SessionModesState,
+    SetSessionModeParams, SetSessionModelParams, TerminalRefParams, ToolCallLocation,
+    ToolCallSnapshot, WorkbenchEvent, WriteTextFileParams,
 };
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -91,6 +92,7 @@ struct LiveSession {
 pub struct AcpSessionManager {
     sessions: Mutex<HashMap<String, Arc<LiveSession>>>,
     permissions: Arc<PermissionBroker>,
+    elicitations: Arc<ElicitationBroker>,
     terminals: Arc<ManagedTerminalPool>,
     event_tx: broadcast::Sender<WorkbenchEvent>,
 }
@@ -107,6 +109,7 @@ impl AcpSessionManager {
         Self {
             sessions: Mutex::new(HashMap::new()),
             permissions: Arc::new(PermissionBroker::new()),
+            elicitations: Arc::new(ElicitationBroker::new()),
             terminals: Arc::new(ManagedTerminalPool::new(inherited_env)),
             event_tx,
         }
@@ -300,6 +303,7 @@ impl AcpSessionManager {
         let cb_session_id = workbench_session_id.clone();
         let cb_workspace_root = req.workspace_root.clone();
         let cb_permissions = Arc::clone(&self.permissions);
+        let cb_elicitations = Arc::clone(&self.elicitations);
         let cb_fs = Arc::clone(&fs_guard);
         let cb_terminals = Arc::clone(&self.terminals);
         let cb_events = self.event_tx.clone();
@@ -308,6 +312,7 @@ impl AcpSessionManager {
             let sid = cb_session_id.clone();
             let ws_root = cb_workspace_root.clone();
             let perms = Arc::clone(&cb_permissions);
+            let elicits = Arc::clone(&cb_elicitations);
             let fs = Arc::clone(&cb_fs);
             let terms = Arc::clone(&cb_terminals);
             let events = cb_events.clone();
@@ -317,7 +322,7 @@ impl AcpSessionManager {
                     return Err(RpcError::method_not_found(&method));
                 }
                 dispatch_client_callback(
-                    &sid, &ws_root, &method, params, &perms, &fs, &terms, &events,
+                    &sid, &ws_root, &method, params, &perms, &elicits, &fs, &terms, &events,
                 )
                 .await
             }
@@ -605,13 +610,21 @@ impl AcpSessionManager {
 
     pub fn cancel_prompt(&self, workbench_session_id: &str) -> Result<(), TransportError> {
         let live = self.get_live_session(workbench_session_id)?;
-        // Per ACP v1 spec: cancel all waiting permission prompts first.
+        // Per ACP v1 spec: cancel all waiting permission prompts and elicitations first.
         let cancelled = self.permissions.cancel_session(workbench_session_id);
         for (approval_id, outcome) in cancelled {
             let _ = self.event_tx.send(WorkbenchEvent::PermissionResolved {
                 session_id: workbench_session_id.to_string(),
                 approval_id,
                 outcome,
+            });
+        }
+        let cancelled_elicitations = self.elicitations.cancel_session(workbench_session_id);
+        for (elicitation_id, response) in cancelled_elicitations {
+            let _ = self.event_tx.send(WorkbenchEvent::ElicitationResolved {
+                session_id: workbench_session_id.to_string(),
+                elicitation_id,
+                response,
             });
         }
 
@@ -720,6 +733,10 @@ impl AcpSessionManager {
         self.permissions.resolve(approval_id, outcome).is_some()
     }
 
+    pub fn resolve_elicitation(&self, elicitation_id: &str, response: ElicitationResult) -> bool {
+        self.elicitations.resolve(elicitation_id, response).is_some()
+    }
+
     pub async fn rollback_file_change(
         &self,
         workbench_session_id: &str,
@@ -741,6 +758,7 @@ impl AcpSessionManager {
 
     pub async fn close_session(&self, workbench_session_id: &str) {
         self.permissions.clear_session(workbench_session_id);
+        self.elicitations.cancel_session(workbench_session_id);
         self.terminals.shutdown_session(workbench_session_id);
 
         let removed = self
@@ -786,6 +804,7 @@ pub async fn dispatch_client_callback(
     method: &str,
     params: Option<Value>,
     permissions: &PermissionBroker,
+    elicitations: &ElicitationBroker,
     fs_guard: &WorkspaceFsGuard,
     terminals: &ManagedTerminalPool,
     event_tx: &broadcast::Sender<WorkbenchEvent>,
@@ -800,6 +819,15 @@ pub async fn dispatch_client_callback(
             let res = permissions
                 .handle_permission_request(workbench_session_id, parsed, event_tx)
                 .await;
+            serde_json::to_value(res).map_err(|e| RpcError::internal(e.to_string()))
+        }
+        "elicitation/create" => {
+            let parsed: ElicitationCreateParams = serde_json::from_value(raw).map_err(|e| {
+                RpcError::invalid_params(format!("Invalid elicitation/create params: {e}"))
+            })?;
+            let res = elicitations
+                .handle_elicitation_request(workbench_session_id, parsed, event_tx)
+                .await?;
             serde_json::to_value(res).map_err(|e| RpcError::internal(e.to_string()))
         }
         "fs/read_text_file" => {

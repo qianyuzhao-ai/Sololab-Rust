@@ -75,4 +75,38 @@ mod tests {
             json!({ "outcome": { "outcome": "cancelled" } })
         );
     }
+
+    #[test]
+    fn advertises_elicitation_form_capability_and_serializes_elicitation_results() {
+        let init = serde_json::to_value(InitializeParams::default()).unwrap();
+        assert_eq!(init["clientCapabilities"]["elicitation"]["form"], json!({}));
+
+        let mut content = serde_json::Map::new();
+        content.insert("q1".into(), json!("1"));
+        content.insert("q2".into(), json!(["1", "2"]));
+        let accepted = ElicitationResult {
+            action: ElicitationAction::Accept,
+            content: Some(content),
+        };
+        assert_eq!(
+            serde_json::to_value(&accepted).unwrap(),
+            json!({
+                "action": "accept",
+                "content": { "q1": "1", "q2": ["1", "2"] }
+            })
+        );
+
+        let declined = ElicitationResult {
+            action: ElicitationAction::Decline,
+            content: None,
+        };
+        assert_eq!(
+            serde_json::to_value(&declined).unwrap(),
+            json!({ "action": "decline" })
+        );
+        assert_eq!(
+            serde_json::to_value(ElicitationResult::cancelled()).unwrap(),
+            json!({ "action": "cancel" })
+        );
+    }
 }

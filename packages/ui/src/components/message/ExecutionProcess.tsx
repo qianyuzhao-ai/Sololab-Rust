@@ -2,7 +2,12 @@ import { useEffect, useState, type ReactNode } from "react";
 import { CheckCircle2, Circle, LoaderCircle, CircleAlert } from "lucide-react";
 import type { PlanEntry } from "@sololab/shared-types";
 import { ExecutionRow } from "./ExecutionRow";
-import { formatDuration, stepAction, stepState } from "./execution";
+import {
+  formatDuration,
+  parseAskQuestionTool,
+  stepAction,
+  stepState,
+} from "./execution";
 import type { MessageTurn } from "./turns";
 
 export function PlanCard({
@@ -84,7 +89,9 @@ export function ExecutionProcess({
     active?.kind === "thought"
       ? "思考中"
       : active?.kind === "tool"
-        ? active.toolCall.title || stepAction(active)
+        ? parseAskQuestionTool(active.toolCall)
+          ? "向你提问"
+          : active.toolCall.title || stepAction(active)
         : active?.subagent.role;
   const elapsed =
     (running ? now : (completedAt ?? NaN)) - Date.parse(startedAt ?? "");

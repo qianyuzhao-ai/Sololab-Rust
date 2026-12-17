@@ -1,3 +1,4 @@
+pub mod elicitations;
 pub mod fs_guard;
 pub mod permissions;
 pub mod session;
@@ -6,6 +7,7 @@ pub mod transport;
 
 #[cfg(test)]
 mod tests {
+    use crate::elicitations::{parse_elicitation_fields, ElicitationBroker};
     use crate::fs_guard::WorkspaceFsGuard;
     use crate::permissions::PermissionBroker;
     use crate::session::normalize_session_update;
@@ -13,7 +15,8 @@ mod tests {
     use crate::transport::AcpRpcChannel;
     use serde_json::{json, Value};
     use sololab_protocol::{
-        CreateTerminalParams, InitializeParams, InitializeResult, PermissionOption,
+        CreateTerminalParams, ElicitationAction, ElicitationCreateParams, ElicitationFieldKind,
+        ElicitationResult, InitializeParams, InitializeResult, PermissionOption,
         PermissionOptionKind, ReadTextFileParams, RequestPermissionOutcome,
         RequestPermissionParams, RpcError, WorkbenchEvent, WriteTextFileParams,
     };
@@ -235,6 +238,178 @@ mod tests {
         let cancelled = broker.cancel_session("sess-1");
         assert_eq!(cancelled.len(), 1);
         assert_eq!(cancel_handle.await.unwrap().outcome, RequestPermissionOutcome::Cancelled);
+    }
+
+    #[tokio::test]
+    async fn elicitation_broker_parses_multi_question_schema_preserves_order_and_resolves() {
+        let schema = json!({
+            "type": "object",
+            "required": ["note"],
+            "properties": {
+                "q1": {
+                    "type": "string",
+                    "title": "这次调整的范围是？",
+                    "oneOf": [
+                        { "const": "1", "title": "(Recommended) 同步更新 Figma 和源码" },
+                        { "const": "2", "title": "仅调整 Figma" }
+                    ]
+                },
+                "q1_other": {
+                    "type": "string",
+                    "title": "Other",
+                    "description": "Optional free-form answer to: 这次调整的范围是？"
+                },
+                "q2": {
+                    "type": "array",
+                    "title": "偏好哪些选项？",
+                    "items": {
+                        "anyOf": [
+                            { "const": "1", "title": "Rust" },
+                            { "const": "2", "title": "TypeScript" }
+                        ]
+                    }
+                },
+                "q2_other": {
+                    "type": "string",
+                    "title": "Other",
+                    "description": "Optional free-form answer to: 偏好哪些选项？"
+                },
+                "q10": {
+                    "type": "boolean",
+                    "title": "立即执行？"
+                },
+                "limit": {
+                    "type": "integer",
+                    "title": "数量上限",
+                    "minimum": 1,
+                    "maximum": 10
+                },
+                "note": {
+                    "type": "string",
+                    "title": "补充说明"
+                }
+            }
+        });
+
+        let fields = parse_elicitation_fields(&schema);
+        let keys: Vec<&str> = fields.iter().map(|f| f.key.as_str()).collect();
+        assert_eq!(keys, vec!["q1", "q2", "q10", "limit", "note"]);
+
+        assert_eq!(fields[0].kind, ElicitationFieldKind::SingleSelect);
+        assert_eq!(fields[0].other_key.as_deref(), Some("q1_other"));
+        assert!(fields[0].options[0].recommended);
+        assert_eq!(fields[0].options[0].label, "同步更新 Figma 和源码");
+        assert!(!fields[0].options[1].recommended);
+
+        assert_eq!(fields[1].kind, ElicitationFieldKind::MultiSelect);
+        assert_eq!(fields[1].other_key.as_deref(), Some("q2_other"));
+        assert_eq!(fields[1].options.len(), 2);
+
+        assert_eq!(fields[2].kind, ElicitationFieldKind::Boolean);
+        assert_eq!(fields[3].kind, ElicitationFieldKind::Number);
+        assert!(fields[3].integer_only);
+        assert_eq!(fields[3].minimum, Some(1.0));
+        assert_eq!(fields[3].maximum, Some(10.0));
+        assert_eq!(fields[4].kind, ElicitationFieldKind::Text);
+        assert!(fields[4].required);
+
+        let broker = Arc::new(ElicitationBroker::new());
+        let (tx, mut rx) = broadcast::channel(16);
+
+        // Unsupported mode is rejected immediately
+        let bad = broker
+            .handle_elicitation_request(
+                "sess-1",
+                ElicitationCreateParams {
+                    session_id: Some("acp-1".into()),
+                    tool_call_id: None,
+                    mode: Some("url".into()),
+                    message: "Open browser".into(),
+                    requested_schema: json!({}),
+                },
+                &tx,
+            )
+            .await;
+        assert!(bad.is_err());
+
+        // Form elicitation suspends and resolves with user's content
+        let broker_task = Arc::clone(&broker);
+        let tx_task = tx.clone();
+        let pending = tokio::spawn(async move {
+            broker_task
+                .handle_elicitation_request(
+                    "sess-1",
+                    ElicitationCreateParams {
+                        session_id: Some("acp-1".into()),
+                        tool_call_id: Some("call_1".into()),
+                        mode: Some("form".into()),
+                        message: "The agent has 2 questions.".into(),
+                        requested_schema: schema,
+                    },
+                    &tx_task,
+                )
+                .await
+        });
+
+        let elicitation_id = match rx.recv().await.unwrap() {
+            WorkbenchEvent::ElicitationRequested { request, .. } => {
+                assert_eq!(request.tool_call_id.as_deref(), Some("call_1"));
+                assert_eq!(request.fields.len(), 5);
+                request.elicitation_id
+            }
+            other => panic!("Expected ElicitationRequested, got {other:?}"),
+        };
+
+        let mut content = serde_json::Map::new();
+        content.insert("q1".into(), json!("1"));
+        content.insert("q2".into(), json!(["1", "2"]));
+        content.insert("note".into(), json!("ok"));
+        assert!(broker
+            .resolve(
+                &elicitation_id,
+                ElicitationResult {
+                    action: ElicitationAction::Accept,
+                    content: Some(content.clone()),
+                },
+            )
+            .is_some());
+
+        let result = pending.await.unwrap().unwrap();
+        assert_eq!(result.action, ElicitationAction::Accept);
+        assert_eq!(result.content, Some(content));
+        assert!(matches!(
+            rx.recv().await.unwrap(),
+            WorkbenchEvent::ElicitationResolved { .. }
+        ));
+
+        // Cancel session unblocks waiting elicitation with Cancel
+        let broker_cancel = Arc::clone(&broker);
+        let tx_cancel = tx.clone();
+        let waiting = tokio::spawn(async move {
+            broker_cancel
+                .handle_elicitation_request(
+                    "sess-1",
+                    ElicitationCreateParams {
+                        session_id: Some("acp-1".into()),
+                        tool_call_id: None,
+                        mode: Some("form".into()),
+                        message: "Confirm?".into(),
+                        requested_schema: json!({ "type": "object", "properties": {} }),
+                    },
+                    &tx_cancel,
+                )
+                .await
+        });
+        assert!(matches!(
+            rx.recv().await.unwrap(),
+            WorkbenchEvent::ElicitationRequested { .. }
+        ));
+        let cancelled = broker.cancel_session("sess-1");
+        assert_eq!(cancelled.len(), 1);
+        assert_eq!(
+            waiting.await.unwrap().unwrap().action,
+            ElicitationAction::Cancel
+        );
     }
 
     #[tokio::test]

@@ -96,9 +96,22 @@ export type MessageTurn = {
 
 // Only merge adjacent events. An approval, error or reply is an ordering boundary.
 export function groupTurns(entries: TimelineEntry[]) {
+  const questionToolIds = new Set<string>();
+  for (const entry of entries) {
+    if (entry.kind === "question" && entry.request?.toolCallId) {
+      questionToolIds.add(entry.request.toolCallId);
+    }
+  }
   const turns: MessageTurn[] = [];
   let turn: MessageTurn | undefined;
   for (const entry of entries) {
+    if (
+      entry.kind === "tool" &&
+      entry.toolCall.toolCallId &&
+      questionToolIds.has(entry.toolCall.toolCallId)
+    ) {
+      continue;
+    }
     if (!turn || entry.kind === "user") {
       turn = {
         id: entry.id,

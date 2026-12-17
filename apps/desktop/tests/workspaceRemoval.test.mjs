@@ -73,6 +73,12 @@ test("canArchiveSession rejects custom providers, unindexed, starting, or busy s
   assert.equal(canArchiveSession(makeSession({ starting: true })), false);
   assert.equal(canArchiveSession(makeSession({ runningTurn: true })), false);
   assert.equal(
+    canArchiveSession(
+      makeSession({ pendingElicitations: [{ elicitationId: "e1" }] }),
+    ),
+    false,
+  );
+  assert.equal(
     canArchiveSession(makeSession({ provider: { custom: "my-agent" } })),
     false,
   );

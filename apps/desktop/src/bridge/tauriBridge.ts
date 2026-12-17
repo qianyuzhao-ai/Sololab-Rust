@@ -6,6 +6,7 @@ import type {
   AdapterInstallOutcome,
   AgentHealthStatus,
   CustomAgentConfig,
+  ElicitationResult,
   FileChangeRecord,
   HostBridge,
   PromptAttachment,
@@ -192,6 +193,16 @@ export const tauriBridge: HostBridge = {
     optionId: string | null,
   ): Promise<boolean> {
     return invoke<boolean>("resolve_acp_permission", { approvalId, optionId });
+  },
+
+  async resolveElicitation(
+    elicitationId: string,
+    response: ElicitationResult,
+  ): Promise<boolean> {
+    return invoke<boolean>("resolve_acp_elicitation", {
+      elicitationId,
+      response,
+    });
   },
 
   async rollbackFileChange(

@@ -159,6 +159,7 @@ pub fn run() {
             set_acp_model,
             set_session_auto_approve,
             resolve_acp_permission,
+            resolve_acp_elicitation,
             rollback_acp_file_change,
             close_acp_session,
         ])

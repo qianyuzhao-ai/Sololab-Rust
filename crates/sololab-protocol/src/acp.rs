@@ -128,6 +128,7 @@ impl Default for InitializeParams {
                     write_text_file: true,
                 },
                 terminal: true,
+                elicitation: ElicitationCapabilities::default(),
             },
             client_info: ClientInfo {
                 name: "Sololab".to_string(),
@@ -137,11 +138,24 @@ impl Default for InitializeParams {
     }
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ElicitationFormCapability {}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ElicitationCapabilities {
+    #[serde(default)]
+    pub form: ElicitationFormCapability,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ClientCapabilities {
     pub fs: FsCapabilities,
     pub terminal: bool,
+    #[serde(default)]
+    pub elicitation: ElicitationCapabilities,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -356,6 +370,46 @@ pub struct RequestPermissionParams {
 #[serde(rename_all = "camelCase")]
 pub struct RequestPermissionResult {
     pub outcome: RequestPermissionOutcome,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ElicitationCreateParams {
+    #[serde(default)]
+    pub session_id: Option<String>,
+    #[serde(default)]
+    pub tool_call_id: Option<String>,
+    #[serde(default)]
+    pub mode: Option<String>,
+    #[serde(default)]
+    pub message: String,
+    #[serde(default)]
+    pub requested_schema: Value,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ElicitationAction {
+    Accept,
+    Decline,
+    Cancel,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ElicitationResult {
+    pub action: ElicitationAction,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content: Option<serde_json::Map<String, Value>>,
+}
+
+impl ElicitationResult {
+    pub fn cancelled() -> Self {
+        Self {
+            action: ElicitationAction::Cancel,
+            content: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

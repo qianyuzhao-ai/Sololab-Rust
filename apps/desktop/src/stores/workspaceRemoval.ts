@@ -10,7 +10,8 @@ export type SessionArchiveSnapshot = Pick<
   | "starting"
   | "runningTurn"
   | "pendingPermissions"
->;
+> &
+  Partial<Pick<SessionViewModel, "pendingElicitations">>;
 
 export function workspaceActiveSessions<
   T extends Pick<SessionViewModel, "workspaceId" | "archivedAt">,
@@ -24,14 +25,16 @@ export function canArchiveSession(
   session: Pick<
     SessionViewModel,
     "provider" | "acpSessionId" | "starting" | "runningTurn" | "pendingPermissions"
-  >,
+  > &
+    Partial<Pick<SessionViewModel, "pendingElicitations">>,
 ): boolean {
   return (
     typeof session.provider === "string" &&
     !!session.acpSessionId &&
     !session.starting &&
     !session.runningTurn &&
-    !session.pendingPermissions.length
+    !session.pendingPermissions.length &&
+    !(session.pendingElicitations?.length ?? 0)
   );
 }
 

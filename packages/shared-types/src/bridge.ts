@@ -5,6 +5,7 @@ import type {
   AgentHealthStatus,
   AgentProviderId,
   CustomAgentConfig,
+  ElicitationResult,
   FileChangeRecord,
   AcpSessionInfo,
   LoadedSession,
@@ -82,6 +83,10 @@ export interface HostBridge {
   resolvePermission(
     approvalId: string,
     optionId: string | null,
+  ): Promise<boolean>;
+  resolveElicitation(
+    elicitationId: string,
+    response: ElicitationResult,
   ): Promise<boolean>;
   rollbackFileChange(
     sessionId: string,
