@@ -8,6 +8,7 @@ import {
   ChevronRightIcon,
   PanelRightCloseIcon,
   PanelRightOpenIcon,
+  TextCursorInputIcon,
   SquareTerminalIcon,
   XIcon,
 } from "lucide-react";
@@ -35,6 +36,7 @@ export interface SessionStageProps {
   agents: AgentHealthStatus[];
   activeWorkspace: WorkspaceProject | null;
   activeSession: SessionViewModel | null;
+  onRenameSession: (session: SessionViewModel) => void;
   options: ChatOptions;
   defaultThinkingEffort: ThinkingEffortLevel;
   inspectorOpen: boolean;
@@ -72,6 +74,7 @@ export function SessionStage({
   agents,
   activeWorkspace,
   activeSession,
+  onRenameSession,
   options,
   defaultThinkingEffort,
   inspectorOpen,
@@ -142,9 +145,23 @@ export function SessionStage({
               <ChevronRightIcon className="size-[13px] shrink-0 text-oreo-tertiary" />
             </>
           )}
-          <span className="truncate text-[13px] font-medium">
-            {activeSession?.title ?? "新聊天"}
-          </span>
+          {activeSession?.acpSessionId ? (
+            <button
+              type="button"
+              title="重命名聊天"
+              aria-label={`重命名聊天：${activeSession.title}`}
+              className="group/title flex min-w-0 cursor-pointer items-center gap-1.5 rounded-md py-1 text-[13px] font-medium"
+              onClick={() => onRenameSession(activeSession)}
+            >
+              <span className="truncate">{activeSession.title}</span>
+              <TextCursorInputIcon
+                aria-hidden="true"
+                className="size-3.5 shrink-0 text-oreo-secondary opacity-0 group-hover/title:opacity-100 group-focus-visible/title:opacity-100"
+              />
+            </button>
+          ) : (
+            <span className="truncate text-[13px] font-medium">{activeSession?.title ?? "新聊天"}</span>
+          )}
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">

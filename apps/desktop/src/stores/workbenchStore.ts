@@ -1,3 +1,4 @@
+import { useSessionTitles } from "./useSessionTitles";
 import { streamFrames } from "./streamFrames";
 import { archiveTime, canArchive, setHidden } from "./sessionArchive";
 import { useChatOptions } from "./useChatOptions";
@@ -1770,18 +1771,19 @@ export function useWorkbenchController(bridge: HostBridge) {
     [bridge],
   );
 
+  const { displaySession, renameSession, hasCustomTitle } = useSessionTitles();
   const { orderedSessions, archivedSessions } = useMemo(() => {
     const orderedSessions: SessionViewModel[] = [];
     const archivedSessions: SessionViewModel[] = [];
     for (const session of Object.values(state.sessions)) {
-      (session.archivedAt ? archivedSessions : orderedSessions).push(session);
+      (session.archivedAt ? archivedSessions : orderedSessions).push(displaySession(session));
     }
     orderedSessions.sort(
       (a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt),
     );
     archivedSessions.sort((a, b) => (b.archivedAt ?? 0) - (a.archivedAt ?? 0));
     return { orderedSessions, archivedSessions };
-  }, [state.sessions]);
+  }, [state.sessions, displaySession]);
 
   // Don't let one slow session index consume the entire startup budget.
   const [partialIndex, setPartialIndex] = useState(false);
@@ -1817,7 +1819,9 @@ export function useWorkbenchController(bridge: HostBridge) {
     ...state,
     startup,
     activeWorkspace,
-    activeSession,
+    activeSession: activeSession && displaySession(activeSession),
+    renameSession,
+    hasCustomTitle,
     orderedSessions,
     archivedSessions,
     archiveBusy,

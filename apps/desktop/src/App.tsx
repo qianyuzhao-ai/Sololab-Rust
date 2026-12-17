@@ -3,7 +3,8 @@ import { useEffect, useState } from "react";
 import { NativeMenuContext } from "@sololab/ui";
 import { SettingsDialog } from "./views/SettingsDialog";
 import { isTauriRuntime, tauriBridge } from "./bridge/tauriBridge";
-import { useWorkbenchController } from "./stores/workbenchStore";
+import { RenameSessionDialog } from "./views/RenameSessionDialog";
+import { useWorkbenchController, type SessionViewModel } from "./stores/workbenchStore";
 import { readMenuStyle, saveMenuStyle, showNativeMenu } from "./bridge/menu";
 import { Startup } from "./views/Startup";
 import { Sidebar } from "./views/Sidebar";
@@ -15,6 +16,7 @@ export function App() {
   const wb = useWorkbenchController(tauriBridge);
   const [menuStyle, setMenuStyle] = useState(readMenuStyle);
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [renaming, setRenaming] = useState<SessionViewModel>();
   const [doctorOpen, setDoctorOpen] = useState(false);
 
   const [settings, setSettings] = useState<"appearance" | "health" | "usage" | null>(
@@ -87,6 +89,7 @@ export function App() {
           onPickWorkspace={() => void openProject()}
           onRemoveWorkspace={(id) => void wb.removeWorkspace(id)}
           onSelectSession={wb.selectSession}
+          onRenameSession={setRenaming}
           onStartNewChat={() => wb.newChat(null)}
           onToggleOpen={() => setSidebarOpen((v) => !v)}
           open={sidebarOpen}
@@ -105,6 +108,7 @@ export function App() {
               id === undefined ? void openProject() : wb.newChat(id)
             }
             activeSession={wb.activeSession}
+            onRenameSession={setRenaming}
             activeWorkspace={wb.activeWorkspace}
             agents={wb.agents}
             bannerError={wb.bannerError}
@@ -132,7 +136,7 @@ export function App() {
           />
 
           <Inspector
-            browserObscured={!!settings || doctorOpen}
+            browserObscured={!!settings || doctorOpen || !!renaming}
             onBrowserTitle={wb.setBrowserTitle}
             onOpenBrowser={wb.openBrowserTab}
             fileChanges={wb.activeSession?.fileChanges ?? []}
@@ -179,6 +183,14 @@ export function App() {
               </button>
             )}
           </div>
+        )}
+        {renaming && (
+          <RenameSessionDialog
+            title={renaming.title}
+            custom={wb.hasCustomTitle(renaming)}
+            onSave={(value) => wb.renameSession(renaming, value)}
+            onClose={() => setRenaming(undefined)}
+          />
         )}
         {settings && (
           <SettingsDialog

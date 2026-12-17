@@ -63,6 +63,7 @@ export interface SidebarProps {
   onAddWorkspacePath: (path: string) => Promise<unknown>;
   onRemoveWorkspace: (workspaceId: string) => void;
   onCreateSession: (workspaceId: string) => void;
+  onRenameSession: (session: SessionViewModel) => void;
   onSelectSession: (sessionId: string | null) => void;
   onRefresh: () => void;
   syncing: boolean;
@@ -143,6 +144,7 @@ export function Sidebar({
   onRemoveWorkspace,
   onCreateSession,
   onSelectSession,
+  onRenameSession,
   onRefresh,
   syncing,
   syncError,
@@ -265,6 +267,11 @@ export function Sidebar({
     );
     return [
       pinMenuItem(sessionPinKey(session)),
+      {
+        label: "重命名",
+        icon: TextCursorInputIcon,
+        action: session.acpSessionId ? () => onRenameSession(session) : undefined,
+      },
       { label: "标记为未读", icon: EyeIcon },
       {
         label: "移至分区",
