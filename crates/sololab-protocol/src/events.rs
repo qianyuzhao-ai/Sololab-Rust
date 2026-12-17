@@ -41,6 +41,15 @@ pub struct PendingPermissionRequest {
     pub created_at: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContextUsageSnapshot {
+    pub used: u64,
+    pub size: u64,
+    pub cost_usd: Option<f64>,
+    pub turn_tokens: Option<crate::acp::TurnTokens>,
+}
+
 /// Normalized events emitted from `sololab-acp` to any host bridge.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -83,6 +92,11 @@ pub enum WorkbenchEvent {
     ToolCallUpdated {
         session_id: String,
         tool_call: ToolCallSnapshot,
+    },
+    #[serde(rename_all = "camelCase")]
+    UsageUpdated {
+        session_id: String,
+        usage: ContextUsageSnapshot,
     },
     #[serde(rename_all = "camelCase")]
     PlanUpdated {
@@ -132,6 +146,8 @@ pub enum WorkbenchEvent {
     TurnCompleted {
         session_id: String,
         stop_reason: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        turn_tokens: Option<crate::acp::TurnTokens>,
     },
     #[serde(rename_all = "camelCase")]
     SessionError {

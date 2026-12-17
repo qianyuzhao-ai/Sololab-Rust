@@ -185,6 +185,11 @@ export interface ContextUsageSnapshot {
   } | null;
 }
 
+export interface PromptResult {
+  stopReason: string;
+  usage?: ContextUsageSnapshot["turnTokens"];
+}
+
 export type MultimodalStreamItem =
   | {
       id: string;
@@ -345,6 +350,7 @@ export type WorkbenchEvent =
       type: "turn_completed";
       sessionId: string;
       stopReason: string;
+      turnTokens?: ContextUsageSnapshot["turnTokens"];
     }
   | {
       type: "session_error";

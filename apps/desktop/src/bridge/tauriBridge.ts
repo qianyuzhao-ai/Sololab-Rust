@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type {
   ActiveSessionSummary,
+  PromptResult,
   AdapterInstallOutcome,
   AgentHealthStatus,
   CustomAgentConfig,
@@ -159,8 +160,8 @@ export const tauriBridge: HostBridge = {
     sessionId: string,
     text: string,
     attachments: PromptAttachment[] = [],
-  ): Promise<{ stopReason: string }> {
-    return invoke<{ stopReason: string }>("send_acp_prompt", {
+  ): Promise<PromptResult> {
+    return invoke<PromptResult>("send_acp_prompt", {
       sessionId,
       text,
       attachments: attachments.map((a) => a.content),

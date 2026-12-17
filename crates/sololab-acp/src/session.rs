@@ -475,6 +475,7 @@ impl AcpSessionManager {
                 let _ = self.event_tx.send(WorkbenchEvent::TurnCompleted {
                     session_id: workbench_session_id.to_string(),
                     stop_reason: res.stop_reason.clone(),
+                    turn_tokens: res.usage.clone(),
                 });
                 Ok(res)
             }
@@ -741,6 +742,32 @@ pub fn normalize_session_update(
     };
 
     match kind {
+        "usage_update" => {
+            let (Some(used), Some(size)) = (
+                update["used"].as_u64(),
+                update["size"].as_u64().filter(|n| *n > 0),
+            ) else {
+                return events;
+            };
+            let cost = &update["cost"];
+            let cost_usd = if cost["currency"] == "USD" {
+                cost["amount"].as_f64()
+            } else {
+                None
+            };
+            let turn_tokens = update
+                .pointer("/_meta/antigravity/turnUsage")
+                .and_then(|tokens| serde_json::from_value(tokens.clone()).ok());
+            events.push(WorkbenchEvent::UsageUpdated {
+                session_id: workbench_session_id.to_owned(),
+                usage: sololab_protocol::ContextUsageSnapshot {
+                    used,
+                    size,
+                    cost_usd,
+                    turn_tokens,
+                },
+            });
+        }
         "agent_message_chunk" => {
             if let Some((mime, data)) = inline_image(&update["content"]) {
                 events.push(WorkbenchEvent::MessageImage {

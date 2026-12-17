@@ -341,6 +341,29 @@ mod tests {
     }
 
     #[test]
+    fn forwards_context_usage_and_optional_provider_details() {
+        let normalize = |update| normalize_session_update("s1", &json!({"update": update}), None);
+        let events = normalize(json!({
+            "sessionUpdate":"usage_update", "used":123, "size":4096,
+            "cost":{"currency":"USD","amount":0.02},
+            "_meta":{"antigravity":{"turnUsage":{"inputTokens":90,"cachedReadTokens":12}}}
+        }));
+        assert_eq!(
+            serde_json::to_value(events).unwrap(),
+            json!([{
+                "type":"usage_updated", "sessionId":"s1",
+                "usage":{"used":123,"size":4096,"costUsd":0.02,"turnTokens":{"inputTokens":90,"cachedReadTokens":12}}
+            }])
+        );
+        assert_eq!(
+            normalize(json!({"sessionUpdate":"usage_update","used":0,"size":4096})).len(),
+            1
+        );
+        assert!(normalize(json!({"sessionUpdate":"usage_update","used":10,"size":0})).is_empty());
+        assert!(normalize(json!({"sessionUpdate":"usage_update","size":4096})).is_empty());
+    }
+
+    #[test]
     fn preserves_agent_image_content_for_the_desktop() {
         let events = normalize_session_update(
             "s1",

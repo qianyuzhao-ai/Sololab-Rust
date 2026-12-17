@@ -1,5 +1,6 @@
 import type {
   ActiveSessionSummary,
+  PromptResult,
   AdapterInstallOutcome,
   AgentHealthStatus,
   AgentProviderId,
@@ -73,7 +74,7 @@ export interface HostBridge {
     sessionId: string,
     text: string,
     attachments?: PromptAttachment[],
-  ): Promise<{ stopReason: string }>;
+  ): Promise<PromptResult>;
   cancelPrompt(sessionId: string): Promise<void>;
   setMode(sessionId: string, modeId: string): Promise<void>;
   setModel(sessionId: string, modelId: string): Promise<SessionModesState | null>;

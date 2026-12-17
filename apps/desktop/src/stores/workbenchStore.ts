@@ -559,6 +559,9 @@ function reduceAcpEvent(
         }
       }
       return updateSession({
+        contextUsage: session.contextUsage && event.turnTokens
+          ? { ...session.contextUsage, turnTokens: event.turnTokens }
+          : session.contextUsage,
         stopReason: event.stopReason,
         runningTurn: false,
         timeline,
