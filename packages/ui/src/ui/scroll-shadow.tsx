@@ -33,21 +33,22 @@ function scrollHorizontally(event: WheelEvent) {
   if (el.scrollLeft !== previous) event.preventDefault()
 }
 
-export function ScrollShadow({
-  orientation = "vertical",
-  size = 28,
-  horizontalWheel = false,
-  contentClassName,
-  className,
-  children,
-  ref,
-  ...props
-}: ScrollShadowProps) {
-  const viewport = React.useRef<HTMLDivElement>(null)
-  const content = React.useRef<HTMLDivElement>(null)
+/** Apply the same fade to an existing scroll viewport without nesting scroll areas. */
+export function useScrollShadow(
+  viewport: React.RefObject<HTMLElement | null>,
+  content: React.RefObject<HTMLElement | null>,
+  {
+    orientation = "vertical",
+    size = 28,
+    horizontalWheel = false,
+    dir,
+    endTolerance = 0.5,
+  }: Pick<
+    ScrollShadowProps,
+    "orientation" | "size" | "horizontalWheel" | "dir"
+  > & { endTolerance?: number } = {},
+) {
   const horizontal = orientation === "horizontal"
-  React.useImperativeHandle(ref, () => viewport.current!, [])
-
   React.useLayoutEffect(() => {
     const el = viewport.current
     const track = content.current
@@ -66,7 +67,7 @@ export function ScrollShadow({
         : el.scrollTop
       const fade = Math.min(size, length / 2)
       const start = offset > 0.5
-      const end = extent - length - offset > 0.5
+      const end = extent - length - offset > endTolerance
       const mask =
         extent <= length || fade <= 0
           ? "none"
@@ -90,7 +91,30 @@ export function ScrollShadow({
       el.removeEventListener("scroll", update)
       el.removeEventListener("wheel", scrollHorizontally)
     }
-  }, [horizontal, horizontalWheel, size, props.dir])
+  }, [viewport, content, horizontal, horizontalWheel, size, dir, endTolerance])
+}
+
+export function ScrollShadow({
+  orientation = "vertical",
+  size,
+  horizontalWheel,
+  contentClassName,
+  className,
+  children,
+  ref,
+  ...props
+}: ScrollShadowProps) {
+  const viewport = React.useRef<HTMLDivElement>(null)
+  const content = React.useRef<HTMLDivElement>(null)
+  const horizontal = orientation === "horizontal"
+  React.useImperativeHandle(ref, () => viewport.current!, [])
+
+  useScrollShadow(viewport, content, {
+    orientation,
+    size,
+    horizontalWheel,
+    dir: props.dir,
+  })
 
   return (
     <div
