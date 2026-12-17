@@ -176,7 +176,7 @@ export function Sidebar({
     context?.kind === "session" && sessions.find((s) => s.id === context.id);
   const [projectsOpen, setProjectsOpen] = useState(true);
   const [recentOpen, setRecentOpen] = useState(true);
-  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const [expandedProjects, setExpandedProjects] = useState<Record<string, boolean>>({});
   const { width, handle } = useSidebarWidth(inspectorOpen);
   const ToggleIcon = open ? PanelLeftCloseIcon : PanelLeftOpenIcon;
   const pinnedProjects = workspaces.filter((ws) => pins.has(ws.id));
@@ -415,6 +415,7 @@ export function Sidebar({
   }
 
   function renderProject(ws: WorkspaceProject) {
+    const expanded = expandedProjects[ws.id] ?? false;
     return (
       <div key={ws.id} className="flex flex-col gap-0.5">
         <div
@@ -427,16 +428,16 @@ export function Sidebar({
           <button
             className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 text-[13px] font-medium"
             title={ws.rootPath}
-            aria-expanded={!collapsed[ws.id]}
+            aria-expanded={expanded}
             onClick={() => {
-              if (collapsed[ws.id]) onRefresh();
-              setCollapsed((prev) => ({
+              if (!expanded) onRefresh();
+              setExpandedProjects((prev) => ({
                 ...prev,
                 [ws.id]: !prev[ws.id],
               }));
             }}
           >
-            {collapsed[ws.id] ? (
+            {!expanded ? (
               <FolderIcon
                 className="size-[15px] shrink-0"
                 strokeWidth={1.75}
@@ -449,7 +450,7 @@ export function Sidebar({
                 aria-hidden="true"
               />
             )}
-            <span className="truncate">{ws.name}</span>
+            <span className="truncate text-oreo-secondary group-hover:text-foreground">{ws.name}</span>
           </button>
           <ActionMenu align="end" items={projectActions(ws)}>
             <Button
@@ -468,14 +469,14 @@ export function Sidebar({
             size="icon-xs"
             variant="ghost"
             onClick={() => {
-              setCollapsed((prev) => ({ ...prev, [ws.id]: false }));
+              setExpandedProjects((prev) => ({ ...prev, [ws.id]: true }));
               onCreateSession(ws.id);
             }}
           >
             <SquarePenIcon strokeWidth={1.75} />
           </Button>
         </div>
-        {!collapsed[ws.id] &&
+        {expanded &&
           unpinned.filter((s) => s.workspaceId === ws.id).map(renderSession)}
       </div>
     );
