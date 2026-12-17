@@ -1,7 +1,11 @@
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useState } from "react";
 import { NativeMenuContext } from "@sololab/ui";
-import { SettingsDialog } from "./views/SettingsDialog";
+import {
+  SettingsContent,
+  SettingsSidebar,
+  type SettingsTab,
+} from "./views/SettingsView";
 import { isTauriRuntime, tauriBridge } from "./bridge/tauriBridge";
 import { RenameSessionDialog } from "./views/RenameSessionDialog";
 import { ProjectActionDialog } from "./views/ProjectActionDialog";
@@ -27,12 +31,15 @@ export function App() {
     ? wb.workspaces.find((ws) => ws.id === projectDialog.workspaceId)
     : undefined;
 
-  const [settings, setSettings] = useState<"appearance" | "health" | "usage" | null>(
-    null,
-  );
+  const [settings, setSettings] = useState<SettingsTab | null>(null);
+  const [settingsNavTick, setSettingsNavTick] = useState(0);
+  function openSettings(tab: SettingsTab) {
+    setSettings(tab);
+    setSettingsNavTick((n) => n + 1);
+  }
   useEffect(() => {
     if (!isTauriRuntime()) return;
-    const off = listen("usage-settings", () => setSettings("usage"));
+    const off = listen("usage-settings", () => openSettings("usage"));
     return () => { void off.then((dispose) => dispose()); };
   }, []);
   const [notice, setNotice] = useState<{
@@ -83,7 +90,7 @@ export function App() {
     >
       <div
         className="sl-workbench flex h-full w-full overflow-hidden text-foreground"
-        data-sidebar-open={sidebarOpen}
+        data-sidebar-open={sidebarOpen || !!settings}
       >
         <Sidebar
           inspectorOpen={wb.inspectorOpen}
@@ -93,7 +100,17 @@ export function App() {
           onRefresh={wb.refreshSessions}
           syncing={wb.syncing}
           syncError={wb.syncError}
-          onSettings={() => setSettings("appearance")}
+          onSettings={() => openSettings("appearance")}
+          settingsNav={
+            settings ? (
+              <SettingsSidebar
+                tab={settings}
+                onSelectTab={openSettings}
+                onBack={() => setSettings(null)}
+                agents={wb.agents}
+              />
+            ) : undefined
+          }
           onPickWorkspace={() => void openProject()}
           onRequestArchiveWorkspace={(ws) =>
             setProjectDialog({ mode: "archive", workspaceId: ws.id })
@@ -105,7 +122,7 @@ export function App() {
           onRenameSession={setRenaming}
           onStartNewChat={() => wb.newChat(null)}
           onToggleOpen={() => setSidebarOpen((v) => !v)}
-          open={sidebarOpen}
+          open={sidebarOpen || !!settings}
           sessions={wb.orderedSessions}
           archivedSessions={wb.archivedSessions}
           archiveBusy={wb.archiveBusy}
@@ -113,7 +130,15 @@ export function App() {
           workspaces={wb.workspaces}
         />
 
-        <div className="sl-workarea flex min-w-0 flex-1">
+        <div
+          hidden={!!settings}
+          inert={!!settings}
+          className={
+            settings
+              ? "sl-workarea hidden min-w-0 flex-1"
+              : "sl-workarea flex min-w-0 flex-1"
+          }
+        >
           <SessionStage
             loading={wb.loading}
             projects={wb.workspaces}
@@ -136,7 +161,7 @@ export function App() {
             onDismissError={wb.clearBannerError}
             onDismissNotice={wb.dismissNotice}
             onJumpToDiff={wb.jumpToDiff}
-            onOpenDoctor={() => setSettings("health")}
+            onOpenDoctor={() => openSettings("health")}
             onOpenTerminalInInspector={wb.openTerminalInInspector}
             onResolvePermission={wb.resolvePermission}
             onSelectProvider={(provider) =>
@@ -170,6 +195,36 @@ export function App() {
             terminals={wb.activeSession?.terminals ?? {}}
           />
         </div>
+
+        {settings && (
+          <SettingsContent
+            tab={settings}
+            navTick={settingsNavTick}
+            archive={{
+              sessions: wb.archivedSessions,
+              projects: wb.workspaces,
+              busy: wb.archiveBusy,
+              refresh: wb.refreshSessions,
+              syncing: wb.syncing,
+              syncError: wb.syncError,
+              restore: async (id) => {
+                const { failures } = await wb.changeArchive([id], false);
+                if (failures.length) throw new Error(failures[0]);
+              },
+            }}
+            menuStyle={menuStyle}
+            onMenuStyle={(value) => {
+              setMenuStyle(value);
+              saveMenuStyle(value);
+            }}
+            agents={wb.agents}
+            options={wb.options}
+            theme={wb.theme}
+            setTheme={wb.setTheme}
+            refresh={wb.refreshAgents}
+            onDoctor={() => setDoctorOpen(true)}
+          />
+        )}
 
         {!settings && !dialogProject && (notice || wb.archiveBusy) && (
           <div
@@ -224,36 +279,6 @@ export function App() {
               });
             }}
             onClose={() => setProjectDialog(undefined)}
-          />
-        )}
-        {settings && (
-          <SettingsDialog
-            key={settings}
-            initial={settings}
-            archive={{
-              sessions: wb.archivedSessions,
-              projects: wb.workspaces,
-              busy: wb.archiveBusy,
-              refresh: wb.refreshSessions,
-              syncing: wb.syncing,
-              syncError: wb.syncError,
-              restore: async (id) => {
-                const { failures } = await wb.changeArchive([id], false);
-                if (failures.length) throw new Error(failures[0]);
-              },
-            }}
-            menuStyle={menuStyle}
-            onMenuStyle={(value) => {
-              setMenuStyle(value);
-              saveMenuStyle(value);
-            }}
-            onClose={() => setSettings(null)}
-            agents={wb.agents}
-            options={wb.options}
-            theme={wb.theme}
-            setTheme={wb.setTheme}
-            refresh={wb.refreshAgents}
-            onDoctor={() => setDoctorOpen(true)}
           />
         )}
         <DoctorModal

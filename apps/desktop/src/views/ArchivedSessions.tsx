@@ -54,8 +54,8 @@ export function ArchivedSessions({
     }
   }
   return (
-    <>
-      <div className="mb-3 flex items-center gap-2">
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="mb-3 flex shrink-0 items-center gap-2">
         <label
           className={
             field +
@@ -123,7 +123,7 @@ export function ArchivedSessions({
         </p>
       )}
       <ScrollShadow
-        className="max-h-[min(238px,45vh)] rounded-xl border border-oreo-border-subtle bg-oreo-surface"
+        className="min-h-0 rounded-xl border border-oreo-border-subtle bg-oreo-surface"
         contentClassName="divide-y divide-oreo-border-subtle px-3"
       >
         {!filtered.length && (
@@ -164,6 +164,6 @@ export function ArchivedSessions({
           </div>
         ))}
       </ScrollShadow>
-    </>
+    </div>
   );
 }

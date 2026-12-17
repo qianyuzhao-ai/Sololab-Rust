@@ -23,7 +23,12 @@ export function ReadingTools({
   const [count, setCount] = useState(0);
   useEffect(() => {
     function keyboard(e: KeyboardEvent) {
-      if (e.defaultPrevented || e.isComposing || document.querySelector('[role="dialog"]')) return;
+      if (
+        e.defaultPrevented ||
+        e.isComposing ||
+        document.querySelector('[role="dialog"]') ||
+        !root.current?.getClientRects().length
+      ) return;
       if (matchesKey("find", e)) {
         e.preventDefault();
         open(true);

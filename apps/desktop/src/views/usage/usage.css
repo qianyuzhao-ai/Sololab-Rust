@@ -922,7 +922,7 @@ html.usage-window,
   color: #ffffff;
 }
 .usage-settings {
-  padding: 28px 36px 20px;
+  padding: 8px 0 24px;
   color: var(--oreo-text-primary);
 }
 .usage-settings > header {
@@ -943,9 +943,6 @@ html.usage-window,
 .usage-settings .quota-groups small {
   font-size: 12px;
   color: var(--oreo-text-secondary);
-}
-.usage-settings > header:first-child {
-  padding-right: 36px;
 }
 .usage-more,
 .usage-back,

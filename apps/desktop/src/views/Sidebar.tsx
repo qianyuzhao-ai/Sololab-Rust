@@ -6,6 +6,7 @@ import {
   useState,
   type CSSProperties,
   type FormEvent,
+  type ReactNode,
 } from "react";
 import {
   ArchiveIcon,
@@ -71,6 +72,7 @@ export interface SidebarProps {
   syncing: boolean;
   syncError: string;
   onSettings: () => void;
+  settingsNav?: ReactNode;
 }
 
 const PINS_KEY = "sololab-sidebar-pins";
@@ -152,6 +154,7 @@ export function Sidebar({
   syncing,
   syncError,
   onSettings,
+  settingsNav,
 }: SidebarProps) {
   const [showPathInput, setShowPathInput] = useState(false);
   const [manualPath, setManualPath] = useState("");
@@ -173,6 +176,11 @@ export function Sidebar({
       window.removeEventListener("blur", dismiss);
     };
   }, []);
+
+  const inSettings = Boolean(settingsNav);
+  useEffect(() => {
+    if (inSettings) setContext(null);
+  }, [inSettings]);
 
   const contextProject =
     context?.kind === "project" &&
@@ -483,26 +491,36 @@ export function Sidebar({
 
   return (
     <>
-      <Button
-        aria-label={open ? "收起左侧栏" : "展开左侧栏"}
-        aria-expanded={open}
-        aria-controls="workspace-sidebar"
-        className="sl-sidebar-toggle absolute top-2 z-20 size-7 rounded-[7px] text-oreo-secondary hover:bg-oreo-subtle hover:text-foreground"
-        onClick={onToggleOpen}
-        size="icon-sm"
-        title={open ? "收起侧栏" : "展开侧栏"}
-        type="button"
-        variant="ghost"
-      >
-        <ToggleIcon className="size-[15px]" strokeWidth={1.75} />
-      </Button>
+      {!inSettings && (
+        <Button
+          aria-label={open ? "收起左侧栏" : "展开左侧栏"}
+          aria-expanded={open}
+          aria-controls="workspace-sidebar"
+          className="sl-sidebar-toggle absolute top-2 z-20 size-7 rounded-[7px] text-oreo-secondary hover:bg-oreo-subtle hover:text-foreground"
+          onClick={onToggleOpen}
+          size="icon-sm"
+          title={open ? "收起侧栏" : "展开侧栏"}
+          type="button"
+          variant="ghost"
+        >
+          <ToggleIcon className="size-[15px]" strokeWidth={1.75} />
+        </Button>
+      )}
       <aside
         id="workspace-sidebar"
         inert={!open}
         style={{ "--sidebar-width": `${width}px` } as CSSProperties}
         className="sl-sidebar relative flex h-full shrink-0 flex-col justify-between border-r border-oreo-border-subtle bg-oreo-elevated px-3 pt-2 pb-3 select-none"
       >
-        <div className="-mr-3 flex min-h-0 flex-1 flex-col gap-4 overflow-hidden">
+        {settingsNav}
+        <div
+          hidden={inSettings}
+          inert={inSettings}
+          className={cn(
+            "-mr-3 min-h-0 flex-1 flex-col gap-4 overflow-hidden",
+            inSettings ? "hidden" : "flex",
+          )}
+        >
           <div className="mb-1 h-7 shrink-0" data-tauri-drag-region />
           <nav
             aria-label="主导航"
@@ -675,19 +693,21 @@ export function Sidebar({
             </section>
           </ScrollShadow>
         </div>
-        <button
-          onClick={onSettings}
-          className="mt-3 flex h-[34px] shrink-0 cursor-pointer items-center gap-[9px] rounded-lg px-2.5 text-[13px] font-medium hover:bg-oreo-subtle"
-        >
-          <SettingsIcon
-            className="size-4 text-oreo-secondary"
-            strokeWidth={1.75}
-          />
-          设置
-        </button>
+        {!inSettings && (
+          <button
+            onClick={onSettings}
+            className="mt-3 flex h-[34px] shrink-0 cursor-pointer items-center gap-[9px] rounded-lg px-2.5 text-[13px] font-medium hover:bg-oreo-subtle"
+          >
+            <SettingsIcon
+              className="size-4 text-oreo-secondary"
+              strokeWidth={1.75}
+            />
+            设置
+          </button>
+        )}
         {handle}
       </aside>
-      {open && context && (contextProject || contextSession) && (
+      {open && !inSettings && context && (contextProject || contextSession) && (
         <DropdownMenu
           key={context.kind + context.id}
           modal={false}
