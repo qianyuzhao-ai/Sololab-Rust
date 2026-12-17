@@ -1,3 +1,4 @@
+import { streamFrames } from "./streamFrames";
 import { archiveTime, canArchive, setHidden } from "./sessionArchive";
 import { useChatOptions } from "./useChatOptions";
 import {
@@ -1260,11 +1261,10 @@ export function useWorkbenchController(bridge: HostBridge) {
     let mounted = true;
     let unsubscribe: (() => void) | null = null;
 
+    const frames = streamFrames((event) => dispatch({ type: "ACP_EVENT", event }));
     void bridge
       .subscribeEvents((ev) => {
-        if (mounted) {
-          dispatch({ type: "ACP_EVENT", event: ev });
-        }
+        if (mounted) frames.push(ev);
       })
       .then((unsub) => {
         if (mounted) {
@@ -1298,6 +1298,7 @@ export function useWorkbenchController(bridge: HostBridge) {
 
     return () => {
       mounted = false;
+      frames.dispose();
       unsubscribe?.();
     };
   }, [bridge]);

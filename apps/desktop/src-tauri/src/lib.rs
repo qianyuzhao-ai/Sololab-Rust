@@ -81,6 +81,18 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             fullscreen::observe(app)?;
             #[cfg(target_os = "macos")]
+            if let Some(main) = app.get_webview_window("main") {
+                main.with_webview(|webview| {
+                    extern "C" {
+                        fn sololab_follow_display(view: *const std::ffi::c_void) -> bool;
+                    }
+                    // SAFETY: Tauri passes the live WKWebView on the UI thread.
+                    if !unsafe { sololab_follow_display(webview.inner().cast()) } {
+                        tracing::debug!("Using default WebKit refresh policy");
+                    }
+                })?;
+            }
+            #[cfg(target_os = "macos")]
             voice::install(app.handle());
             #[cfg(target_os = "macos")]
             if let Err(error) = usage_tray::setup(app) {

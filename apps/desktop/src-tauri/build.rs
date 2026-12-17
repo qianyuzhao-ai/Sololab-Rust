@@ -1,13 +1,14 @@
 fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").unwrap() == "macos" {
-        build_voice();
+        build_macos();
     }
     tauri_build::build()
 }
 
-fn build_voice() {
+fn build_macos() {
     use std::{env, path::Path, process::Command};
     println!("cargo:rerun-if-changed=voice");
+    println!("cargo:rerun-if-changed=macos");
     let out = env::var("OUT_DIR").unwrap();
     let arch = match env::var("CARGO_CFG_TARGET_ARCH").unwrap().as_str() {
         "aarch64" => "arm64",
@@ -32,6 +33,7 @@ fn build_voice() {
             "-O",
             "-module-name",
             "SoloVoice",
+            "macos/DisplayRefresh.swift",
             "voice/Voice.swift",
             "voice/Stream.swift",
             "-o",
