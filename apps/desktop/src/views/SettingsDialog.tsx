@@ -1,3 +1,4 @@
+import { ShortcutSettings } from "./ShortcutSettings";
 import { supportsVoice } from "../bridge/voice";
 import { VoiceSettings } from "./VoiceSettings";
 import { UsageSettings } from "./usage/UsageSettings";
@@ -7,6 +8,7 @@ import {
   ChartNoAxesColumn,
   Check,
   ChevronDown,
+  Keyboard,
   Mic,
   Monitor,
   Moon,
@@ -17,6 +19,7 @@ import {
   Sun,
 } from "lucide-react";
 import {
+  matchesKey,
   ActionMenu,
   buildModelMenu,
   Button,
@@ -36,7 +39,7 @@ import {
   type ArchivedSessionsProps,
 } from "./ArchivedSessions";
 
-type Tab = "appearance" | "health" | "archive" | "usage" | "voice";
+type Tab = "appearance" | "health" | "archive" | "usage" | "voice" | "shortcuts";
 const themes = [
   ["system", "跟随系统", Monitor],
   ["light", "浅色", Sun],
@@ -119,6 +122,14 @@ export function SettingsDialog({
         "颜色模式 浅色 深色 跟随系统 菜单样式 右键菜单 下拉菜单 应用样式",
     },
     {
+      id: "shortcuts",
+      group: "个人偏好",
+      label: "快捷键",
+      description: "点击按键并按下新组合即可保存，Esc 取消录入。⌘/⌃ 表示两种按法均可。",
+      icon: Keyboard,
+      keywords: "快捷键 键盘 shortcut 快捷方式",
+    },
+    {
       id: "archive",
       group: "会话管理",
       label: "已归档会话",
@@ -166,8 +177,8 @@ export function SettingsDialog({
         if (!o) onClose();
       }}
     >
-      <DialogContent className={cn("flex overflow-hidden rounded-[18px] bg-oreo-base", tab === "usage" ? "h-[min(674px,94vh)] w-[940px]" : "h-[min(484px,90vh)] w-[800px]")}>
-        <aside className="w-[215px] shrink-0 border-r border-oreo-border-subtle bg-oreo-elevated px-3 py-3.5">
+      <DialogContent className={cn("flex overflow-hidden rounded-[18px] bg-oreo-base", tab === "usage" || tab === "shortcuts" ? "h-[min(674px,94vh)] w-[940px]" : "h-[min(484px,90vh)] w-[800px]")}>
+        <aside className="w-[215px] shrink-0 overflow-y-auto border-r border-oreo-border-subtle bg-oreo-elevated px-3 py-3.5">
           <label className="flex h-[35px] items-center gap-2 rounded-[9px] border border-oreo-border bg-oreo-surface px-2.5 shadow-sm">
             <Search size={16} className="shrink-0 text-oreo-tertiary" />
             <input
@@ -177,7 +188,8 @@ export function SettingsDialog({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === "Enter" && matches[0]) {
+                if (!e.nativeEvent.isComposing && matchesKey("openSetting", e) && matches[0]) {
+                  e.preventDefault();
                   setTab(matches[0].id);
                   setEditing(undefined);
                 }
@@ -214,7 +226,7 @@ export function SettingsDialog({
           <DialogTitle className="sr-only">用量统计</DialogTitle>
           <DialogDescription className="sr-only">查看本地 CLI 用量与订阅额度。</DialogDescription>
           <UsageSettings />
-        </section> : <section className="min-w-0 flex-1 overflow-y-auto px-10 py-9 text-[13px]">
+        </section> : <section className={cn("min-w-0 flex-1 overflow-y-auto px-10 py-9 text-[13px]", tab === "shortcuts" && "flex flex-col")}>
           <DialogTitle className="text-[22px]">
             {agent ? "添加 ACP" : currentTab?.label}
           </DialogTitle>
@@ -225,7 +237,7 @@ export function SettingsDialog({
               ? "从本机检测到的 CLI 中选择一个，设置新对话使用的模型。"
               : currentTab?.description}
           </DialogDescription>
-          {tab === "voice" ? <VoiceSettings /> : tab === "archive" ? (
+          {tab === "shortcuts" ? <ShortcutSettings /> : tab === "voice" ? <VoiceSettings /> : tab === "archive" ? (
             <ArchivedSessions {...archive} />
           ) : appearance ? (
             <>

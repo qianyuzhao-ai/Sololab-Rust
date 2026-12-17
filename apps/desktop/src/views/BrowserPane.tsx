@@ -1,3 +1,4 @@
+import { matchesKey } from "@sololab/ui";
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowDownIcon,
@@ -89,18 +90,19 @@ export function BrowserPane(props: BrowserProps) {
     setBookmarks(readBookmarks());
     if (!requested) address.current?.focus();
     const shortcut = (event: KeyboardEvent) => {
-      if (!event.metaKey && !event.ctrlKey) return;
-      if (event.key === "l") {
+      if (event.isComposing || event.defaultPrevented || document.querySelector('[role="dialog"]')) return;
+      if (matchesKey("address", event)) {
         event.preventDefault();
         address.current?.select();
-      } else if (event.key === "f" && requested) {
+      } else if (matchesKey("find", event) && requested) {
+        if (event.target instanceof Element && event.target.closest("[data-message-search-scope]")) return;
         event.preventDefault();
         setMenu(false);
         setFinding(true);
       }
     };
-    window.addEventListener("keydown", shortcut);
-    return () => window.removeEventListener("keydown", shortcut);
+    window.addEventListener("keydown", shortcut, true);
+    return () => window.removeEventListener("keydown", shortcut, true);
   }, [props.active, requested]);
 
   function bookmark(entry: Bookmark) {
@@ -188,10 +190,15 @@ export function BrowserPane(props: BrowserProps) {
             onBlur={() => browser.setDraft(null)}
             onChange={(event) => browser.setDraft(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === "Escape") {
+              if (event.nativeEvent.isComposing) return;
+              if (matchesKey("visit", event)) {
+                event.preventDefault();
+                visit(event.currentTarget.value);
+              } else if (matchesKey("revert", event)) {
+                event.preventDefault();
                 browser.setDraft(null);
                 event.currentTarget.blur();
-              }
+              } else if (event.key === "Enter") event.preventDefault();
             }}
           />
           <Tool
@@ -232,11 +239,14 @@ export function BrowserPane(props: BrowserProps) {
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === "Escape") setFinding(false);
-              if (event.key === "Enter" && event.shiftKey) {
+              if (event.nativeEvent.isComposing) return;
+              if (matchesKey("closeFind", event)) {
                 event.preventDefault();
-                find(true);
-              }
+                setFinding(false);
+              } else if (matchesKey("previous", event) || matchesKey("next", event)) {
+                event.preventDefault();
+                find(matchesKey("previous", event));
+              } else if (event.key === "Enter") event.preventDefault();
             }}
           />
           <Tool icon={ArrowUpIcon} label="上一个匹配项" onClick={() => find(true)} />

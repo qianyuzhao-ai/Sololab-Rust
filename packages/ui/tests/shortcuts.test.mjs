@@ -1,0 +1,25 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { binding, bindingProblem, keyCombo, matchesKey, shortcutIds } from "../src/shortcuts.ts";
+
+test("defaults respect context and candidate selection takes priority over send", () => {
+  for (const id of shortcutIds) assert.equal(bindingProblem(id, binding(id)), undefined, id);
+  assert.equal(binding("send"), binding("choose"));
+  assert.equal(binding("visit"), binding("next"));
+  assert.match(bindingProblem("send", "Shift+Enter"), /插入换行/);
+});
+
+test("physical keys match Option characters and both primary modifier defaults", () => {
+  assert.equal(keyCombo({ code: "KeyD", key: "∂", ctrlKey: true, altKey: true }), "Control+Alt+KeyD");
+  assert.ok(matchesKey("find", { code: "KeyF", metaKey: true }));
+  assert.ok(matchesKey("find", { code: "KeyF", ctrlKey: true }));
+  assert.ok(!matchesKey("find", { code: "KeyF", ctrlKey: true, shiftKey: true }));
+});
+
+test("global conflicts include aliases and previously customized actions", () => {
+  assert.match(bindingProblem("dictate", "Control+KeyF"), /查找消息/);
+  assert.match(bindingProblem("dictate", "Meta+KeyF"), /查找消息/);
+  assert.match(bindingProblem("send", "Control+KeyJ", { dictate: "Control+KeyJ" }), /全局听写/);
+  assert.match(bindingProblem("newline", "KeyA"), /搭配/);
+  assert.match(bindingProblem("send", "Meta+KeyV"), /系统/);
+});

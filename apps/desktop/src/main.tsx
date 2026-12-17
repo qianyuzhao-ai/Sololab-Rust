@@ -1,3 +1,4 @@
+import { initializeShortcuts } from "./bridge/shortcuts";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -11,6 +12,7 @@ import { App } from "./App";
 import { installOverlayScrollbars } from "./scrollbars";
 
 const tray = location.hash === "#usage";
+if (!tray) initializeShortcuts();
 if (tray) {
   document.documentElement.dataset.theme = "dark";
   document.documentElement.classList.add("usage-window", "dark");

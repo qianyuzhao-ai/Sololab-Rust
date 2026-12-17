@@ -1,3 +1,4 @@
+import { binding, formatKeys, matchesKey } from "../../shortcuts";
 import {
   useState,
   useRef,
@@ -197,14 +198,16 @@ export function PromptEditor({
       current.view.composing
     )
       return;
-    if (event.key === "Escape") {
+    if (matchesKey("collapse", event)) {
+      event.preventDefault();
+      event.stopPropagation();
       setToken(undefined);
       expand(false);
       return;
     }
-    if (options.length && ["ArrowUp", "ArrowDown"].includes(event.key)) {
+    if (options.length && (matchesKey("up", event) || matchesKey("down", event))) {
       const next =
-        (index + (event.key === "ArrowUp" ? -1 : 1) + options.length) %
+        (index + (matchesKey("up", event) ? -1 : 1) + options.length) %
         options.length;
       select(next);
       document
@@ -212,13 +215,12 @@ export function PromptEditor({
         ?.scrollIntoView({ block: "nearest" });
     } else if (
       options.length &&
-      !event.shiftKey &&
-      (event.key === "Tab" || event.key === "Enter")
+      (matchesKey("complete", event) || matchesKey("choose", event))
     ) {
       choose(index);
-    } else if (event.key === "Enter") {
+    } else if (matchesKey("send", event) || matchesKey("newline", event)) {
       setToken(undefined);
-      if (event.shiftKey) newLine(current);
+      if (matchesKey("newline", event)) newLine(current);
       else submit();
     } else {
       if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key))
@@ -241,7 +243,7 @@ export function PromptEditor({
           </div>
           {!options.length && (
             <div className="px-2.5 py-2 text-oreo-secondary">
-              没有匹配项 · Esc 关闭
+              没有匹配项 · {formatKeys(binding("collapse"))} 关闭
             </div>
           )}
           {options.map((o, i) => (

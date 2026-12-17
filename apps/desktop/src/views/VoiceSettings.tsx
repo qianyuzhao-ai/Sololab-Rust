@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { ExternalLink } from "lucide-react";
-import { Button } from "@sololab/ui";
+import { binding, Button, formatKeys } from "@sololab/ui";
 import { voiceAction } from "../bridge/voice";
 
 export function VoiceSettings() {
@@ -38,7 +38,7 @@ export function VoiceSettings() {
         </Button>
       </div>
       <div className="flex items-center justify-between">
-        <p className="font-medium">全局听写　<kbd>⌃ ⌥ D</kbd></p>
+        <p className="font-medium">全局听写　<kbd>{formatKeys(binding("dictate"))}</kbd></p>
         <div className="flex items-center gap-2">
           <Button variant="ghost" size="sm" onClick={() => void run("openPermissions")}>
             打开系统设置
@@ -51,7 +51,7 @@ export function VoiceSettings() {
         </div>
       </div>
       <p className="leading-5 text-oreo-secondary">
-        SoloLab 运行时，在输入框按 Control + Option + D 开始听写，再按一次写入文字，Esc 取消。
+        SoloLab 运行时，在输入框按 {formatKeys(binding("dictate"))} 开始听写，再按一次写入文字，{formatKeys(binding("cancelVoice"))} 取消。
         跨应用写入需在「系统与 App 保护覆盖」（旧版为「辅助功能」）中授权。
       </p>
       <p className="text-xs leading-5 text-oreo-secondary">

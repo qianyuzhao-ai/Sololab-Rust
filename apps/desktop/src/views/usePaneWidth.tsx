@@ -1,3 +1,4 @@
+import { matchesKey, type Shortcut } from "@sololab/ui";
 import { useState } from "react";
 
 export function usePaneWidth(side: "left" | "right", available: number) {
@@ -56,18 +57,19 @@ export function usePaneWidth(side: "left" | "right", available: number) {
       onLostPointerCapture={() => setDrag(null)}
       onDoubleClick={() => resize(defaultWidth, true)}
       onKeyDown={(event) => {
-        const step = event.shiftKey ? 32 : 8;
-        const targets: Record<string, number> = {
-          ArrowLeft: width - direction * step,
-          ArrowRight: width + direction * step,
-          Home: min,
-          End: max,
-          Enter: defaultWidth,
-        };
-        const next = targets[event.key];
-        if (next === undefined) return;
+        const targets: [Shortcut, number][] = [
+          ["left", width - direction * 8],
+          ["right", width + direction * 8],
+          ["fastLeft", width - direction * 32],
+          ["fastRight", width + direction * 32],
+          ["min", min],
+          ["max", max],
+          ["resetWidth", defaultWidth],
+        ];
+        const target = targets.find(([id]) => matchesKey(id, event));
+        if (!target) return;
         event.preventDefault();
-        resize(next, true);
+        resize(target[1], true);
       }}
     />
   );

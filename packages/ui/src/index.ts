@@ -48,3 +48,4 @@ export * from "./components/UnifiedDiffViewer";
 export * from "./components/message/MessageStream";
 export * from "./components/message/turns";
 export * from "./ui/action-menu";
+export * from "./shortcuts";

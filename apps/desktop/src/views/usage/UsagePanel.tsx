@@ -1,3 +1,4 @@
+import { matchesKey } from "@sololab/ui";
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { CliBrandLogo } from "@sololab/ui";
@@ -435,7 +436,7 @@ export function UsagePanel() {
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape") void invoke("hide_usage_panel");
+      if (matchesKey("hideUsage", e)) void invoke("hide_usage_panel");
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);

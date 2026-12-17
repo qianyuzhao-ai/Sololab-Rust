@@ -16,13 +16,14 @@ func install(_ callback: @escaping @convention(c) (UnsafePointer<CChar>, UnsafeP
         if key.id == 1 { voice.toggle() } else { voice.finish("cancel", "") }
         return noErr
     }, 1, [EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))], nil, nil)
-    if UserDefaults.standard.bool(forKey: "dictationHotkey") { voice.enable(true) }
 }
 
 @_cdecl("voice_action")
 func action(_ action: UnsafePointer<CChar>, _ identifier: UnsafePointer<CChar>) -> Int32 {
     let id = String(cString: identifier)
     switch String(cString: action) {
+    case "bindings": return voice.bindings(id)
+    case "recordShortcut": voice.recordingShortcut = id == "on"
     case "configure": voice.configure()
     case "openPermissions":
         guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"),
@@ -33,6 +34,7 @@ func action(_ action: UnsafePointer<CChar>, _ identifier: UnsafePointer<CChar>) 
         if voice.hotkey == nil { return -2 }
     case "disable": voice.enable(false)
     case "reset":
+        voice.recordingShortcut = false
         if voice.stream?.id.isEmpty == false { voice.finish("cancel", "") }
     case "start": voice.start(id, nil)
     case "stop": if voice.stream?.id == id { voice.stream?.stop() }
@@ -120,6 +122,54 @@ private struct Target {
     }
 }
 
+// USB physical key names from KeyboardEvent.code mapped to macOS virtual keys.
+private struct HotKey: Equatable {
+    let code: UInt32
+    let modifiers: UInt32
+    static let codes: [String: UInt32] = [
+        "KeyA": 0, "KeyS": 1, "KeyD": 2, "KeyF": 3, "KeyH": 4, "KeyG": 5,
+        "KeyZ": 6, "KeyX": 7, "KeyC": 8, "KeyV": 9, "KeyB": 11, "KeyQ": 12,
+        "KeyW": 13, "KeyE": 14, "KeyR": 15, "KeyY": 16, "KeyT": 17,
+        "Digit1": 18, "Digit2": 19, "Digit3": 20, "Digit4": 21, "Digit6": 22,
+        "Digit5": 23, "Equal": 24, "Digit9": 25, "Digit7": 26, "Minus": 27,
+        "Digit8": 28, "Digit0": 29, "BracketRight": 30, "KeyO": 31, "KeyU": 32,
+        "BracketLeft": 33, "KeyI": 34, "KeyP": 35, "Enter": 36, "KeyL": 37,
+        "KeyJ": 38, "Quote": 39, "KeyK": 40, "Semicolon": 41, "Backslash": 42,
+        "Comma": 43, "Slash": 44, "KeyN": 45, "KeyM": 46, "Period": 47,
+        "Tab": 48, "Space": 49, "Backquote": 50, "Backspace": 51, "Escape": 53,
+        "F17": 64, "F18": 79, "F19": 80, "F20": 90, "F5": 96, "F6": 97,
+        "F7": 98, "F3": 99, "F8": 100, "F9": 101, "F11": 103, "F13": 105,
+        "F16": 106, "F14": 107, "F10": 109, "F12": 111, "F15": 113, "Home": 115,
+        "PageUp": 116, "Delete": 117, "F4": 118, "End": 119, "F2": 120,
+        "PageDown": 121, "F1": 122, "ArrowLeft": 123, "ArrowRight": 124,
+        "ArrowDown": 125, "ArrowUp": 126
+    ]
+
+    init?(_ combo: String) {
+        var parts = combo.components(separatedBy: "+")
+        guard let key = parts.popLast(), let code = Self.codes[key] else { return nil }
+        var mask = 0
+        for part in parts {
+            switch part {
+            case "Control": mask |= controlKey
+            case "Alt": mask |= optionKey
+            case "Shift": mask |= shiftKey
+            case "Meta": mask |= cmdKey
+            default: return nil
+            }
+        }
+        self.code = code
+        modifiers = UInt32(mask)
+    }
+
+    func register(_ id: UInt32) -> EventHotKeyRef? {
+        var ref: EventHotKeyRef?
+        RegisterEventHotKey(code, modifiers, EventHotKeyID(signature: Voice.signature, id: id),
+                            GetApplicationEventTarget(), 0, &ref)
+        return ref
+    }
+}
+
 private final class Voice: NSObject {
     static let signature: OSType = 0x534F4C56
     var callback: Callback?
@@ -191,16 +241,54 @@ private final class Voice: NSObject {
         if delete { enable(false) }
     }
 
+    var recordingShortcut = false
+    private var trigger = HotKey("Control+Alt+KeyD")!
+    private var cancelKey = HotKey("Escape")!
+    private var cancelHint = "Esc"
+
+    func bindings(_ json: String) -> Int32 {
+        guard stream == nil else { return -4 }
+        guard let data = try? JSONDecoder().decode([String: String].self, from: Data(json.utf8)),
+              let next = HotKey(data["toggle"] ?? ""), let cancel = HotKey(data["cancel"] ?? ""),
+              next != cancel else { return -2 }
+        // Register before releasing the previous shortcut so conflicts are reversible.
+        if UserDefaults.standard.bool(forKey: "dictationHotkey"), next != trigger || hotkey == nil {
+            guard let replacement = next.register(1) else {
+                if hotkey == nil {
+                    // Preserve the saved choice on startup, even if another app
+                    // claimed it while SoloLab was closed.
+                    trigger = next
+                    cancelKey = cancel
+                    cancelHint = data["hint"] ?? ""
+                    UserDefaults.standard.set(false, forKey: "dictationHotkey")
+                    show("听写快捷键被占用，请在设置中更换", brief: true)
+                }
+                return -2
+            }
+            if let hotkey { UnregisterEventHotKey(hotkey) }
+            hotkey = replacement
+        }
+        trigger = next
+        cancelKey = cancel
+        cancelHint = data["hint"] ?? ""
+        return 0
+    }
+
     func enable(_ enabled: Bool) {
-        if let hotkey { UnregisterEventHotKey(hotkey); self.hotkey = nil }
         if enabled {
-            RegisterEventHotKey(UInt32(kVK_ANSI_D), UInt32(controlKey | optionKey),
-                EventHotKeyID(signature: Self.signature, id: 1), GetApplicationEventTarget(), 0, &hotkey)
-        } else if target != nil { finish("cancel", "") }
+            if hotkey == nil { hotkey = trigger.register(1) }
+        } else {
+            if let hotkey { UnregisterEventHotKey(hotkey); self.hotkey = nil }
+            if target != nil { finish("cancel", "") }
+        }
         UserDefaults.standard.set(hotkey != nil, forKey: "dictationHotkey")
     }
 
     func toggle() {
+        if recordingShortcut {
+            callback?("", "shortcut", "")
+            return
+        }
         if let stream { stream.stop(); return }
         guard AXIsProcessTrusted(), let target = Target() else {
             show("请检查辅助功能权限，并聚焦普通输入框", brief: true); return
@@ -220,15 +308,19 @@ private final class Voice: NSObject {
         target = destination
         let session = Stream(id: id, key: key)
         stream = session
-        RegisterEventHotKey(UInt32(kVK_Escape), 0, EventHotKeyID(signature: Self.signature, id: 2),
-                            GetApplicationEventTarget(), 0, &escape)
+        escape = cancelKey.register(2)
+        if escape == nil && destination != nil {
+            finish("error", "取消听写快捷键被占用，请在设置中更换")
+            return
+        }
         session.update = { [weak session] phase, text in
             guard let session, self.stream === session else { return }
             switch phase {
             case "recording", "transcribing":
                 if destination == nil && text.isEmpty { self.callback?(id, phase, "") }
+                let hint = self.escape == nil ? "" : "     \(self.cancelHint) 取消"
                 self.show(phase == "transcribing" ? "正在转写…" :
-                    (text.isEmpty ? "●  正在听写     Esc 取消" : "●  " + text))
+                    (text.isEmpty ? "●  正在听写" + hint : "●  " + text))
             default: self.finish(phase, text)
             }
         }

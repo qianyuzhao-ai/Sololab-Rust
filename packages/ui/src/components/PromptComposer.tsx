@@ -151,6 +151,7 @@ export function PromptComposer(props: PromptComposerProps) {
   }
   return (
     <div
+      data-message-search-scope=""
       className={`${conversationColumn} @container flex flex-col gap-2`}
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes("Files")) {

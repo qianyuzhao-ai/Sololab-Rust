@@ -1,3 +1,4 @@
+import { matchesKey } from "../../shortcuts";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, Quote, Search, X } from "lucide-react";
 import { Button } from "../../ai-elements/ui/button";
@@ -22,12 +23,14 @@ export function ReadingTools({
   const [count, setCount] = useState(0);
   useEffect(() => {
     function keyboard(e: KeyboardEvent) {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f") {
+      if (e.defaultPrevented || e.isComposing || document.querySelector('[role="dialog"]')) return;
+      if (matchesKey("find", e)) {
         e.preventDefault();
         open(true);
         requestAnimationFrame(() => field.current?.select());
       }
-      if (e.key === "Escape") {
+      if (matchesKey("closeFind", e) && (field.current || root.current?.contains(e.target as Node))) {
+        if (field.current) e.preventDefault();
         open(false);
         setSelection(undefined);
       }
@@ -80,6 +83,7 @@ export function ReadingTools({
   return (
     <div
       ref={root}
+      data-message-search-scope=""
       className="relative flex min-h-0 flex-1 flex-col [&_[data-search-hit]]:rounded-lg [&_[data-search-hit]]:ring-2 [&_[data-search-hit]]:ring-ring"
     >
       {opened && (
@@ -96,8 +100,12 @@ export function ReadingTools({
               select(0);
             }}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.nativeEvent.isComposing && count)
-                select((index + (e.shiftKey ? -1 : 1) + count) % count);
+              if (e.nativeEvent.isComposing || !count) return;
+              const previous = matchesKey("previous", e);
+              if (previous || matchesKey("next", e)) {
+                e.preventDefault();
+                select((index + (previous ? -1 : 1) + count) % count);
+              }
             }}
           />
           <span className="font-mono text-xs text-muted-foreground">
