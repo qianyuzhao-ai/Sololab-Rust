@@ -88,6 +88,7 @@ export function PromptComposer(props: PromptComposerProps) {
     updateQueue,
   } = props;
   const { text, files } = draft;
+  const composerRef = useRef<HTMLDivElement>(null);
   const editor = useRef<Editor>(null);
   const picker = useRef<HTMLInputElement>(null);
   const [drag, dragging] = useState(false);
@@ -151,8 +152,19 @@ export function PromptComposer(props: PromptComposerProps) {
       .insertContent({ type: "text", text: value })
       .run();
   }
+  useEffect(() => {
+    const el = composerRef.current;
+    if (!el) return;
+    const onInsert = (event: Event) => {
+      const value = (event as CustomEvent<string>).detail;
+      if (typeof value === "string" && value) insert(value);
+    };
+    el.addEventListener("sololab:dictate-insert", onInsert);
+    return () => el.removeEventListener("sololab:dictate-insert", onInsert);
+  }, []);
   return (
     <div
+      ref={composerRef}
       data-message-search-scope=""
       data-prompt-composer=""
       className={`${conversationColumn} @container flex flex-col gap-2`}

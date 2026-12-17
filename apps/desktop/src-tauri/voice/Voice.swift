@@ -36,7 +36,9 @@ func action(_ action: UnsafePointer<CChar>, _ identifier: UnsafePointer<CChar>) 
     case "reset":
         voice.recordingShortcut = false
         if voice.stream?.id.isEmpty == false { voice.finish("cancel", "") }
-    case "start": voice.start(id, nil)
+    case "start": voice.start(id, nil, showHud: false)
+    case "startHud": voice.start(id, nil, showHud: true)
+    case "copyFallback": voice.promptCopyFallback(id)
     case "stop": if voice.stream?.id == id { voice.stream?.stop() }
     case "cancel": if voice.stream?.id == id { voice.finish("cancel", "") }
     default: break
@@ -296,6 +298,7 @@ private final class Voice: NSObject {
     private var escape: EventHotKeyRef?
     var stream: Stream?
     private var target: Target?
+    private var showHud = false
     private var configuring = false
     private let hud = VoiceHud()
 
@@ -392,69 +395,89 @@ private final class Voice: NSObject {
         case .blocked(let message):
             showWarning(message, brief: true)
         case .external:
-            do { start("", try Target(app)) }
+            do { start("", try Target(app), showHud: true) }
             catch { showWarning((error as? FocusError ?? .missing).rawValue, brief: true) }
         }
     }
 
-    func start(_ id: String, _ destination: Target?) {
+    func start(_ id: String, _ destination: Target?, showHud: Bool) {
         guard stream == nil, !configuring else {
-            callback?(id, "error", "已有听写会话"); return
+            if showHud { showWarning("已有听写会话", brief: true) }
+            callback?(id, "error", "已有听写会话")
+            return
         }
         guard let key = Key.load() else {
             let message = "请在 SoloLab 设置 → 语音输入中配置 Gemini 密钥"
-            if destination == nil { callback?(id, "error", message) } else { showWarning(message, brief: true) }
+            if showHud { showWarning(message, brief: true) }
+            if destination == nil { callback?(id, "error", message) }
             return
         }
         target = destination
+        self.showHud = showHud
         let session = Stream(id: id, key: key)
         stream = session
         escape = cancelKey.register(2)
-        if escape == nil && destination != nil {
+        if escape == nil && showHud {
             finish("error", "取消听写快捷键被占用，请在设置中更换")
             return
         }
         session.onLevel = { [weak self, weak session] level in
             guard let self, let session, self.stream === session else { return }
-            if destination == nil {
-                self.callback?(id, "level", String(format: "%.3f", level))
-            } else {
+            if self.showHud {
                 self.hud.setLevel(level)
+            } else {
+                self.callback?(id, "level", String(format: "%.3f", level))
             }
         }
         session.update = { [weak self, weak session] phase, text in
             guard let self, let session, self.stream === session else { return }
             switch phase {
             case "recording", "transcribing":
-                if destination == nil {
-                    self.callback?(id, phase, text)
-                } else if phase == "transcribing" {
-                    self.hud.show(.transcribing)
-                } else if text.isEmpty {
-                    let hint = self.escape == nil ? "" : self.cancelHint
-                    self.hud.show(.listening(cancelHint: hint))
+                if self.showHud {
+                    if phase == "transcribing" {
+                        self.hud.show(.transcribing)
+                    } else if text.isEmpty {
+                        let hint = self.escape == nil ? "" : self.cancelHint
+                        self.hud.show(.listening(cancelHint: hint))
+                    } else {
+                        self.hud.show(.preview(text: text))
+                    }
                 } else {
-                    self.hud.show(.preview(text: text))
+                    self.callback?(id, phase, text)
                 }
             default: self.finish(phase, text)
             }
         }
-        if destination == nil {
-            callback?(id, "starting", "")
-        } else {
+        if showHud {
             hud.show(.waking)
+        } else {
+            callback?(id, "starting", "")
         }
         session.start()
+    }
+
+    func promptCopyFallback(_ text: String) {
+        let alert = NSAlert()
+        alert.messageText = "输入焦点已改变或不支持写入"
+        alert.informativeText = text
+        alert.addButton(withTitle: "复制文字")
+        alert.addButton(withTitle: "放弃")
+        if alert.runModal() == .alertFirstButtonReturn {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text, forType: .string)
+        }
     }
 
     func finish(_ phase: String, _ text: String) {
         guard let session = stream else { return }
         let destination = target
+        let usedHud = showHud
         target = nil
+        showHud = false
         stream = nil
         session.close()
         if let escape { UnregisterEventHotKey(escape); self.escape = nil }
-        if let destination {
+        if usedHud {
             if phase == "error" {
                 if isWarningMessage(text) {
                     showWarning(text, brief: true)
@@ -464,17 +487,13 @@ private final class Voice: NSObject {
             } else {
                 hud.hide()
             }
+        }
+        if let destination {
             if phase == "final" && !destination.insert(text) {
-                let alert = NSAlert()
-                alert.messageText = "输入焦点已改变或不支持写入"
-                alert.informativeText = text
-                alert.addButton(withTitle: "复制文字")
-                alert.addButton(withTitle: "放弃")
-                if alert.runModal() == .alertFirstButtonReturn {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(text, forType: .string)
-                }
+                promptCopyFallback(text)
             }
-        } else { callback?(session.id, phase, text) }
+        } else {
+            callback?(session.id, phase, text)
+        }
     }
 }
