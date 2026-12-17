@@ -380,22 +380,12 @@ export function Sidebar({
         >
           <CliBrandLogo provider={session.provider} size={14} />
           <span className="truncate">{session.title}</span>
-          {(waiting || session.runningTurn || session.live) && (
+          {(waiting || session.runningTurn) && (
             <span
-              title={
-                waiting
-                  ? "等待权限审批"
-                  : session.runningTurn
-                    ? "执行中"
-                    : "ACP 在线"
-              }
+              title={waiting ? "等待权限审批" : "执行中"}
               className={cn(
                 "absolute right-[13px] size-1.5 rounded-full group-hover/session:hidden group-focus-within/session:hidden",
-                waiting
-                  ? "bg-status-warning"
-                  : session.runningTurn
-                    ? "bg-status-progress"
-                    : "bg-status-success",
+                waiting ? "bg-status-warning" : "bg-status-progress",
               )}
             />
           )}
