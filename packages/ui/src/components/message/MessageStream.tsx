@@ -71,7 +71,7 @@ export function MessageStream({
   );
   return (
     <ReadingTools onQuote={onQuote}>
-      <ConversationStream navigation={navigation}>
+      <ConversationStream navigation={navigation} running={running} watchKey={turns.at(-1)?.id}>
         {turns.map((turn, index) => {
           const latest = index === turns.length - 1;
           const live = Boolean(latest && running);
