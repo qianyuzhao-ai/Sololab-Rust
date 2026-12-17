@@ -134,11 +134,6 @@ export function MessageStream({
                     .some((g) => g.type === "process");
                 return (
                   <div key={e.id}>
-                    {progress && (
-                      <p className="mb-1.5 text-xs font-medium text-muted-foreground">
-                        进度更新
-                      </p>
-                    )}
                     <MarkdownContent
                       completedAt={e.completedAt}
                       text={e.text}
