@@ -21,3 +21,6 @@ npm-debug.log*
 .vscode/*
 !.vscode/extensions.json
 !.vscode/settings.json
+
+# Local macOS signing identity
+/apps/desktop/src-tauri/tauri.macos.conf.json
