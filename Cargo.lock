@@ -2758,6 +2758,7 @@ dependencies = [
  "chrono",
  "dirs 6.0.0",
  "nix",
+ "objc2",
  "objc2-app-kit",
  "objc2-foundation",
  "objc2-web-kit",

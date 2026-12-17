@@ -5,15 +5,28 @@ import { createRoot } from "react-dom/client";
 import { TooltipProvider } from "@sololab/ui";
 import "@sololab/ui/tokens.css";
 import "./desktop.css";
+import { UsagePanel } from "./views/usage/UsagePanel";
 import { App } from "./App";
 import { installOverlayScrollbars } from "./scrollbars";
 
-installOverlayScrollbars();
+const tray = location.hash === "#usage";
+if (tray) {
+  document.documentElement.dataset.theme = "dark";
+  document.documentElement.classList.add("usage-window", "dark");
+} else installOverlayScrollbars();
 
 // Suppress the WebView menu without blocking the sidebar's React handlers.
-document.addEventListener("contextmenu", (event) => event.preventDefault(), true);
+document.addEventListener(
+  "contextmenu",
+  (event) => event.preventDefault(),
+  true,
+);
 
-if ("__TAURI_INTERNALS__" in window && navigator.platform.startsWith("Mac")) {
+if (
+  !tray &&
+  "__TAURI_INTERNALS__" in window &&
+  navigator.platform.startsWith("Mac")
+) {
   const root = document.documentElement;
   root.classList.add("mac-vibrancy");
   // Resize can fire before AppKit has left fullscreen. Native notifications
@@ -33,7 +46,7 @@ if ("__TAURI_INTERNALS__" in window && navigator.platform.startsWith("Mac")) {
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <TooltipProvider delayDuration={250}>
-      <App />
+      {tray ? <UsagePanel /> : <App />}
     </TooltipProvider>
   </StrictMode>,
 );

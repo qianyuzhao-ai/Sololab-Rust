@@ -1,3 +1,4 @@
+import { listen } from "@tauri-apps/api/event";
 import { useEffect, useState } from "react";
 import { NativeMenuContext } from "@sololab/ui";
 import { SettingsDialog } from "./views/SettingsDialog";
@@ -16,9 +17,14 @@ export function App() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [doctorOpen, setDoctorOpen] = useState(false);
 
-  const [settings, setSettings] = useState<"appearance" | "health" | null>(
+  const [settings, setSettings] = useState<"appearance" | "health" | "usage" | null>(
     null,
   );
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    const off = listen("usage-settings", () => setSettings("usage"));
+    return () => { void off.then((dispose) => dispose()); };
+  }, []);
   const [notice, setNotice] = useState<{
     text: string;
     undo: string[];
@@ -176,6 +182,7 @@ export function App() {
         )}
         {settings && (
           <SettingsDialog
+            key={settings}
             initial={settings}
             archive={{
               sessions: wb.archivedSessions,

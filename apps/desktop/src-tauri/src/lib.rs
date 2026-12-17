@@ -5,6 +5,9 @@ mod fullscreen;
 mod message_image;
 mod project_context;
 mod terminal;
+mod usage;
+#[cfg(target_os = "macos")]
+mod usage_tray;
 
 use commands::*;
 use std::sync::Arc;
@@ -51,7 +54,15 @@ pub fn run() {
 
     tauri::Builder::default()
         .manage(host_state)
+        .manage(usage::Cache::default())
         .manage(terminal::Terminals::default())
+        .on_window_event(|window, event| {
+            if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
+                if let Some(panel) = window.get_webview_window("usage") {
+                    let _ = panel.destroy();
+                }
+            }
+        })
         .on_page_load(|webview, payload| {
             if webview.label() == "main"
                 && matches!(payload.event(), tauri::webview::PageLoadEvent::Started)
@@ -63,6 +74,12 @@ pub fn run() {
         .setup(move |app| {
             #[cfg(target_os = "macos")]
             fullscreen::observe(app)?;
+            #[cfg(target_os = "macos")]
+            if let Err(error) = usage_tray::setup(app) {
+                tracing::warn!(%error, "Could not create usage tray");
+            } else {
+                usage::prefetch(app.handle());
+            }
             let app_handle = app.handle().clone();
             let mut rx = session_mgr_for_events.subscribe();
             tauri::async_runtime::spawn(async move {
@@ -82,6 +99,9 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            usage::read_usage,
+            usage::open_usage_settings,
+            usage::hide_usage_panel,
             browser::browser_action,
             terminal::open_terminal,
             terminal::read_terminal,

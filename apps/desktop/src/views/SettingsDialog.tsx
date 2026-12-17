@@ -1,6 +1,8 @@
+import { UsageSettings } from "./usage/UsageSettings";
 import { useState } from "react";
 import {
   Archive,
+  ChartNoAxesColumn,
   Check,
   ChevronDown,
   Monitor,
@@ -31,7 +33,7 @@ import {
   type ArchivedSessionsProps,
 } from "./ArchivedSessions";
 
-type Tab = "appearance" | "health" | "archive";
+type Tab = "appearance" | "health" | "archive" | "usage";
 const themes = [
   ["system", "跟随系统", Monitor],
   ["light", "浅色", Sun],
@@ -130,6 +132,14 @@ export function SettingsDialog({
       keywords:
         "CLI ACP 模型 默认 " + agents.map((a) => a.displayName).join(" "),
     },
+    {
+      id: "usage",
+      group: "工作区",
+      label: "用量统计",
+      description: "查看本地 CLI 用量与订阅额度。",
+      icon: ChartNoAxesColumn,
+      keywords: "CLI Token 模型 订阅 额度 费用 Codex Antigravity Grok Pi",
+    },
   ] as const;
   const matches = nav.filter((n) =>
     (n.label + n.group + n.keywords)
@@ -145,7 +155,7 @@ export function SettingsDialog({
         if (!o) onClose();
       }}
     >
-      <DialogContent className="flex h-[min(484px,90vh)] w-[800px] overflow-hidden rounded-[18px] bg-oreo-base">
+      <DialogContent className={cn("flex overflow-hidden rounded-[18px] bg-oreo-base", tab === "usage" ? "h-[min(674px,94vh)] w-[940px]" : "h-[min(484px,90vh)] w-[800px]")}>
         <aside className="w-[215px] shrink-0 border-r border-oreo-border-subtle bg-oreo-elevated px-3 py-3.5">
           <label className="flex h-[35px] items-center gap-2 rounded-[9px] border border-oreo-border bg-oreo-surface px-2.5 shadow-sm">
             <Search size={16} className="shrink-0 text-oreo-tertiary" />
@@ -163,11 +173,11 @@ export function SettingsDialog({
               }}
             />
           </label>
-          {matches.map(({ id, label, group, icon: Icon }) => (
+          {matches.map(({ id, label, group, icon: Icon }, index) => (
             <div key={id}>
-              <div className="mt-6 mb-2 px-2 text-xs text-oreo-tertiary">
+              {matches[index - 1]?.group !== group && <div className="mt-6 mb-2 px-2 text-xs text-oreo-tertiary">
                 {group}
-              </div>
+              </div>}
               <button
                 onClick={() => {
                   setTab(id);
@@ -189,7 +199,11 @@ export function SettingsDialog({
             <p className="p-3 text-xs text-oreo-secondary">未找到设置</p>
           )}
         </aside>
-        <section className="min-w-0 flex-1 overflow-y-auto px-10 py-9 text-[13px]">
+        {tab === "usage" ? <section className="min-w-0 flex-1 overflow-y-auto">
+          <DialogTitle className="sr-only">用量统计</DialogTitle>
+          <DialogDescription className="sr-only">查看本地 CLI 用量与订阅额度。</DialogDescription>
+          <UsageSettings />
+        </section> : <section className="min-w-0 flex-1 overflow-y-auto px-10 py-9 text-[13px]">
           <DialogTitle className="text-[22px]">
             {agent ? "添加 ACP" : currentTab?.label}
           </DialogTitle>
@@ -468,7 +482,7 @@ export function SettingsDialog({
               </button>
             </>
           )}
-        </section>
+        </section>}
       </DialogContent>
     </Dialog>
   );
