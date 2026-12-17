@@ -1,13 +1,3 @@
-import { useState } from "react";
-import { Button } from "../../ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "../../ui/dialog";
 import { modeLabel } from "./modeLabel";
 import { buildModelMenu } from "./modelMenu";
 import type { PromptComposerProps } from "../PromptComposer";
@@ -165,7 +155,6 @@ export function ModeSelector({
   loadingOptions,
   optionsError,
 }: PromptComposerProps) {
-  const [confirmAccess, setConfirmAccess] = useState(false);
   const isAgy = provider === "agy";
   const activeMode = modes.find((m) => m.id === currentModeId) ?? modes[0];
   return (
@@ -188,11 +177,7 @@ export function ModeSelector({
           label: modeLabel(mode.name),
           checked: mode.id === activeMode?.id,
           action: () => {
-            if (isAgy && mode.id === agyFullAccess) {
-              if (currentModeId !== agyFullAccess) setConfirmAccess(true);
-            } else {
-              onSelectMode(mode.id);
-            }
+            if (mode.id !== currentModeId) onSelectMode(mode.id);
           },
         }))}
       >
@@ -214,32 +199,6 @@ export function ModeSelector({
           </span>
         </button>
       </ActionMenu>
-      <Dialog open={confirmAccess} onOpenChange={setConfirmAccess}>
-        <DialogContent className="max-w-sm">
-          <DialogHeader>
-            <DialogTitle>为当前会话开启完全访问？</DialogTitle>
-            <DialogDescription className="leading-5">
-              Antigravity 将关闭内置沙箱，自动批准文件修改、终端命令和 MCP 工具调用。请仅在可信的隔离环境中使用。
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setConfirmAccess(false)}>
-              取消
-            </Button>
-            <Button
-              type="button"
-              variant="destructive"
-              disabled={disabled || running || !isAgy}
-              onClick={() => {
-                setConfirmAccess(false);
-                onSelectMode(agyFullAccess);
-              }}
-            >
-              开启完全访问
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }
