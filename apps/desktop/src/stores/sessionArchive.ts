@@ -1,19 +1,10 @@
 import { providerKey } from "@sololab/ui";
 import type { AcpSessionInfo, AgentProviderId } from "@sololab/shared-types";
 import type { SessionViewModel } from "./workbenchStore";
+export { canArchiveSession as canArchive } from "./workspaceRemoval";
 
 export function sessionKey(provider: AgentProviderId, id: string) {
   return JSON.stringify([providerKey(provider), id]);
-}
-
-export function canArchive(session: SessionViewModel) {
-  return (
-    typeof session.provider === "string" &&
-    !!session.acpSessionId &&
-    !session.starting &&
-    !session.runningTurn &&
-    !session.pendingPermissions.length
-  );
 }
 
 const prefix = "sololab-hidden-session:";

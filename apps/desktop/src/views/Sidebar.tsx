@@ -2,6 +2,7 @@ import { usePaneWidth } from "./usePaneWidth";
 import {
   useContext,
   useEffect,
+  useRef,
   useState,
   type CSSProperties,
   type FormEvent,
@@ -61,7 +62,8 @@ export interface SidebarProps {
   onStartNewChat: () => void;
   onPickWorkspace: () => void;
   onAddWorkspacePath: (path: string) => Promise<unknown>;
-  onRemoveWorkspace: (workspaceId: string) => void;
+  onRequestArchiveWorkspace: (workspace: WorkspaceProject) => void;
+  onRequestRemoveWorkspace: (workspace: WorkspaceProject) => void;
   onCreateSession: (workspaceId: string) => void;
   onRenameSession: (session: SessionViewModel) => void;
   onSelectSession: (sessionId: string | null) => void;
@@ -141,7 +143,8 @@ export function Sidebar({
   onStartNewChat,
   onPickWorkspace,
   onAddWorkspacePath,
-  onRemoveWorkspace,
+  onRequestArchiveWorkspace,
+  onRequestRemoveWorkspace,
   onCreateSession,
   onSelectSession,
   onRenameSession,
@@ -195,6 +198,19 @@ export function Sidebar({
     }
     savePins(next);
   }
+
+  const seenWorkspaces = useRef(new Set<string>());
+  useEffect(() => {
+    const current = new Set(workspaces.map((ws) => ws.id));
+    if (pins.size && seenWorkspaces.current.size) {
+      const next = new Set(pins);
+      for (const id of seenWorkspaces.current) {
+        if (!current.has(id)) next.delete(id);
+      }
+      if (next.size !== pins.size) savePins(next);
+    }
+    seenWorkspaces.current = current;
+  }, [workspaces, pins]);
 
   useEffect(() => {
     if (!pins.size) return;
@@ -297,7 +313,6 @@ export function Sidebar({
   function projectActions(ws: WorkspaceProject): MenuEntry[] {
     const rows = sessions.filter((s) => s.workspaceId === ws.id);
     const eligible = rows.filter(canArchive);
-    const skipped = rows.length - eligible.length;
     const nativeSeparator = showNativeMenu ? [null] : [];
     return [
       pinMenuItem(ws.id),
@@ -309,40 +324,17 @@ export function Sidebar({
         icon: ArchiveIcon,
         action:
           !archiveBusy && eligible.length
-            ? () => {
-                const note = skipped
-                  ? "另有 " + skipped + " 个忙碌或不支持的会话将跳过。"
-                  : "";
-                if (
-                  window.confirm(
-                    "归档「" +
-                      ws.name +
-                      "」下的 " +
-                      eligible.length +
-                      " 个会话？" +
-                      note +
-                      "\nCodex 会同步原生归档，其他 CLI 仅在 SoloLab 中隐藏。",
-                  )
-                ) {
-                  onArchive(eligible.map((s) => s.id));
-                }
-              }
+            ? () => onRequestArchiveWorkspace(ws)
             : undefined,
       },
       null,
       {
         label: "移除项目",
         icon: XIcon,
-        action: () => {
-          if (
-            window.confirm(
-              `移除「${ws.name}」？会话将移至最近，CLI 历史和本地文件都会保留。`,
-            )
-          ) {
-            if (pins.has(ws.id)) togglePin(ws.id);
-            onRemoveWorkspace(ws.id);
-          }
-        },
+        title: rows.length
+          ? `需先归档该项目下的 ${rows.length} 个对话`
+          : undefined,
+        action: () => onRequestRemoveWorkspace(ws),
       },
     ];
   }

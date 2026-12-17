@@ -4,6 +4,7 @@ import { NativeMenuContext } from "@sololab/ui";
 import { SettingsDialog } from "./views/SettingsDialog";
 import { isTauriRuntime, tauriBridge } from "./bridge/tauriBridge";
 import { RenameSessionDialog } from "./views/RenameSessionDialog";
+import { ProjectActionDialog } from "./views/ProjectActionDialog";
 import { useWorkbenchController, type SessionViewModel } from "./stores/workbenchStore";
 import { readMenuStyle, saveMenuStyle, showNativeMenu } from "./bridge/menu";
 import { Startup } from "./views/Startup";
@@ -17,7 +18,14 @@ export function App() {
   const [menuStyle, setMenuStyle] = useState(readMenuStyle);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [renaming, setRenaming] = useState<SessionViewModel>();
+  const [projectDialog, setProjectDialog] = useState<{
+    mode: "remove" | "archive";
+    workspaceId: string;
+  }>();
   const [doctorOpen, setDoctorOpen] = useState(false);
+  const dialogProject = projectDialog
+    ? wb.workspaces.find((ws) => ws.id === projectDialog.workspaceId)
+    : undefined;
 
   const [settings, setSettings] = useState<"appearance" | "health" | "usage" | null>(
     null,
@@ -87,7 +95,12 @@ export function App() {
           syncError={wb.syncError}
           onSettings={() => setSettings("appearance")}
           onPickWorkspace={() => void openProject()}
-          onRemoveWorkspace={(id) => void wb.removeWorkspace(id)}
+          onRequestArchiveWorkspace={(ws) =>
+            setProjectDialog({ mode: "archive", workspaceId: ws.id })
+          }
+          onRequestRemoveWorkspace={(ws) =>
+            setProjectDialog({ mode: "remove", workspaceId: ws.id })
+          }
           onSelectSession={wb.selectSession}
           onRenameSession={setRenaming}
           onStartNewChat={() => wb.newChat(null)}
@@ -137,7 +150,7 @@ export function App() {
           />
 
           <Inspector
-            browserObscured={!!settings || doctorOpen || !!renaming}
+            browserObscured={!!settings || doctorOpen || !!renaming || !!dialogProject}
             onBrowserTitle={wb.setBrowserTitle}
             onOpenBrowser={wb.openBrowserTab}
             fileChanges={wb.activeSession?.fileChanges ?? []}
@@ -158,7 +171,7 @@ export function App() {
           />
         </div>
 
-        {!settings && (notice || wb.archiveBusy) && (
+        {!settings && !dialogProject && (notice || wb.archiveBusy) && (
           <div
             role="status"
             className="fixed bottom-5 left-1/2 z-50 flex max-w-[70vw] -translate-x-1/2 items-center gap-3 rounded-xl border border-oreo-border bg-oreo-surface px-4 py-2.5 text-[13px] shadow-lg"
@@ -191,6 +204,26 @@ export function App() {
             custom={wb.hasCustomTitle(renaming)}
             onSave={(value) => wb.renameSession(renaming, value)}
             onClose={() => setRenaming(undefined)}
+          />
+        )}
+        {projectDialog && dialogProject && (
+          <ProjectActionDialog
+            mode={projectDialog.mode}
+            project={dialogProject}
+            sessions={wb.orderedSessions}
+            archivedSessions={wb.archivedSessions}
+            archiveBusy={wb.archiveBusy}
+            onArchiveInPlace={(ids) => wb.changeArchive(ids, true)}
+            onConfirmArchiveAll={(ids) => void archive(ids, true)}
+            onConfirmRemove={async (id) => {
+              await wb.removeWorkspace(id);
+              setNotice({
+                text: `已移除项目「${dialogProject.name}」`,
+                undo: [],
+                error: false,
+              });
+            }}
+            onClose={() => setProjectDialog(undefined)}
           />
         )}
         {settings && (

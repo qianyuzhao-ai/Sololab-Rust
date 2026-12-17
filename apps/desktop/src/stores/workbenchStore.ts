@@ -1,6 +1,7 @@
 import { useSessionTitles } from "./useSessionTitles";
 import { streamFrames } from "./streamFrames";
 import { archiveTime, canArchive, setHidden } from "./sessionArchive";
+import { workspaceActiveSessions } from "./workspaceRemoval";
 import { useChatOptions } from "./useChatOptions";
 import {
   useCallback,
@@ -1194,6 +1195,8 @@ export function useWorkbenchController(bridge: HostBridge) {
   const [state, dispatch] = useReducer(reducer, initialState);
   const options = useChatOptions(bridge, state.agents);
   const navigation = useRef(0);
+  const latestSessions = useRef(state.sessions);
+  latestSessions.current = state.sessions;
   const archiveLocks = useRef(new Set<string>());
   const codexRevision = useRef(0);
   const [archiveBusy, setArchiveBusy] = useState(false);
@@ -1386,6 +1389,18 @@ export function useWorkbenchController(bridge: HostBridge) {
 
   const removeWorkspace = useCallback(
     async (workspaceId: string) => {
+      if (archiveLocks.current.size) {
+        throw new Error("正在处理归档操作，请稍后再移除项目");
+      }
+      const remaining = workspaceActiveSessions(
+        Object.values(latestSessions.current),
+        workspaceId,
+      );
+      if (remaining.length) {
+        throw new Error(
+          `该项目下还有 ${remaining.length} 个未归档对话，请全部归档后再移除`,
+        );
+      }
       await bridge.removeWorkspace(workspaceId);
       dispatch({ type: "REMOVE_WORKSPACE", workspaceId });
     },
@@ -1469,8 +1484,6 @@ export function useWorkbenchController(bridge: HostBridge) {
     }
   }, [activeSession, restore]);
 
-  const latestSessions = useRef(state.sessions);
-  latestSessions.current = state.sessions;
   async function changeArchive(ids: string[], archived: boolean) {
     if (archiveLocks.current.size) throw new Error("正在处理其他归档请求");
     const done: string[] = [];
