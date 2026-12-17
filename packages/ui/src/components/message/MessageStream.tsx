@@ -1,8 +1,8 @@
 import { Fragment, useMemo, type ComponentProps } from "react";
 import { Shimmer } from "../../ai-elements/shimmer";
-import { Message, MessageContent } from "../../ai-elements/message";
 import type {
   PendingPermissionRequest,
+  PromptAttachment,
   StreamNoticeInfo,
 } from "@sololab/shared-types";
 import { ConversationStream } from "../ConversationStream";
@@ -15,14 +15,16 @@ import { StreamNoticeBanner } from "../StreamNoticeBanner";
 import { SystemStreamDivider } from "../SystemStreamDivider";
 import {
   groupTurns,
-  splitTurn,
+  timelineGroups,
   type MessageTurn,
   type TimelineEntry,
 } from "./turns";
 import { UserMessage } from "./UserMessage";
 import { ReadingTools } from "./ReadingTools";
+import { SubagentList } from "../SubagentProgressCard";
 import { Activity } from "./Activity";
-import { CompletedProcess } from "./CompletedProcess";
+import { ExecutionProcess, PlanCard } from "./ExecutionProcess";
+import { extractTurnNavItems } from "./CodingTurnNav";
 
 export interface MessageStreamProps {
   entries: TimelineEntry[];
@@ -32,7 +34,7 @@ export interface MessageStreamProps {
   terminals?: Record<string, TerminalLiveOutput>;
   permissions?: PendingPermissionRequest[];
   onQuote?: (text: string) => void;
-  onReuse?: (text: string) => void;
+  onResend?: (text: string, files: PromptAttachment[]) => Promise<boolean>;
   onJumpToDiff?: (path: string, changeId?: string | null) => void;
   onOpenTerminal?: (id: string) => void;
   onNotice?: (notice: StreamNoticeInfo) => void;
@@ -50,7 +52,7 @@ export function MessageStream({
   terminals,
   permissions,
   onQuote,
-  onReuse,
+  onResend,
   onJumpToDiff,
   onOpenTerminal,
   onNotice,
@@ -63,17 +65,32 @@ export function MessageStream({
     entries.flatMap((e) => (e.kind === "approval" ? [e.approvalId] : [])),
   );
   const turns = useMemo(() => groupTurns(entries), [entries]);
+  const navigation = useMemo(
+    () => extractTurnNavItems(turns, running, stopped),
+    [turns, running, stopped],
+  );
   return (
     <ReadingTools onQuote={onQuote}>
-      <ConversationStream>
+      <ConversationStream navigation={navigation}>
         {turns.map((turn, index) => {
           const latest = index === turns.length - 1;
-          const time = turn.createdAt ? new Date(turn.createdAt) : null;
-          const prior = turns[index - 1]?.createdAt;
-          const { visible, process } = splitTurn(
-            turn,
-            latest && (running || stopped),
+          const live = Boolean(latest && running);
+          const groups = timelineGroups(turn, live || (latest && stopped));
+          const first = turn.groups[0];
+          const plan =
+            first?.type === "entry" && first.entry.kind === "user"
+              ? first.entry.plan
+              : undefined;
+          const lastProcess = [...groups]
+            .reverse()
+            .find((g) => g.type === "process");
+          const answer = turn.groups.find(
+            (g) => g.type === "entry" && g.entry.id === turn.answer,
           );
+          const completedAt =
+            answer?.type === "entry" && answer.entry.kind === "assistant"
+              ? answer.entry.completedAt
+              : undefined;
           function renderGroup(
             group: MessageTurn["groups"][number],
           ): React.ReactNode {
@@ -98,35 +115,35 @@ export function MessageStream({
                     key={e.id}
                     entry={e}
                     loadImage={loadImage}
-                    onQuote={onQuote}
-                    onReuse={onReuse}
+                    onResend={onResend}
+                    disabled={running}
                   />
                 );
               case "assistant": {
                 const final = turn.answer === e.id;
+                const progress =
+                  !final ||
+                  groups
+                    .slice(groups.indexOf(group) + 1)
+                    .some((g) => g.type === "process");
                 return (
-                  <Fragment key={e.id}>
-                    {final && process.length > 0 && (
-                      <CompletedProcess
-                        startedAt={turn.createdAt}
-                        completedAt={e.completedAt}
-                      >
-                        {() => process.map(renderGroup)}
-                      </CompletedProcess>
+                  <div key={e.id}>
+                    {progress && (
+                      <p className="mb-1.5 text-xs font-medium text-muted-foreground">
+                        进度更新
+                      </p>
                     )}
                     <MarkdownContent
+                      completedAt={e.completedAt}
                       text={e.text}
                       loadImage={loadImage}
                       streaming={e.streaming}
                       stopped={e.stopped || (latest && final && stopped)}
-                      showActions={
-                        final && !turn.failed && !(latest && running)
-                      }
+                      showActions={!progress && !turn.failed && !live}
                       onClickFileRef={onJumpToDiff}
-                      onQuote={onQuote}
                       onResumeStopped={latest ? onResume : undefined}
                     />
-                  </Fragment>
+                  </div>
                 );
               }
               case "divider":
@@ -161,11 +178,9 @@ export function MessageStream({
                     />
                   );
                 return (
-                  <Message key={e.id} from="system">
-                    <MessageContent>
-                      {e.decision ?? "授权请求已失效"}
-                    </MessageContent>
-                  </Message>
+                  <p key={e.id} className="text-xs text-muted-foreground">
+                    {e.decision ?? "授权请求已失效"}
+                  </p>
                 );
               }
               case "question":
@@ -202,34 +217,79 @@ export function MessageStream({
             }
           }
           return (
-            <Fragment key={turn.id}>
-              {time &&
-                Number.isFinite(+time) &&
-                (!prior ||
-                  time.toDateString() !== new Date(prior).toDateString()) && (
-                  <SystemStreamDivider
-                    kind="timestamp"
-                    label={time.toLocaleString("zh-CN", {
-                      month: "long",
-                      day: "numeric",
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })}
-                  />
-                )}
-              {visible.map(renderGroup)}
+            <section
+              key={turn.id}
+              data-turn-id={turn.id}
+              className="min-w-0 shrink-0 scroll-mt-5"
+            >
+              <ol aria-label="对话时间线" className="flex flex-col gap-5">
+                {groups.map((group, i) => {
+                  if (group.type === "agents")
+                    return (
+                      <li key="agents">
+                        <SubagentList agents={group.agents} />
+                      </li>
+                    );
+                  if (group.type === "entry")
+                    return (
+                      <Fragment key={group.entry.id}>
+                        <li className="min-w-0">{renderGroup(group)}</li>
+                        {group.entry.kind === "user" &&
+                          !!plan?.length &&
+                          (live || !lastProcess) && (
+                            <li>
+                              <PlanCard entries={plan} running={live} />
+                            </li>
+                          )}
+                      </Fragment>
+                    );
+                  const main = group === lastProcess;
+                  const active =
+                    live &&
+                    main &&
+                    !groups
+                      .slice(i + 1)
+                      .some(
+                        (g) =>
+                          g.type === "entry" && g.entry.kind === "assistant",
+                      );
+                  return (
+                    <li key={group.id} className="min-w-0">
+                      <ExecutionProcess
+                        key={live ? "live" : "history"}
+                        parts={group.parts}
+                        startedAt={turn.createdAt}
+                        completedAt={main ? completedAt : undefined}
+                        running={active}
+                        plan={main && !live ? plan : undefined}
+                      >
+                        {() => group.parts.map(renderGroup)}
+                      </ExecutionProcess>
+                    </li>
+                  );
+                })}
+              </ol>
               {latest && stopped && !turn.answer && (
-                <Message from="system" role="status">
-                  <MessageContent>已停止生成</MessageContent>
-                </Message>
+                <p
+                  role="status"
+                  className="mt-4 text-[13px] text-muted-foreground"
+                >
+                  已停止生成
+                </p>
               )}
-              {latest &&
-                running &&
-                turn.groups.length === 1 &&
-                turn.groups[0].type === "entry" &&
-                turn.groups[0].entry.kind === "user" &&
-                !permissions?.length && <Shimmer>正在准备回复…</Shimmer>}
-            </Fragment>
+              {live && (
+                <p
+                  role="status"
+                  className="mt-4 w-fit text-[13px] text-muted-foreground"
+                >
+                  {permissions?.length ? (
+                    "等待审批"
+                  ) : (
+                    <Shimmer as="span">模型回复中</Shimmer>
+                  )}
+                </p>
+              )}
+            </section>
           );
         })}
         {onApprove &&

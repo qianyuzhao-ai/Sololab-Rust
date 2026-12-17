@@ -274,7 +274,7 @@ export function SessionStage({
                 .join("\n") + "\n\n",
             )
           }
-          onReuse={composer.append}
+          onResend={(text, files) => onSendPrompt(text, files, () => {})}
           stopped={activeSession.stopReason === "cancelled"}
         />
       )}
@@ -388,9 +388,6 @@ export function SessionStage({
           onSelectModel={draft ? options.selectModel : onChangeModel}
           onSelectProvider={onSelectProvider}
           onSelectThinkingEffort={onSelectThinkingEffort}
-          planEntries={
-            hasConversation ? (activeSession?.planEntries ?? []) : []
-          }
           provider={effectiveProvider}
           running={Boolean(activeSession?.runningTurn)}
           thinkingEffort={effectiveEffort}

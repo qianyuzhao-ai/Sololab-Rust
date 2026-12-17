@@ -1,35 +1,29 @@
-import { useId } from "react";
 import {
   Bot,
   Brain,
-  FilePenLine,
-  FileText,
+  FileCode2,
+  FileSearch,
   Globe,
-  Search,
+  Terminal,
+  Image,
   Wrench,
 } from "lucide-react";
-import {
-  ChainOfThought,
-  ChainOfThoughtContent,
-  ChainOfThoughtHeader,
-} from "../../ai-elements/chain-of-thought";
+import { MessageResponse } from "../../ai-elements/message";
 import { CommitFiles } from "../../ai-elements/commit";
 import { Button } from "../../ai-elements/ui/button";
 import { FileEditJumpCard } from "../FileEditJumpCard";
 import { SubagentDetails } from "../SubagentProgressCard";
 import { ExecutionRow } from "./ExecutionRow";
+import { ToolCallCard, type TerminalLiveOutput } from "../ToolCallCard";
 import {
-  ToolCallCard,
-  ToolCallDetails,
-  type TerminalLiveOutput,
-} from "../ToolCallCard";
-import {
-  executionSummary,
   stepAction,
   stepState,
   stepTarget,
+  summarizeThought,
+  formatDuration,
   stateLabels,
 } from "./execution";
+import { TextActions } from "./TextActions";
 import { ImagePreview } from "./MessageImage";
 import { toolImages } from "./toolImages";
 import type { ExecutionStep } from "./turns";
@@ -49,15 +43,19 @@ function stepIcon(step: ExecutionStep) {
   if (step.kind === "subagent") return Bot;
   switch (step.toolCall.kind) {
     case "read":
-      return FileText;
+      return FileSearch;
     case "search":
-      return Search;
+      return FileSearch;
+    case "execute":
+      return Terminal;
+    case "think":
+      return Brain;
     case "fetch":
       return Globe;
     case "edit":
     case "delete":
     case "move":
-      return FilePenLine;
+      return FileCode2;
     default:
       return Wrench;
   }
@@ -72,6 +70,20 @@ function isEdit(step: ExecutionStep) {
   );
 }
 
+function Output({ title, text }: { title: string; text: string }) {
+  return (
+    <div className="min-w-0 overflow-hidden rounded-lg border bg-muted/50">
+      <div className="flex items-center justify-between border-b px-3 py-1 text-xs">
+        {title}
+        <TextActions text={text} />
+      </div>
+      <pre className="max-h-72 overflow-auto p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap wrap-anywhere text-foreground">
+        {text}
+      </pre>
+    </div>
+  );
+}
+
 function StepDetail({
   step,
   onJump,
@@ -79,7 +91,11 @@ function StepDetail({
   step: ExecutionStep;
 }) {
   if (step.kind === "thought")
-    return <p className="whitespace-pre-wrap wrap-anywhere">{step.text}</p>;
+    return (
+      <MessageResponse isAnimating={step.streaming}>
+        {step.text}
+      </MessageResponse>
+    );
   if (step.kind === "subagent")
     return (
       <>
@@ -91,36 +107,37 @@ function StepDetail({
       </>
     );
   const tool = step.toolCall;
-  if (isEdit(step)) {
-    const files = [...new Set(tool.locations.map((location) => location.path))];
-    return (
-      <CommitFiles>
-        {files.map((path) => (
-          <FileEditJumpCard
-            key={path}
-            filePath={path}
-            changeId={tool.fileChangeId}
-            additions={files.length === 1 ? tool.additions : null}
-            deletions={files.length === 1 ? tool.deletions : null}
-            autoApproved={tool.autoReview?.approved}
-            onJumpToDiff={onJump}
-          />
-        ))}
-      </CommitFiles>
-    );
-  }
-  const paths = tool.locations.map(({ path, line }) =>
-    line ? `${path}:${line}` : path,
-  );
+  const input =
+    typeof tool.rawInput === "string"
+      ? tool.rawInput
+      : JSON.stringify(tool.rawInput, null, 2);
+  const files = [...new Set(tool.locations.map((location) => location.path))];
   return (
     <>
-      {tool.title && <p>{tool.title}</p>}
-      {paths
-        .filter((path) => !tool.title?.includes(path))
-        .map((path, index) => (
-          <p key={index}>{path}</p>
-        ))}
-      <ToolCallDetails toolCall={tool} />
+      {isEdit(step) ? (
+        <CommitFiles>
+          {files.map((path) => (
+            <FileEditJumpCard
+              key={path}
+              filePath={path}
+              changeId={tool.fileChangeId}
+              additions={files.length === 1 ? tool.additions : null}
+              deletions={files.length === 1 ? tool.deletions : null}
+              autoApproved={tool.autoReview?.approved}
+              onJumpToDiff={onJump}
+            />
+          ))}
+        </CommitFiles>
+      ) : (
+        tool.locations.map(({ path, line }, index) => (
+          <p className="font-mono text-xs" key={index}>
+            {path}
+            {line ? `:${line}` : ""}
+          </p>
+        ))
+      )}
+      {input && <Output title="参数" text={input} />}
+      {tool.textOutput && <Output title="结果" text={tool.textOutput} />}
     </>
   );
 }
@@ -131,93 +148,87 @@ export function Activity({
   onViewAll,
   ...callbacks
 }: ActivityProps) {
-  const contentId = useId();
   return (
-    <ChainOfThought>
-      <ChainOfThoughtHeader aria-controls={contentId}>
-        {executionSummary(steps, stopped)}
-      </ChainOfThoughtHeader>
-      <ChainOfThoughtContent
-        id={contentId}
-        className="relative space-y-2 pl-6 before:absolute before:inset-y-0 before:left-2 before:w-px before:bg-border"
-      >
-        {steps.map((step) => {
-          const state = stepState(step);
-          const active = state === "active" || state === "pending";
-          if (step.kind === "tool") {
-            const tool = step.toolCall;
-            const terminal = tool.terminalId
-              ? callbacks.terminals?.[tool.terminalId]
-              : undefined;
-            if (tool.kind === "execute" || terminal) {
-              return (
-                <ToolCallCard
-                  key={step.id}
-                  toolCall={tool}
-                  terminal={terminal}
-                  stopped={active && stopped}
-                  onOpenTerminalInRightPanel={callbacks.onOpenTerminal}
-                />
-              );
-            }
-          }
-          const images = step.kind === "tool" ? toolImages(step.toolCall) : [];
-          const duration =
-            step.kind === "tool" && step.toolCall.durationMs != null
-              ? `${step.toolCall.durationMs} ms`
-              : step.kind === "thought" && step.durationSeconds != null
-                ? `${step.durationSeconds} s`
-                : null;
-          const status = active && stopped ? "已停止" : stateLabels[state];
-          const action = stepAction(step);
-          const target = stepTarget(step);
-          const label =
-            state === "complete" && step.kind === "tool"
-              ? `已${action}`
-              : `${action} · ${status}`;
+    <>
+      {steps.map((step) => {
+        const state = stepState(step);
+        const active = state === "active" || state === "pending";
+        const tool = step.kind === "tool" ? step.toolCall : undefined;
+        const terminal = tool?.terminalId
+          ? callbacks.terminals?.[tool.terminalId]
+          : undefined;
+        if (tool && (tool.kind === "execute" || terminal)) {
           return (
-            <ExecutionRow
+            <ToolCallCard
               key={step.id}
-              icon={stepIcon(step)}
-              label={label}
-              target={target}
-              failed={state === "failed"}
-              title={
-                [
-                  step.kind === "tool"
-                    ? step.toolCall.title || step.toolCall.locations[0]?.path
-                    : target,
-                  duration,
-                ]
-                  .filter(Boolean)
-                  .join("\n") || undefined
-              }
-            >
-              <p className="text-xs">
-                {[status, duration].filter(Boolean).join(" · ")}
-              </p>
-              <StepDetail step={step} onJump={callbacks.onJump} />
-              {images.map((src, index) => (
-                <ImagePreview
-                  key={index}
-                  src={src}
-                  alt={
-                    src.startsWith("data:")
-                      ? "工具输出的图片"
-                      : src.split("/").pop() || "图片"
-                  }
-                  loadImage={callbacks.loadImage}
-                />
-              ))}
-            </ExecutionRow>
+              toolCall={tool}
+              terminal={terminal}
+              stopped={active && stopped}
+              onOpenTerminalInRightPanel={callbacks.onOpenTerminal}
+            />
           );
-        })}
-        {onViewAll && steps.some(isEdit) && (
-          <Button variant="outline" onClick={onViewAll}>
-            查看全部变更
-          </Button>
-        )}
-      </ChainOfThoughtContent>
-    </ChainOfThought>
+        }
+        const images = tool ? toolImages(tool) : [];
+        const Icon = images.length ? Image : stepIcon(step);
+        const title =
+          step.kind === "thought"
+            ? ["思考过程", summarizeThought(step.text)]
+                .filter(Boolean)
+                .join(" · ")
+            : tool?.title || stepAction(step);
+        const detail =
+          active && stopped
+            ? "已停止"
+            : state === "failed" || state === "pending" || state === "cancelled"
+              ? stateLabels[state]
+              : step.kind === "thought" && step.durationSeconds != null
+                ? formatDuration(step.durationSeconds * 1000)
+                : tool?.locations.length === 1
+                  ? tool.locations[0].path.split("/").pop()
+                  : tool?.locations.length
+                    ? `${tool.locations.length} 个位置`
+                    : step.kind === "subagent"
+                      ? stepTarget(step)
+                      : undefined;
+        const hasDetail =
+          !tool ||
+          tool.locations.length ||
+          images.length ||
+          tool.rawInput != null ||
+          tool.textOutput;
+        return (
+          <ExecutionRow
+            key={step.id}
+            icon={<Icon />}
+            title={title}
+            detail={detail}
+            status={active && !stopped ? "in_progress" : state}
+          >
+            {hasDetail ? (
+              <>
+                <StepDetail step={step} onJump={callbacks.onJump} />
+                {images.map((src, index) => (
+                  <ImagePreview
+                    key={index}
+                    src={src}
+                    alt={
+                      src.startsWith("data:")
+                        ? "工具输出的图片"
+                        : src.split("/").pop() || "图片"
+                    }
+                    loadImage={callbacks.loadImage}
+                  />
+                ))}
+              </>
+            ) : null}
+          </ExecutionRow>
+        );
+      })}
+      {onViewAll && steps.some(isEdit) && (
+        <Button variant="outline" onClick={onViewAll}>
+          查看全部变更
+        </Button>
+      )}
+    </>
   );
 }

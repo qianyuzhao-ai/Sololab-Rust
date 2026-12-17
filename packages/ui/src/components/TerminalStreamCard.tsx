@@ -61,12 +61,19 @@ export function TerminalStreamCard({
 
   return (
     <ExecutionRow
-      icon={TerminalIcon}
-      label={label}
-      target={terminal.command}
-      failed={failed && !stopped}
+      icon={<TerminalIcon />}
+      title={terminal.command}
+      detail={details || label}
+      status={
+        stopped
+          ? undefined
+          : failed
+            ? "failed"
+            : running
+              ? "in_progress"
+              : undefined
+      }
       defaultExpanded={defaultExpanded}
-      title={[terminal.command, details].filter(Boolean).join("\n")}
     >
       <Terminal
         className="group/output relative rounded-xl border-0 bg-muted text-foreground"

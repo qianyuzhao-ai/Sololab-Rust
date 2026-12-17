@@ -1,5 +1,7 @@
 import type {
   ToolCallSnapshot,
+  PlanEntry,
+  PromptAttachment,
   ElicitationQuestionRequest,
   MultimodalStreamItem,
   StreamNoticeInfo,
@@ -13,6 +15,8 @@ export type TimelineEntry =
       text: string;
       attachments?: (string | { name: string; imageUrl: string })[];
       createdAt: string;
+      files?: PromptAttachment[];
+      plan?: PlanEntry[];
     }
   | {
       id: string;
@@ -104,15 +108,17 @@ export function groupTurns(entries: TimelineEntry[]) {
       };
       turns.push(turn);
     }
-    if (entry.kind === "assistant") turn.answer = entry.id;
+    if (entry.kind === "assistant") {
+      if (!entry.text.trim() && !entry.stopped) continue;
+      turn.answer = entry.id;
+    }
     if (entry.kind === "error") turn.failed = true;
     if (
       entry.kind === "thought" ||
       entry.kind === "tool" ||
       entry.kind === "subagent"
     ) {
-      if (entry.kind === "thought" && !entry.streaming && !entry.text.trim())
-        continue;
+      if (entry.kind === "thought" && !entry.text.trim()) continue;
       const previous: Group | undefined = turn.groups.at(-1);
       if (previous?.type === "activity") previous.steps.push(entry);
       else turn.groups.push({ type: "activity", id: entry.id, steps: [entry] });
@@ -167,13 +173,58 @@ export function splitTurn(turn: MessageTurn, unfinished = false) {
     const entry = group.entry;
     const historical =
       (entry.kind === "assistant" && index < answerStart) ||
-      (entry.kind === "approval" && entry.decision) ||
-      (entry.kind === "question" && entry.request.selectedOptionId) ||
-      entry.kind === "divider" ||
-      (entry.kind === "notice" &&
-        entry.notice.severity === "info" &&
-        !entry.notice.actionLabel);
+      (entry.kind === "approval" && entry.decision);
     (historical ? process : visible).push(group);
   }
   return { visible, process };
+}
+
+type ProcessGroup = { type: "process"; id: string; parts: Group[] };
+
+// Preserve boundaries such as media, notices and pending decisions in source order.
+export function timelineGroups(turn: MessageTurn, unfinished = false) {
+  const folded = new Set(splitTurn(turn, unfinished).process);
+  const agents = new Map<string, SubagentProgressInfo>();
+  const result: (
+    | ProcessGroup
+    | Extract<Group, { type: "entry" }>
+    | { type: "agents"; agents: SubagentProgressInfo[] }
+  )[] = [];
+  for (const group of turn.groups) {
+    if (group.type === "entry" && !folded.has(group)) {
+      result.push(group);
+      continue;
+    }
+    let part = group;
+    if (
+      group.type === "activity" &&
+      group.steps.some((s) => s.kind === "subagent")
+    ) {
+      const steps = group.steps.filter((step) => {
+        if (step.kind !== "subagent") return true;
+        agents.set(step.subagent.subagentId, step.subagent);
+        return false;
+      });
+      if (!steps.length) continue;
+      part = { ...group, id: steps[0].id, steps };
+    }
+    const previous = result.at(-1);
+    if (previous?.type === "process") previous.parts.push(part);
+    else
+      result.push({
+        type: "process",
+        id: part.type === "activity" ? part.id : part.entry.id,
+        parts: [part],
+      });
+  }
+  if (agents.size) {
+    const index = result.findIndex(
+      (g) => g.type === "entry" && g.entry.id === turn.answer,
+    );
+    result.splice(index < 0 ? result.length : index, 0, {
+      type: "agents",
+      agents: [...agents.values()],
+    });
+  }
+  return result;
 }

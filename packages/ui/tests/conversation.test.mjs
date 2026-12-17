@@ -6,7 +6,11 @@ import {
   executionSummary,
   stepTarget,
 } from "../src/components/message/execution.ts";
-import { groupTurns, splitTurn } from "../src/components/message/turns.ts";
+import {
+  groupTurns,
+  splitTurn,
+  timelineGroups,
+} from "../src/components/message/turns.ts";
 import { readAttachment } from "../src/components/prompt/attachments.ts";
 
 const user = (id) => ({ id, kind: "user", text: "同一问题" });
@@ -232,5 +236,75 @@ test("step rows identify files without displaying the path or the detailed outpu
   assert.equal(
     stepTarget({ kind: "subagent", subagent: { role: "审查" } }),
     "审查",
+  );
+});
+
+test("timeline collapses progress once and keeps live replies separate", () => {
+  const [turn] = groupTurns([
+    user("u"),
+    tool("read"),
+    reply("progress"),
+    tool("edit"),
+    reply("answer"),
+    { ...reply("blank"), text: " " },
+  ]);
+  assert.deepEqual(
+    timelineGroups(turn, true).map((g) => g.type),
+    ["entry", "process", "entry", "process", "entry"],
+  );
+  const groups = timelineGroups(turn);
+  assert.deepEqual(
+    groups.map((g) => g.type),
+    ["entry", "process", "entry"],
+  );
+  assert.deepEqual(
+    groups[1].parts.map((g) => g.id ?? g.entry.id),
+    ["read", "progress", "edit"],
+  );
+  assert.equal(groups[2].entry.id, "answer");
+});
+
+test("timeline preserves questions, approvals, notices and compaction in place", () => {
+  const [turn] = groupTurns([
+    user("u"),
+    tool("a"),
+    { kind: "question", id: "q", request: { selectedOptionId: "ok" } },
+    { kind: "approval", id: "p" },
+    tool("b"),
+    { kind: "notice", id: "n" },
+    { kind: "divider", id: "d" },
+    tool("c"),
+    reply("r"),
+  ]);
+  assert.deepEqual(
+    timelineGroups(turn).map((g) => g.id ?? g.entry.id),
+    ["u", "a", "q", "p", "b", "n", "d", "c", "r"],
+  );
+});
+
+test("subagent updates appear in one card before the answer", () => {
+  const agent = (status) => ({
+    kind: "subagent",
+    id: status,
+    subagent: { subagentId: "a", status },
+  });
+  const [turn] = groupTurns([
+    user("u"),
+    agent("in_progress"),
+    tool("t"),
+    agent("completed"),
+    reply("r"),
+  ]);
+  const groups = timelineGroups(turn);
+  assert.deepEqual(
+    groups.map((g) => g.type),
+    ["entry", "process", "agents", "entry"],
+  );
+  assert.deepEqual(groups[2].agents, [
+    { subagentId: "a", status: "completed" },
+  ]);
+  assert.deepEqual(
+    groups[1].parts[0].steps.map((s) => s.id),
+    ["t"],
   );
 });

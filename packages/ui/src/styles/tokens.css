@@ -429,3 +429,32 @@
 .sl-prompt-document tr + tr { border-top: 1px solid var(--oreo-border-subtle); }
 .sl-prompt-document :is(th,td) + :is(th,td) { border-left: 1px solid var(--oreo-border-subtle); }
 .sl-prompt-document .selectedCell { background: var(--oreo-bg-press); }
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-slot="trace-line"][data-status="running"] [data-slot="trace-title"] {
+    background: linear-gradient(105deg, var(--muted-foreground) 40%, var(--foreground) 50%, var(--muted-foreground) 60%) 100% 0 / 240% 100%;
+    background-clip: text;
+    color: transparent;
+    animation: trace-shimmer 2s linear infinite;
+  }
+
+  [data-slot="trace-collapsible-content"][data-state="open"] {
+    animation: trace-expand 180ms ease-out;
+  }
+
+  [data-slot="trace-collapsible-content"][data-state="closed"] {
+    animation: trace-contract 150ms ease-in;
+  }
+}
+
+@keyframes trace-shimmer {
+  to { background-position: 0 0; }
+}
+@keyframes trace-expand {
+  from { height: 0; }
+  to { height: var(--radix-collapsible-content-height); }
+}
+@keyframes trace-contract {
+  from { height: var(--radix-collapsible-content-height); }
+  to { height: 0; }
+}

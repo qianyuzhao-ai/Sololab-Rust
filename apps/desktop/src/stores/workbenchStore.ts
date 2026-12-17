@@ -138,6 +138,7 @@ type Action =
       type: "APPEND_USER_TURN";
       sessionId: string;
       text: string;
+      files?: PromptAttachment[];
       attachments?: Extract<TimelineEntry, { kind: "user" }>["attachments"];
     }
   | { type: "SET_TURN_RUNNING"; sessionId: string; running: boolean }
@@ -405,8 +406,17 @@ function reduceAcpEvent(
       return updateSession({ timeline: tl });
     }
 
-    case "plan_updated":
-      return updateSession({ planEntries: event.entries });
+    case "plan_updated": {
+      const timeline = [...session.timeline];
+      for (let i = timeline.length - 1; i >= 0; i--) {
+        const entry = timeline[i];
+        if (entry.kind === "user") {
+          timeline[i] = { ...entry, plan: event.entries };
+          break;
+        }
+      }
+      return updateSession({ planEntries: event.entries, timeline });
+    }
 
     case "available_commands_updated":
       return updateSession({ availableCommands: event.commands });
@@ -924,6 +934,7 @@ function reducer(state: WorkbenchState, action: Action): WorkbenchState {
                 kind: "user",
                 text: action.text,
                 attachments: action.attachments,
+                files: action.files,
                 createdAt: new Date().toISOString(),
               },
             ],
@@ -1575,6 +1586,7 @@ export function useWorkbenchController(bridge: HostBridge) {
         type: "APPEND_USER_TURN",
         sessionId: targetSessionId,
         text,
+        files,
         attachments,
       });
 

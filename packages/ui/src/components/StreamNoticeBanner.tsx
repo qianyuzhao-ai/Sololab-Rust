@@ -1,6 +1,4 @@
-import { AlertCircleIcon, InfoIcon, TriangleAlertIcon } from "lucide-react";
 import type { StreamNoticeInfo } from "@sololab/shared-types";
-import { Alert, AlertDescription, AlertTitle } from "../ai-elements/ui/alert";
 import { Button } from "../ai-elements/ui/button";
 
 export interface StreamNoticeBannerProps {
@@ -12,24 +10,23 @@ export function StreamNoticeBanner({
   notice,
   onAction,
 }: StreamNoticeBannerProps) {
-  const Icon =
-    notice.severity === "error"
-      ? AlertCircleIcon
-      : notice.severity === "warning"
-        ? TriangleAlertIcon
-        : InfoIcon;
   return (
-    <Alert variant={notice.severity === "error" ? "destructive" : "default"}>
-      <Icon />
-      <AlertTitle>{notice.title}</AlertTitle>
-      <AlertDescription>
-        {notice.description}
-        {notice.actionLabel && onAction && (
-          <Button variant="outline" size="sm" onClick={() => onAction(notice)}>
-            {notice.actionLabel}
-          </Button>
-        )}
-      </AlertDescription>
-    </Alert>
+    <p
+      role={notice.severity === "error" ? "alert" : "status"}
+      className={
+        notice.severity === "error"
+          ? "text-sm text-destructive"
+          : notice.severity === "warning"
+            ? "text-sm text-amber-600 dark:text-amber-400"
+            : "text-xs text-muted-foreground"
+      }
+    >
+      {[notice.title, notice.description].filter(Boolean).join(" · ")}
+      {notice.actionLabel && onAction && (
+        <Button variant="link" size="sm" onClick={() => onAction(notice)}>
+          {notice.actionLabel}
+        </Button>
+      )}
+    </p>
   );
 }

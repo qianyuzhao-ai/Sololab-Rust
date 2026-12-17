@@ -1,17 +1,18 @@
-import { useMemo } from "react";
+import { useMemo, useEffect, useState } from "react";
 import { RefreshCwIcon } from "lucide-react";
 import { defaultComponents, type Components } from "streamdown";
 import { MessageImage, messageRemarkPlugins } from "./message/MessageImage";
 import { TextActions } from "./message/TextActions";
 import {
-  Message,
   MessageAction,
   MessageActions,
-  MessageContent,
   MessageResponse,
 } from "../ai-elements/message";
 
+import { Message, MessageContent, MessageFooter } from "../ui/message";
+
 export interface MarkdownContentProps {
+  completedAt?: number;
   text: string;
   loadImage?: (path: string) => Promise<Blob>;
   streaming?: boolean;
@@ -34,6 +35,7 @@ function preserveFileProtocolLinks(markdown: string): string {
 
 export function MarkdownContent({
   text,
+  completedAt,
   loadImage,
   streaming = false,
   stopped = false,
@@ -81,36 +83,75 @@ export function MarkdownContent({
   );
 
   return (
-    <Message from="assistant" className="group/reply">
-      <MessageContent data-message-body="">
-        <MessageResponse
-          remarkPlugins={messageRemarkPlugins}
-          components={components}
-          isAnimating={streaming}
-        >
-          {normalizedMarkdown}
-        </MessageResponse>
-        {stopped && <span role="status">已停止生成</span>}
-      </MessageContent>
-      {showActions && (
-        <TextActions
-          className="pointer-events-none opacity-0 transition-opacity group-hover/reply:pointer-events-auto group-hover/reply:opacity-100 has-[:focus-visible]:pointer-events-auto has-[:focus-visible]:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100 motion-reduce:transition-none"
-          text={text}
-          onQuote={onQuote}
-          onRegenerate={onRegenerate}
-        />
-      )}
-      {stopped && onResumeStopped && (
-        <MessageActions>
-          <MessageAction
-            label="继续生成"
-            tooltip="继续生成"
-            onClick={onResumeStopped}
+    <Message className="group/reply">
+      <MessageContent className="gap-3 leading-relaxed">
+        <div data-message-body="" className="min-w-0">
+          <MessageResponse
+            remarkPlugins={messageRemarkPlugins}
+            components={components}
+            isAnimating={streaming}
           >
-            <RefreshCwIcon />
-          </MessageAction>
-        </MessageActions>
-      )}
+            {normalizedMarkdown}
+          </MessageResponse>
+        </div>
+        {stopped && <span role="status">已停止生成</span>}
+        {showActions && (
+          <MessageFooter className="gap-2 px-0 [@media(hover:hover)]:opacity-0 group-hover/reply:opacity-100 group-focus-within/reply:opacity-100">
+            <TextActions
+              text={text}
+              onQuote={onQuote}
+              onRegenerate={onRegenerate}
+            />
+            {completedAt != null && <ReplyTime completedAtMs={completedAt} />}
+          </MessageFooter>
+        )}
+        {stopped && onResumeStopped && (
+          <MessageActions>
+            <MessageAction
+              label="继续生成"
+              tooltip="继续生成"
+              onClick={onResumeStopped}
+            >
+              <RefreshCwIcon />
+            </MessageAction>
+          </MessageActions>
+        )}
+      </MessageContent>
     </Message>
+  );
+}
+
+function ReplyTime({ completedAtMs }: { completedAtMs: number }) {
+  const intlLocale = "zh-CN";
+  const [now, setNow] = useState(Date.now);
+  const elapsedMinutes = Math.max(
+    0,
+    Math.floor((now - completedAtMs) / 60_000),
+  );
+
+  useEffect(() => {
+    if (elapsedMinutes >= 60) return;
+    const delay = Math.max(
+      1,
+      completedAtMs + (elapsedMinutes + 1) * 60_000 - Date.now(),
+    );
+    const timer = setTimeout(() => setNow(Date.now()), delay);
+    return () => clearTimeout(timer);
+  }, [completedAtMs, elapsedMinutes]);
+
+  const time = new Date(completedAtMs);
+  const label =
+    elapsedMinutes === 0
+      ? "刚刚"
+      : elapsedMinutes < 60
+        ? `${elapsedMinutes} 分钟前`
+        : time.toLocaleTimeString(intlLocale, {
+            hour: "2-digit",
+            minute: "2-digit",
+          });
+  return (
+    <time dateTime={time.toISOString()} title={time.toLocaleString(intlLocale)}>
+      {label}
+    </time>
   );
 }

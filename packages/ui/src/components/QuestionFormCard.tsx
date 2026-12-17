@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { ElicitationQuestionRequest } from "@sololab/shared-types";
-import { Message, MessageContent } from "../ai-elements/message";
+import { CircleHelp, Circle, CircleDot } from "lucide-react";
 import {
   Question,
   QuestionPrompt,
@@ -29,12 +29,23 @@ export function QuestionFormCard(props: QuestionFormCardProps) {
       (o) => o.id === request.selectedOptionId,
     );
     return (
-      <Message from="system" role="status">
-        <MessageContent>
-          已选择{selected?.label ?? request.selectedOptionId}
-          {request.customNote}
-        </MessageContent>
-      </Message>
+      <section
+        role="status"
+        className="overflow-hidden rounded-xl border border-border bg-background text-sm"
+      >
+        <div className="flex items-center gap-1.5 border-b border-border/60 px-3.5 py-2 text-xs font-medium text-muted-foreground">
+          <CircleHelp className="size-3.5" />
+          已向你提问（1 题）
+        </div>
+        <div className="px-3.5 py-3">
+          <p className="font-semibold leading-snug">{request.question}</p>
+          <p className="mt-1.5 text-[13.5px] leading-relaxed whitespace-pre-wrap text-muted-foreground">
+            {[selected?.label ?? request.selectedOptionId, request.customNote]
+              .filter(Boolean)
+              .join(" · ")}
+          </p>
+        </div>
+      </section>
     );
   }
   return <QuestionForm key={request.questionId} {...props} />;
@@ -52,6 +63,7 @@ function QuestionForm({ request, onSubmit }: QuestionFormCardProps) {
     request.options.length > 0 && !value.selectedValues.length;
   return (
     <Question
+      className="gap-3 rounded-xl border border-border bg-background p-4 shadow-none"
       value={value}
       onValueChange={setValue}
       disabled={!onSubmit}
@@ -60,16 +72,42 @@ function QuestionForm({ request, onSubmit }: QuestionFormCardProps) {
           onSubmit?.(request.questionId, selectedValues[0] ?? "", text);
       }}
     >
-      <QuestionPrompt>{request.question}</QuestionPrompt>
+      <QuestionPrompt>{request.header || request.question}</QuestionPrompt>
       {request.header && (
-        <QuestionDescription>{request.header}</QuestionDescription>
+        <QuestionDescription>{request.question}</QuestionDescription>
       )}
       {!!request.options.length && (
-        <QuestionOptions aria-label={request.question}>
+        <QuestionOptions
+          className="flex-col gap-1.5"
+          aria-label={request.question}
+        >
           {request.options.map((option) => (
-            <QuestionOption key={option.id} value={option.id}>
-              {option.label}
-              {option.recommended && "（推荐）"}
+            <QuestionOption
+              key={option.id}
+              value={option.id}
+              variant="ghost"
+              className="w-full items-start justify-start rounded-lg border border-transparent px-3 py-2 text-left aria-checked:border-border aria-checked:bg-muted"
+            >
+              {value.selectedValues.includes(option.id) ? (
+                <CircleDot className="mt-0.5 size-4" />
+              ) : (
+                <Circle className="mt-0.5 size-4 text-muted-foreground" />
+              )}
+              <span className="flex min-w-0 flex-col gap-0.5 leading-snug">
+                <span>
+                  {option.label}
+                  {option.recommended && (
+                    <span className="ml-1.5 rounded-md bg-green-500/10 px-1.5 text-[11px] text-green-700 dark:text-green-400">
+                      推荐
+                    </span>
+                  )}
+                </span>
+                {option.description && (
+                  <span className="font-normal text-muted-foreground">
+                    {option.description}
+                  </span>
+                )}
+              </span>
             </QuestionOption>
           ))}
         </QuestionOptions>

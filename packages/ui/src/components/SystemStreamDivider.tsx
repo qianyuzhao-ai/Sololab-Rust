@@ -1,4 +1,4 @@
-import { Checkpoint, CheckpointIcon } from "../ai-elements/checkpoint";
+import { FoldVertical } from "lucide-react";
 import { Shimmer } from "../ai-elements/shimmer";
 
 export type SystemStreamDividerProps =
@@ -23,13 +23,17 @@ export function SystemStreamDivider(props: SystemStreamDividerProps) {
       ? [props.title, props.meta].filter(Boolean).join(" · ")
       : props.label;
   return (
-    <Checkpoint>
-      <CheckpointIcon />
-      {props.kind === "compaction" && props.inProgress ? (
-        <Shimmer>{label}</Shimmer>
-      ) : (
-        <span className="shrink-0 text-sm">{label}</span>
-      )}
-    </Checkpoint>
+    <div className="my-2 flex items-center gap-3 text-xs text-muted-foreground">
+      <span className="h-px flex-1 bg-border" />
+      <span className="flex shrink-0 items-center gap-1.5">
+        {props.kind === "compaction" && <FoldVertical className="size-3.5" />}
+        {props.kind === "compaction" && props.inProgress ? (
+          <Shimmer as="span">{label}</Shimmer>
+        ) : (
+          <span>{label}</span>
+        )}
+      </span>
+      <span className="h-px flex-1 bg-border" />
+    </div>
   );
 }

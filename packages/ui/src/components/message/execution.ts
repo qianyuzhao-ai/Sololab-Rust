@@ -119,3 +119,24 @@ export function stepTarget(step: ExecutionStep) {
   }
   return title === stepAction(step) ? "" : title || kind || "";
 }
+
+export function summarizeThought(text: string): string {
+  for (const rawLine of text.split(/\r?\n/)) {
+    const cleaned = rawLine
+      .replace(/^#{1,6}\s+/, "")
+      .replace(/^[-*+>]\s+/, "")
+      .replace(/^\d+\.\s+/, "")
+      .replace(/[*_`~]/g, "")
+      .trim();
+    if (cleaned) return cleaned;
+  }
+  return "";
+}
+
+export function formatDuration(ms: number) {
+  const s = ms / 1000;
+  if (s < 0.1) return "<0.1s";
+  if (s < 10) return `${s.toFixed(1)}s`;
+  if (s < 60) return `${Math.min(59, Math.round(s))}s`;
+  return `${Math.floor(s / 60)}分${Math.floor(s) % 60}秒`;
+}
