@@ -211,7 +211,7 @@ impl AcpSessionManager {
         &self,
         req: StartSessionRequest,
     ) -> Result<ActiveSessionSummary, TransportError> {
-        self.open_session(req, None)
+        self.open_session(req, None, false)
             .await
             .map(|(summary, _)| summary)
     }
@@ -221,19 +221,29 @@ impl AcpSessionManager {
         req: StartSessionRequest,
         native_id: String,
     ) -> Result<(ActiveSessionSummary, Vec<WorkbenchEvent>), TransportError> {
-        self.open_session(req, Some(native_id)).await
+        self.open_session(req, Some(native_id), false).await
+    }
+
+    /// Replay history without registering a live session or accepting host callbacks.
+    pub async fn preview_history(
+        &self,
+        req: StartSessionRequest,
+        native_id: String,
+    ) -> Result<(ActiveSessionSummary, Vec<WorkbenchEvent>), TransportError> {
+        self.open_session(req, Some(native_id), true).await
     }
 
     async fn open_session(
         &self,
         req: StartSessionRequest,
         native_id: Option<String>,
+        preview: bool,
     ) -> Result<(ActiveSessionSummary, Vec<WorkbenchEvent>), TransportError> {
         let workbench_session_id = req
             .workbench_session_id
             .unwrap_or_else(|| Uuid::new_v4().to_string());
 
-        if req.auto_approve {
+        if req.auto_approve && !preview {
             self.permissions
                 .set_session_auto_approve(&workbench_session_id, true);
         }
@@ -256,6 +266,9 @@ impl AcpSessionManager {
             let events = cb_events.clone();
 
             async move {
+                if preview {
+                    return Err(RpcError::method_not_found(&method));
+                }
                 dispatch_client_callback(
                     &sid, &ws_root, &method, params, &perms, &fs, &terms, &events,
                 )
@@ -334,7 +347,11 @@ impl AcpSessionManager {
         let cwd_str = req.workspace_root.to_string_lossy().to_string();
         let (method, params) = if let Some(id) = &native_id {
             (
-                "session/load",
+                if preview && req.provider == AgentProviderId::Codex {
+                    "_session/read"
+                } else {
+                    "session/load"
+                },
                 json!({"sessionId": id, "cwd": cwd_str, "mcpServers": []}),
             )
         } else {
@@ -346,12 +363,13 @@ impl AcpSessionManager {
                 })?,
             )
         };
-        let mut read_only = false;
+        let mut read_only = preview;
         let open = async {
             let mut result: Value = match process.channel.request(method, &params).await {
                 Ok(result) => result,
                 Err(err @ TransportError::Rpc { .. })
-                    if native_id.is_some()
+                    if !preview
+                        && native_id.is_some()
                         && req.provider == AgentProviderId::Codex
                         && codex_writer_busy(&err) =>
                 {

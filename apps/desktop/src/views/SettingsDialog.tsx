@@ -101,7 +101,7 @@ export function SettingsDialog({
     setEditing(key);
     setPrimary(true);
     setModel(options.defaults.models[key]?.modelId);
-    void options.load(a.provider, true);
+    void options.load(a.provider);
   }
   const nav = [
     {

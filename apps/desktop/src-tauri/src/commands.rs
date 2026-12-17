@@ -200,6 +200,7 @@ pub async fn load_acp_session(
     session_id: String,
     acp_session_id: String,
     cwd: String,
+    preview: Option<bool>,
     state: State<'_, DesktopHostState>,
 ) -> Result<LoadedSession, String> {
     let workspace_root = PathBuf::from(&cwd);
@@ -215,11 +216,13 @@ pub async fn load_acp_session(
         workspace_root,
         auto_approve: false,
     };
-    let (summary, history) = state
-        .session_manager
-        .load_session(request, acp_session_id)
-        .await
-        .map_err(|e| e.to_string())?;
+    let manager = &state.session_manager;
+    let (summary, history) = if preview.unwrap_or(false) {
+        manager.preview_history(request, acp_session_id).await
+    } else {
+        manager.load_session(request, acp_session_id).await
+    }
+    .map_err(|e| e.to_string())?;
     state
         .images
         .register(&summary.session_id, &summary.cwd, &history);
@@ -346,11 +349,17 @@ pub async fn start_acp_session(
         (root, store.list_custom_agents())
     };
 
-    let detected = detect_all_agents(&custom_agents).await;
-    let agent_status = detected
-        .into_iter()
-        .find(|a| a.provider == provider)
-        .ok_or_else(|| format!("未找到对应的 Agent 配置: {}", provider.key()))?;
+    // Startup already probed every CLI. Resolve the configured executable
+    // directly instead of running all version checks again for each preview.
+    let agent_status = if matches!(provider, AgentProviderId::Custom(_)) {
+        detect_all_agents(&custom_agents)
+            .await
+            .into_iter()
+            .find(|a| a.provider == provider)
+            .ok_or_else(|| format!("未找到对应的 Agent 配置: {}", provider.key()))?
+    } else {
+        builtin_agent(&provider)?
+    };
 
     let extra_env = match &provider {
         AgentProviderId::Custom(id) => custom_agents
@@ -421,7 +430,9 @@ pub async fn start_acp_session(
         return Err(e);
     }
 
-    state.images.register(&summary.session_id, &summary.cwd, &[]);
+    state
+        .images
+        .register(&summary.session_id, &summary.cwd, &[]);
     Ok(summary)
 }
 

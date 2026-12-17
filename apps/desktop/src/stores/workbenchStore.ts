@@ -41,6 +41,7 @@ export interface SessionViewModel {
   id: string;
   acpSessionId: string;
   readOnly?: boolean;
+  preview?: boolean;
   indexed?: boolean;
   archivedAt?: number;
   stale?: boolean;
@@ -131,7 +132,7 @@ type Action =
     }
   | { type: "ARCHIVE_CHANGED"; id: string; archivedAt: number }
   | { type: "LOAD_START"; sessionId: string }
-  | { type: "LOAD_SUCCESS"; result: LoadedSession }
+  | { type: "LOAD_SUCCESS"; result: LoadedSession; preview: boolean }
   | { type: "LOAD_FAILED"; sessionId: string; message: string }
   | {
       type: "APPEND_USER_TURN";
@@ -171,7 +172,7 @@ const initialState: WorkbenchState = {
   sessions: {},
   activeSessionId: null,
   defaultThinkingEffort: "high",
-  theme: "light",
+  theme: "system",
   inspectorOpen: false,
   inspectorTabs: [{ id: 0, view: "launcher" }],
   activeInspectorTabId: 0,
@@ -603,6 +604,7 @@ function regroup(
 function restoreHistory(
   state: WorkbenchState,
   { summary, history }: LoadedSession,
+  preview: boolean,
 ): WorkbenchState {
   const id = summary.sessionId;
   const original = state.sessions[id];
@@ -612,8 +614,9 @@ function restoreHistory(
   const base: SessionViewModel = {
     ...original,
     timeline: [],
-    readOnly: summary.readOnly,
-    live: !summary.readOnly,
+    preview,
+    readOnly: !preview && summary.readOnly,
+    live: !preview && !summary.readOnly,
     stale: false,
     starting: false,
     modes: summary.modes ?? null,
@@ -717,7 +720,7 @@ function reducer(state: WorkbenchState, action: Action): WorkbenchState {
             continue;
           const changed =
             action.completedId !== id &&
-            (prior.live || prior.readOnly) &&
+            (prior.live || prior.readOnly || prior.preview) &&
             prior.indexed &&
             (prior.cwd !== item.cwd || listedTime > previousTime);
           sessions[id] = {
@@ -779,6 +782,7 @@ function reducer(state: WorkbenchState, action: Action): WorkbenchState {
           [id]: {
             ...session,
             live: false,
+            preview: false,
             readOnly: false,
             starting: action.type === "LOAD_START",
             stale: false,
@@ -787,7 +791,7 @@ function reducer(state: WorkbenchState, action: Action): WorkbenchState {
       };
     }
     case "LOAD_SUCCESS":
-      return restoreHistory(state, action.result);
+      return restoreHistory(state, action.result, action.preview);
 
     case "SET_AGENTS":
       return { ...state, agents: action.agents };
@@ -1167,7 +1171,7 @@ export function useWorkbenchController(bridge: HostBridge) {
     (provider: AgentProviderId, completedId?: string) => {
       if (typeof provider !== "string") return;
       const pending = syncing.current.get(provider);
-      if (pending && !completedId) return;
+      if (pending && !completedId) return pending;
       setSyncCount((n) => n + 1);
       const task = (async () => {
         if (pending) await pending;
@@ -1197,6 +1201,7 @@ export function useWorkbenchController(bridge: HostBridge) {
         if (syncing.current.get(provider) === task)
           syncing.current.delete(provider);
       });
+      return task;
     },
     [bridge],
   );
@@ -1208,7 +1213,6 @@ export function useWorkbenchController(bridge: HostBridge) {
   }, [state.agents, syncProvider]);
 
   useEffect(() => {
-    refreshSessions();
     window.addEventListener("focus", refreshSessions);
     return () => window.removeEventListener("focus", refreshSessions);
   }, [refreshSessions]);
@@ -1216,6 +1220,27 @@ export function useWorkbenchController(bridge: HostBridge) {
   useEffect(() => {
     applyDocumentTheme(state.theme);
   }, [state.theme]);
+
+  const [indexed, setIndexed] = useState(false);
+  const [modelsReady, setModelsReady] = useState(false);
+  const [historyReady, setHistoryReady] = useState(false);
+  const [skipSplash, setSkipSplash] = useState(false);
+  const starting = !skipSplash && !(indexed && modelsReady && historyReady);
+  const startup = !starting
+    ? null
+    : state.loading
+      ? "正在检测本地 CLI"
+      : !indexed
+        ? "正在同步会话列表"
+        : !historyReady
+          ? "正在读取最近对话"
+          : "正在读取模型配置";
+
+  useEffect(() => {
+    if (!starting) return;
+    const timer = window.setTimeout(() => setSkipSplash(true), 12000);
+    return () => window.clearTimeout(timer);
+  }, [starting]);
 
   useEffect(() => {
     let mounted = true;
@@ -1235,31 +1260,27 @@ export function useWorkbenchController(bridge: HostBridge) {
         }
       });
 
-    Promise.all([
-      bridge.listAgentPresets(),
-      bridge.listWorkspaces(),
-      bridge.getThemePreference(),
-    ])
-      .then(([agents, workspaces, theme]) => {
-        if (!mounted) return;
-        applyDocumentTheme(theme);
-        dispatch({
-          type: "BOOTSTRAPPED",
-          agents,
-          workspaces,
-          theme,
-        });
-      })
-      .catch(() => {
-        if (!mounted) return;
-        applyDocumentTheme("light");
-        dispatch({
-          type: "BOOTSTRAPPED",
-          agents: [],
-          workspaces: [],
-          theme: "light",
-        });
-      });
+    // Skip the discarded StrictMode mount before launching any CLI processes.
+    queueMicrotask(async () => {
+      if (!mounted) return;
+      const [agents, workspaces, theme] = await Promise.all([
+        bridge.listAgentPresets().catch(() => []),
+        bridge.listWorkspaces().catch(() => []),
+        bridge.getThemePreference().catch(() => "system" as const),
+      ]);
+      if (!mounted) return;
+      applyDocumentTheme(theme);
+      dispatch({ type: "BOOTSTRAPPED", agents, workspaces, theme });
+      const installed = agents.filter((agent) => agent.acpReady);
+      void Promise.all(
+        installed.map((agent) => syncProvider(agent.provider)),
+      ).then(() => mounted && setIndexed(true));
+      void Promise.all(
+        installed
+          .filter((agent) => agent.handshakeOk !== false)
+          .map((agent) => options.load(agent.provider)),
+      ).then(() => mounted && setModelsReady(true));
+    });
 
     return () => {
       mounted = false;
@@ -1270,8 +1291,13 @@ export function useWorkbenchController(bridge: HostBridge) {
   const refreshAgents = useCallback(async () => {
     const agents = await bridge.listAgentPresets();
     dispatch({ type: "SET_AGENTS", agents });
+    for (const agent of agents) {
+      if (!agent.acpReady) continue;
+      syncProvider(agent.provider);
+      if (agent.handshakeOk !== false) void options.load(agent.provider, true);
+    }
     return agents;
-  }, [bridge]);
+  }, [bridge, syncProvider, options.load]);
 
   const updateOneAgent = useCallback((agent: AgentHealthStatus) => {
     dispatch({ type: "UPDATE_ONE_AGENT", agent });
@@ -1366,7 +1392,7 @@ export function useWorkbenchController(bridge: HostBridge) {
 
   const restoring = useRef(new Set<string>());
   const restore = useCallback(
-    async (session: SessionViewModel) => {
+    async (session: SessionViewModel, preview = false) => {
       const { id, provider, acpSessionId, cwd } = session;
       if (
         archiveLocks.current.has(id) ||
@@ -1386,8 +1412,9 @@ export function useWorkbenchController(bridge: HostBridge) {
           id,
           acpSessionId,
           cwd,
+          preview,
         );
-        dispatch({ type: "LOAD_SUCCESS", result });
+        dispatch({ type: "LOAD_SUCCESS", result, preview });
       } catch (error) {
         dispatch({
           type: "LOAD_FAILED",
@@ -1404,7 +1431,9 @@ export function useWorkbenchController(bridge: HostBridge) {
   useEffect(() => {
     if (activeSession?.archivedAt) {
       newChat(activeSession.workspaceId);
-    } else if (activeSession?.stale) void restore(activeSession);
+    } else if (activeSession?.stale || activeSession?.preview) {
+      void restore(activeSession);
+    }
   }, [activeSession, restore]);
 
   const latestSessions = useRef(state.sessions);
@@ -1738,6 +1767,31 @@ export function useWorkbenchController(bridge: HostBridge) {
     return { orderedSessions, archivedSessions };
   }, [state.sessions]);
 
+  // Don't let one slow session index consume the entire startup budget.
+  const [partialIndex, setPartialIndex] = useState(false);
+  useEffect(() => {
+    if (indexed) return;
+    const timer = window.setTimeout(() => setPartialIndex(true), 4000);
+    return () => window.clearTimeout(timer);
+  }, [indexed]);
+
+  const historyStarted = useRef(false);
+  useEffect(() => {
+    if (historyStarted.current || (!indexed && !(partialIndex && orderedSessions.length)))
+      return;
+    historyStarted.current = true;
+    // Each replay spawns a CLI. Limit both the retained history and concurrency.
+    const queue = orderedSessions.filter((session) => session.indexed).slice(0, 5);
+    async function worker() {
+      while (queue.length) {
+        const session = latestSessions.current[queue.shift()!.id];
+        if (!session || session.live || session.readOnly || session.preview) continue;
+        await restore(session, true);
+      }
+    }
+    void Promise.all([worker(), worker()]).then(() => setHistoryReady(true));
+  }, [indexed, partialIndex, orderedSessions, restore]);
+
   const allPendingPermissions = useMemo(
     () => orderedSessions.flatMap((s) => s.pendingPermissions),
     [orderedSessions],
@@ -1745,6 +1799,7 @@ export function useWorkbenchController(bridge: HostBridge) {
 
   return {
     ...state,
+    startup,
     activeWorkspace,
     activeSession,
     orderedSessions,

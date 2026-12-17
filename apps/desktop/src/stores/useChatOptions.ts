@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { providerKey } from "@sololab/ui";
 import type {
   ActiveSessionSummary,
@@ -11,6 +11,7 @@ import type {
 type Defaults = { provider?: string; models: Record<string, SessionModelInfo> };
 type Catalog = Pick<ActiveSessionSummary, "models" | "modes"> & {
   loading?: boolean;
+  requestedModel?: string;
   error?: string;
 };
 const storageKey = "sololab-chat-defaults";
@@ -50,6 +51,7 @@ export function useChatOptions(
 
   async function load(target: AgentProviderId, refresh = false, modelId?: string) {
     const id = providerKey(target);
+    modelId ??= target === "pi" ? defaults.models[id]?.modelId : undefined;
     if (
       pending.current.has(id) ||
       (!refresh &&
@@ -61,7 +63,7 @@ export function useChatOptions(
     pending.current.add(id);
     setCatalogs((prev) => ({
       ...prev,
-      [id]: { ...prev[id], loading: true, error: undefined },
+      [id]: { ...prev[id], loading: !prev[id]?.models, error: undefined },
     }));
     try {
       const { models, modes } = await bridge.startSession({
@@ -70,7 +72,10 @@ export function useChatOptions(
         preview: true,
         modelId,
       });
-      setCatalogs((prev) => ({ ...prev, [id]: { models, modes } }));
+      setCatalogs((prev) => ({
+        ...prev,
+        [id]: { models, modes, requestedModel: modelId },
+      }));
     } catch (error) {
       setCatalogs((prev) => ({
         ...prev,
@@ -80,6 +85,15 @@ export function useChatOptions(
       pending.current.delete(id);
     }
   }
+
+  // Pi reports model-specific thinking modes. Keep the menu available while
+  // updating them, including when a second selection overtakes the first.
+  useEffect(() => {
+    if (provider !== "pi" || !catalog?.models || catalog.error) return;
+    const selected = model ?? savedModel?.modelId;
+    if (selected && selected !== catalog.requestedModel && selected !== catalog.models.currentModelId)
+      void load(provider, false, selected);
+  }, [provider, model, savedModel, catalog]);
 
   function reset(next?: AgentProviderId) {
     setOverride(next);

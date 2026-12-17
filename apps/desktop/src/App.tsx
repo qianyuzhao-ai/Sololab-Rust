@@ -4,6 +4,7 @@ import { SettingsDialog } from "./views/SettingsDialog";
 import { isTauriRuntime, tauriBridge } from "./bridge/tauriBridge";
 import { useWorkbenchController } from "./stores/workbenchStore";
 import { readMenuStyle, saveMenuStyle, showNativeMenu } from "./bridge/menu";
+import { Startup } from "./views/Startup";
 import { Sidebar } from "./views/Sidebar";
 import { SessionStage } from "./views/SessionStage";
 import { Inspector } from "./views/Inspector";
@@ -57,6 +58,8 @@ export function App() {
     if (ws) wb.newChat(ws.id);
     return ws;
   }
+
+  if (wb.startup) return <Startup status={wb.startup} />;
 
   return (
     <NativeMenuContext.Provider

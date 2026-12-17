@@ -125,3 +125,33 @@ esac
         .unwrap_err();
     assert!(err.to_string().contains("不支持原生归档"));
 }
+
+#[tokio::test]
+async fn startup_replay_returns_complete_history_without_a_live_session() {
+    let manager = AcpSessionManager::default();
+    let events = manager.subscribe();
+    for provider in [AgentProviderId::Pi, AgentProviderId::Codex] {
+        let mut config = transport();
+        if provider == AgentProviderId::Codex {
+            config.args[1] = config.args[1].replace("session/load", "_session/read");
+        }
+        let request = StartSessionRequest {
+            workbench_session_id: Some("preview".into()),
+            provider,
+            transport: config,
+            workspace_root: "/tmp".into(),
+            auto_approve: false,
+        };
+        let (summary, history) = manager
+            .preview_history(request, "two".into())
+            .await
+            .unwrap();
+        assert!(summary.read_only);
+        assert_eq!(history.len(), 600);
+        assert!(manager
+            .send_prompt(&summary.session_id, vec![])
+            .await
+            .is_err());
+        assert!(events.is_empty());
+    }
+}
