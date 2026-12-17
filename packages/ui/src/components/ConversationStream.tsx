@@ -1,6 +1,7 @@
 import { useLayoutEffect, type ReactNode } from "react";
 import { useStickToBottomContext } from "use-stick-to-bottom";
 import { useScrollShadow } from "../ui/scroll-shadow";
+import { conversationColumn } from "./conversationLayout";
 import { CodingTurnNav, type TurnNavItem } from "./message/CodingTurnNav";
 import {
   Conversation,
@@ -36,7 +37,7 @@ export function ConversationStream({
       className="@container min-h-0"
     >
       {navigation && <CodingTurnNav items={navigation} />}
-      <ConversationContent className="mx-auto w-full max-w-[792px] gap-8 px-9 pt-6 pb-8 @max-[520px]:pr-5 @max-[520px]:pl-8">
+      <ConversationContent className={`${conversationColumn} gap-8 px-0 pt-6 pb-8`}>
         {children}
       </ConversationContent>
       <ConversationShadow lastTurnId={navigation?.at(-1)?.id} />

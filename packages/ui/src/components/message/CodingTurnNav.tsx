@@ -178,7 +178,7 @@ export function CodingTurnNav({ items }: { items: TurnNavItem[] }) {
   return (
     <nav
       aria-label="消息轮次导航"
-      className="pointer-events-none absolute inset-y-0 left-2.5 z-20 flex items-center pb-[calc(var(--composer-height,0px)+var(--spacing)*6)]"
+      className="pointer-events-none absolute inset-y-0 left-1 @min-[732px]:left-2.5 z-20 flex items-center pb-[calc(var(--composer-height,0px)+var(--spacing)*6)]"
     >
       <div
         ref={railRef}
