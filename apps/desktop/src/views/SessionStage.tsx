@@ -367,6 +367,7 @@ export function SessionStage({
           agents={agents}
           availableCommands={activeSession?.availableCommands}
           contextUsage={activeSession?.contextUsage}
+          switchingMode={activeSession?.switchingMode}
           currentModeId={
             draft
               ? (options.modeId ?? catalog?.modes?.currentModeId)
@@ -379,6 +380,7 @@ export function SessionStage({
           }
           disabled={
             loading ||
+            !!activeSession?.switchingMode ||
             !!(activeSession && (!activeSession.live || activeSession.stale)) ||
             composer.switching ||
             (!activeSession?.runningTurn && composer.pending)

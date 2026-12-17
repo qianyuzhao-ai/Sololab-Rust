@@ -1,4 +1,6 @@
-use sololab_acp::session::{AcpSessionManager, ActiveSessionSummary, StartSessionRequest};
+use sololab_acp::session::{
+    AcpSessionManager, ActiveSessionSummary, StartSessionRequest, AGY_FULL_ACCESS,
+};
 use sololab_env::detector::{
     build_transport_for_agent, default_agent_presets, detect_all_agents, verify_agent_handshake,
 };
@@ -402,15 +404,20 @@ pub async fn start_acp_session(
     let transport =
         build_transport_for_agent(&agent_status, Some(workspace_root.clone()), extra_env)?;
 
+    let full_access =
+        !preview && provider == AgentProviderId::Agy && mode_id.as_deref() == Some(AGY_FULL_ACCESS);
     let mut summary = state
         .session_manager
-        .start_session(StartSessionRequest {
-            workbench_session_id: Some(id),
-            provider: provider.clone(),
-            transport,
-            workspace_root: PathBuf::from(&workspace_root),
-            auto_approve: auto_approve && !preview,
-        })
+        .start_with_access(
+            StartSessionRequest {
+                workbench_session_id: Some(id),
+                provider: provider.clone(),
+                transport,
+                workspace_root: PathBuf::from(&workspace_root),
+                auto_approve: auto_approve && !preview,
+            },
+            full_access,
+        )
         .await
         .map_err(|e| e.to_string())?;
 
@@ -430,7 +437,7 @@ pub async fn start_acp_session(
                 models.current_model_id = model;
             }
         }
-        if let Some(mode) = mode_id {
+        if let Some(mode) = mode_id.filter(|mode| mode != AGY_FULL_ACCESS) {
             let modes = summary.modes.as_mut().ok_or("此 CLI 不支持切换权限模式")?;
             if provider == AgentProviderId::Pi
                 && !modes.available_modes.iter().any(|m| m.id == mode)

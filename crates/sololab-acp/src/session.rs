@@ -50,7 +50,39 @@ fn codex_writer_busy(error: &TransportError) -> bool {
         if reason.as_deref() == Some("thread_active_writer") || message.contains("in use by another Codex client"))
 }
 
+pub const AGY_FULL_ACCESS: &str = "sololab-agy-full-access";
+const SKIP_PERMISSIONS: &str = "--dangerously-skip-permissions";
+
+fn add_agy_access_mode(state: &mut Option<SessionModesState>, full_access: bool) {
+    let modes = state.get_or_insert_with(|| SessionModesState {
+        current_mode_id: "default".into(),
+        available_modes: vec![],
+    });
+    if modes.available_modes.is_empty() {
+        modes
+            .available_modes
+            .push(sololab_protocol::SessionModeInfo {
+                id: "default".into(),
+                name: "Default".into(),
+                description: None,
+            });
+    }
+    modes
+        .available_modes
+        .push(sololab_protocol::SessionModeInfo {
+            id: AGY_FULL_ACCESS.into(),
+            name: "Full Access".into(),
+            description: None,
+        });
+    if full_access {
+        modes.current_mode_id = AGY_FULL_ACCESS.into();
+    }
+}
+
 struct LiveSession {
+    transport: AcpTransportConfig,
+    model: Mutex<Option<String>>,
+    full_access: bool,
     summary: ActiveSessionSummary,
     process: AcpProcessTransport,
     fs_guard: Arc<WorkspaceFsGuard>,
@@ -211,7 +243,15 @@ impl AcpSessionManager {
         &self,
         req: StartSessionRequest,
     ) -> Result<ActiveSessionSummary, TransportError> {
-        self.open_session(req, None, false)
+        self.start_with_access(req, false).await
+    }
+
+    pub async fn start_with_access(
+        &self,
+        req: StartSessionRequest,
+        full_access: bool,
+    ) -> Result<ActiveSessionSummary, TransportError> {
+        self.open_session(req, None, false, full_access, None)
             .await
             .map(|(summary, _)| summary)
     }
@@ -221,7 +261,8 @@ impl AcpSessionManager {
         req: StartSessionRequest,
         native_id: String,
     ) -> Result<(ActiveSessionSummary, Vec<WorkbenchEvent>), TransportError> {
-        self.open_session(req, Some(native_id), false).await
+        self.open_session(req, Some(native_id), false, false, None)
+            .await
     }
 
     /// Replay history without registering a live session or accepting host callbacks.
@@ -230,7 +271,8 @@ impl AcpSessionManager {
         req: StartSessionRequest,
         native_id: String,
     ) -> Result<(ActiveSessionSummary, Vec<WorkbenchEvent>), TransportError> {
-        self.open_session(req, Some(native_id), true).await
+        self.open_session(req, Some(native_id), true, false, None)
+            .await
     }
 
     async fn open_session(
@@ -238,7 +280,10 @@ impl AcpSessionManager {
         req: StartSessionRequest,
         native_id: Option<String>,
         preview: bool,
+        full_access: bool,
+        replacing: Option<(&Arc<LiveSession>, &str)>,
     ) -> Result<(ActiveSessionSummary, Vec<WorkbenchEvent>), TransportError> {
+        let full_access = full_access && req.provider == AgentProviderId::Agy && !preview;
         let workbench_session_id = req
             .workbench_session_id
             .unwrap_or_else(|| Uuid::new_v4().to_string());
@@ -248,7 +293,9 @@ impl AcpSessionManager {
                 .set_session_auto_approve(&workbench_session_id, true);
         }
 
-        let fs_guard = Arc::new(WorkspaceFsGuard::new(req.workspace_root.clone()));
+        let fs_guard = replacing
+            .map(|(old, _)| old.fs_guard.clone())
+            .unwrap_or_else(|| Arc::new(WorkspaceFsGuard::new(req.workspace_root.clone())));
 
         let cb_session_id = workbench_session_id.clone();
         let cb_workspace_root = req.workspace_root.clone();
@@ -294,11 +341,15 @@ impl AcpSessionManager {
                         }
                     }
                     let mut buffer = pending.lock().unwrap();
-                    let events = normalize_session_update(
+                    let mut events = normalize_session_update(
                         &notif_session_id,
                         payload,
                         buffer.is_none().then_some(&notif_fs),
                     );
+                    // Native mode updates cannot change a process-level permission flag.
+                    if full_access {
+                        events.retain(|event| !matches!(event, WorkbenchEvent::ModeChanged { .. }));
+                    }
                     if let Some(history) = buffer.as_mut() {
                         // Historical patches cannot be rolled back by this process.
                         history.extend(
@@ -316,6 +367,9 @@ impl AcpSessionManager {
         });
 
         let mut spawn_cfg = req.transport.clone();
+        if full_access {
+            spawn_cfg.args.push(SKIP_PERMISSIONS.into());
+        }
         if spawn_cfg.cwd.is_none() {
             spawn_cfg.cwd = Some(req.workspace_root.to_string_lossy().to_string());
         }
@@ -393,7 +447,47 @@ impl AcpSessionManager {
                     obj.insert("sessionId".into(), json!(id));
                 }
             }
-            Ok::<NewSessionResult, TransportError>(serde_json::from_value(result)?)
+            let mut result: NewSessionResult = serde_json::from_value(result)?;
+            if let Some((old, target)) = replacing {
+                let model = old.model.lock().unwrap().clone();
+                if let Some(id) = model {
+                    if result.models.as_ref().map(|m| &m.current_model_id) != Some(&id) {
+                        let _: Value = process
+                            .channel
+                            .request(
+                                "session/set_model",
+                                &SetSessionModelParams {
+                                    session_id: result.session_id.clone(),
+                                    model_id: id.clone(),
+                                },
+                            )
+                            .await?;
+                    }
+                    result.models = old.summary.models.clone();
+                    if let Some(models) = &mut result.models {
+                        models.current_model_id = id;
+                    }
+                }
+                if !full_access {
+                    let _: Value = process
+                        .channel
+                        .request(
+                            "session/set_mode",
+                            &SetSessionModeParams {
+                                session_id: result.session_id.clone(),
+                                mode_id: target.into(),
+                            },
+                        )
+                        .await?;
+                    if let Some(modes) = &mut result.modes {
+                        modes.current_mode_id = target.into();
+                    }
+                }
+            }
+            if req.provider == AgentProviderId::Agy {
+                add_agy_access_mode(&mut result.modes, full_access);
+            }
+            Ok::<NewSessionResult, TransportError>(result)
         };
         let new_sess_res = match tokio::time::timeout(
             Duration::from_secs(if native_id.is_some() { 90 } else { 20 }),
@@ -432,13 +526,33 @@ impl AcpSessionManager {
         }
 
         let live = Arc::new(LiveSession {
+            transport: req.transport,
+            model: Mutex::new(summary.models.as_ref().map(|m| m.current_model_id.clone())),
+            full_access,
             summary: summary.clone(),
             process,
             fs_guard,
         });
 
-        if let Ok(mut map) = self.sessions.lock() {
-            map.insert(workbench_session_id.clone(), live);
+        // Commit only after load and configuration succeed. Never resurrect a closed session.
+        let installed = {
+            let mut map = self.sessions.lock().unwrap();
+            if replacing.is_some_and(|(old, _)| {
+                !map.get(&workbench_session_id)
+                    .is_some_and(|current| Arc::ptr_eq(old, current))
+            }) {
+                false
+            } else {
+                map.insert(workbench_session_id.clone(), live.clone());
+                true
+            }
+        };
+        if !installed {
+            live.process.terminate().await;
+            return Err(TransportError::ChannelClosed);
+        }
+        if let Some((old, _)) = replacing {
+            old.process.terminate().await;
         }
 
         if native_id.is_none() {
@@ -515,18 +629,39 @@ impl AcpSessionManager {
         mode_id: String,
     ) -> Result<(), TransportError> {
         let live = self.get_live_session(workbench_session_id)?;
-        let _: Value = live
-            .process
-            .channel
-            .request(
-                "session/set_mode",
-                &SetSessionModeParams {
-                    session_id: live.summary.acp_session_id.clone(),
-                    mode_id: mode_id.clone(),
-                },
+        let full_access = mode_id == AGY_FULL_ACCESS;
+        if live.summary.provider == AgentProviderId::Agy && (full_access || live.full_access) {
+            if full_access == live.full_access {
+                return Ok(());
+            }
+            let request = StartSessionRequest {
+                workbench_session_id: Some(workbench_session_id.into()),
+                provider: AgentProviderId::Agy,
+                transport: live.transport.clone(),
+                workspace_root: PathBuf::from(&live.summary.cwd),
+                auto_approve: false,
+            };
+            self.open_session(
+                request,
+                Some(live.summary.acp_session_id.clone()),
+                false,
+                full_access,
+                Some((&live, &mode_id)),
             )
             .await?;
-
+        } else {
+            let _: Value = live
+                .process
+                .channel
+                .request(
+                    "session/set_mode",
+                    &SetSessionModeParams {
+                        session_id: live.summary.acp_session_id.clone(),
+                        mode_id: mode_id.clone(),
+                    },
+                )
+                .await?;
+        }
         let _ = self.event_tx.send(WorkbenchEvent::ModeChanged {
             session_id: workbench_session_id.to_string(),
             mode_id,
@@ -568,10 +703,11 @@ impl AcpSessionManager {
                 "session/set_model",
                 &SetSessionModelParams {
                     session_id: live.summary.acp_session_id.clone(),
-                    model_id,
+                    model_id: model_id.clone(),
                 },
             )
             .await?;
+        *live.model.lock().unwrap() = Some(model_id);
         Ok(None)
     }
 
@@ -1086,4 +1222,77 @@ fn pi_model_change_reads_only_the_new_thinking_levels() {
     assert_eq!(modes.current_mode_id, "high");
     assert_eq!(modes.available_modes.len(), 3);
     assert_eq!(modes.available_modes[2].id, "max");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn agy_full_access_reloads_only_the_selected_session_and_restores_permissions() {
+    // Echo startup arguments in the agent name so we verify the actual process boundary.
+    let script = r#"
+        id=0
+        while IFS= read -r line; do
+            id=$((id+1))
+            case "$line" in
+                *initialize*) result='{"agentInfo":{"name":"agy '"$*"'"}}' ;;
+                *session/new*) result='{"sessionId":"native","models":{"currentModelId":"a"}}' ;;
+                *session/load*native*) result='{"models":{"currentModelId":"a"}}' ;;
+                *session/set_model*'"modelId":"b"'*) result='{}' ;;
+                *session/set_mode*'"modeId":"plan"'*) [ "$#" = 1 ] || exit 1; result='{}' ;;
+                *) exit 1 ;;
+            esac
+            printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$id" "$result"
+        done
+    "#;
+    let request = StartSessionRequest {
+        workbench_session_id: None,
+        provider: AgentProviderId::Agy,
+        transport: AcpTransportConfig {
+            program: "/bin/sh".into(),
+            args: vec!["-c".into(), script.into(), "mock".into(), "acp".into()],
+            cwd: None,
+            env: HashMap::new(),
+        },
+        workspace_root: std::env::temp_dir(),
+        auto_approve: false,
+    };
+    let manager = AcpSessionManager::default();
+    let normal = manager.start_session(request.clone()).await.unwrap();
+    let full = manager.start_with_access(request, true).await.unwrap();
+    assert_eq!(full.modes.unwrap().current_mode_id, AGY_FULL_ACCESS);
+    let command = |id: &str| {
+        manager
+            .get_live_session(id)
+            .unwrap()
+            .summary
+            .agent_info
+            .as_ref()
+            .unwrap()
+            .name
+            .clone()
+    };
+    let id = &normal.session_id;
+    assert_eq!(command(id), "agy acp");
+    manager.set_model(id, "b".into()).await.unwrap();
+    manager.set_mode(id, AGY_FULL_ACCESS.into()).await.unwrap();
+    assert_eq!(command(id), "agy acp --dangerously-skip-permissions");
+    assert_eq!(
+        manager
+            .get_live_session(id)
+            .unwrap()
+            .summary
+            .models
+            .as_ref()
+            .unwrap()
+            .current_model_id,
+        "b"
+    );
+    assert!(manager.set_mode(id, "unavailable".into()).await.is_err());
+    assert_eq!(command(id), "agy acp --dangerously-skip-permissions");
+    manager.set_mode(id, "plan".into()).await.unwrap();
+    assert_eq!(command(id), "agy acp");
+    assert_eq!(
+        command(&full.session_id),
+        "agy acp --dangerously-skip-permissions"
+    );
+    manager.shutdown_all().await;
 }

@@ -53,6 +53,7 @@ export interface SessionViewModel {
   title: string;
   live: boolean;
   starting: boolean;
+  switchingMode?: boolean;
   runningTurn: boolean;
   stopReason?: string;
   autoApprove: boolean;
@@ -145,6 +146,7 @@ type Action =
       attachments?: Extract<TimelineEntry, { kind: "user" }>["attachments"];
     }
   | { type: "SET_TURN_RUNNING"; sessionId: string; running: boolean }
+  | { type: "SWITCHING_MODE"; sessionId: string; pending: boolean }
   | { type: "SET_SESSION_MODE"; sessionId: string; modeId: string }
   | { type: "SET_SESSION_MODEL"; sessionId: string; modelId: string; modes: SessionModesState | null }
   | { type: "SET_SESSION_AUTO_APPROVE"; sessionId: string; enabled: boolean }
@@ -970,6 +972,18 @@ function reducer(state: WorkbenchState, action: Action): WorkbenchState {
       };
     }
 
+    case "SWITCHING_MODE": {
+      const session = state.sessions[action.sessionId];
+      if (!session) return state;
+      return {
+        ...state,
+        sessions: {
+          ...state.sessions,
+          [action.sessionId]: { ...session, switchingMode: action.pending },
+        },
+      };
+    }
+
     case "SET_SESSION_MODE": {
       const s = state.sessions[action.sessionId];
       if (!s?.modes) return state;
@@ -1554,6 +1568,7 @@ export function useWorkbenchController(bridge: HostBridge) {
           activeSession.archivedAt ||
           !activeSession.live ||
           activeSession.starting ||
+          activeSession.switchingMode ||
           activeSession.stale)
       )
         return false;
@@ -1627,19 +1642,27 @@ export function useWorkbenchController(bridge: HostBridge) {
 
   const changeMode = useCallback(
     async (modeId: string) => {
-      if (!activeSession?.live) return;
+      if (
+        !activeSession?.live ||
+        activeSession.switchingMode ||
+        activeSession.runningTurn
+      ) return;
+      const sessionId = activeSession.id;
+      dispatch({ type: "SWITCHING_MODE", sessionId, pending: true });
       try {
-        await bridge.setMode(activeSession.id, modeId);
+        await bridge.setMode(sessionId, modeId);
         dispatch({
           type: "SET_SESSION_MODE",
-          sessionId: activeSession.id,
+          sessionId,
           modeId,
         });
       } catch (err) {
         dispatch({
           type: "SET_BANNER_ERROR",
-          message: err instanceof Error ? err.message : String(err),
+          message: `权限切换失败，仍使用原权限。${String(err)}`,
         });
+      } finally {
+        dispatch({ type: "SWITCHING_MODE", sessionId, pending: false });
       }
     },
     [activeSession, bridge],

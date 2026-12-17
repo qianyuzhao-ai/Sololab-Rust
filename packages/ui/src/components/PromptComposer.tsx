@@ -54,6 +54,7 @@ export interface PromptComposerProps {
   thinkingEffort: ThinkingEffortLevel;
   modes?: SessionModeInfo[];
   currentModeId?: string | null;
+  switchingMode?: boolean;
   availableCommands?: AvailableCommandInfo[];
   contextUsage?: ContextUsageSnapshot | null;
   planEntries?: PlanEntry[];

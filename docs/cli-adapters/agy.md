@@ -8,6 +8,12 @@
   - 客户端在 `initialize` 中声明 `clientCapabilities`（如 `fs`、`terminal`、`elicitation.form`、`_meta.antigravity`）后，`agy acp` 会在响应的 `agentCapabilities._meta.antigravity` 中通告 `autoReview` 等扩展能力。
   - **严格时序保证**：`agy acp` 保证同一轮 `session/prompt` 的所有 `session/update` 通知均在 `PromptResponse` 返回**之前**完整刷出；若回合内启动了非守护态（non-daemon）后台任务或子代理，该轮 `session/prompt` 会保持开启，跨后台唤醒继续推送流式消息、工具调用与权限审批，直至后台工作全部收束并合并上报 Token 用量（守护态进程如 Dev Server 则允许当前回合立即结束，后续唤醒会实时直推客户端）。
 
+### 完全访问
+
+在输入框右侧的权限菜单选择「完全访问」并确认后，Sololab 使用 `agy acp --dangerously-skip-permissions`。此参数会关闭内置沙箱并自动批准工具请求，仅适合可信的隔离环境。参见 [官方 ACP 权限说明](https://antigravity.google/docs/ide/extensions/acp/)。
+
+`sololab-agy-full-access` 是 Sololab 的本地模式标识。进入或退出该模式时，宿主以原会话 ID 调用 `session/load`，恢复模型并在退出时设置目标原生模式。新进程就绪后才替换原进程。切换失败时原权限继续生效。预览、新开其他会话和从历史重新加载均不继承完全访问。
+
 ---
 
 ## 2. `session/update` 流式事件全集
