@@ -868,7 +868,7 @@ final class VoiceHud {
     }
 
     private func measureTextWidth(_ text: String, font: NSFont) -> CGFloat {
-        ceil((text as NSString).size(withAttributes: [.font: font]).width)
+        ceil((text as NSString).size(withAttributes: [.font: font]).width) + 6
     }
 
     private func measureSize(for state: VoiceHudState) -> NSSize {
@@ -905,8 +905,8 @@ final class VoiceHud {
             return NSSize(width: max(156, 9 + 32 + 11 + textW + 18), height: 48)
 
         case .error(let msg), .warning(let msg):
-            let textW = min(340, measureTextWidth(msg, font: font))
-            return NSSize(width: max(196, 9 + 32 + 11 + textW + 18), height: 48)
+            let textW = min(420, measureTextWidth(msg, font: font))
+            return NSSize(width: max(196, 9 + 32 + 11 + textW + 20), height: 48)
 
         case .hidden:
             return NSSize(width: 58, height: 58)

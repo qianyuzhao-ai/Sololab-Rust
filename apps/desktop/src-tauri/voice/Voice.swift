@@ -111,36 +111,116 @@ private enum FocusError: String, Error {
     case unavailable = "当前应用未响应，请重新聚焦输入框后重试"
 }
 
+private func elementPid(_ element: AXUIElement) -> pid_t? {
+    var pid: pid_t = 0
+    return AXUIElementGetPid(element, &pid) == .success ? pid : nil
+}
+
+private func axElement(_ ref: CFTypeRef?) -> AXUIElement? {
+    guard let ref, CFGetTypeID(ref) == AXUIElementGetTypeID() else { return nil }
+    return (ref as! AXUIElement)
+}
+
 private struct Target {
     let pid: pid_t
-    let field: AXUIElement
+    let window: AXUIElement?
+    let field: AXUIElement?
+
+    private static let nonEditableRoles: Set<String> = [
+        kAXButtonRole, kAXCheckBoxRole, kAXRadioButtonRole,
+        kAXPopUpButtonRole, kAXMenuItemRole, kAXMenuRole,
+        kAXSliderRole, kAXToolbarRole, kAXTabGroupRole
+    ]
+
+    private static func queryFocusedElement(appEl: AXUIElement, pid: pid_t) -> (AXUIElement?, AXError) {
+        var item: CFTypeRef?
+        let status = AXUIElementCopyAttributeValue(appEl, kAXFocusedUIElementAttribute as CFString, &item)
+        if status == .success, let el = axElement(item) {
+            return (el, .success)
+        }
+        // Fallback to system-wide focused element if owned by the same process.
+        var sysItem: CFTypeRef?
+        let sysStatus = AXUIElementCopyAttributeValue(AXUIElementCreateSystemWide(),
+                                                      kAXFocusedUIElementAttribute as CFString, &sysItem)
+        if sysStatus == .success, let el = axElement(sysItem), elementPid(el) == pid {
+            return (el, .success)
+        }
+        return (nil, status)
+    }
 
     init(_ app: NSRunningApplication) throws {
         pid = app.processIdentifier
-        var item: CFTypeRef?
-        let status = AXUIElementCopyAttributeValue(AXUIElementCreateApplication(pid),
-                                                   kAXFocusedUIElementAttribute as CFString, &item)
+        let appEl = AXUIElementCreateApplication(pid)
+        var (focused, status) = Self.queryFocusedElement(appEl: appEl, pid: pid)
+
+        // Electron / Chromium apps lazily activate their AX tree only when
+        // AXManualAccessibility is enabled on the application element.
+        if focused == nil && status != .apiDisabled {
+            _ = AXUIElementSetAttributeValue(appEl, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+            (focused, status) = Self.queryFocusedElement(appEl: appEl, pid: pid)
+        }
+
         if status == .apiDisabled { throw FocusError.denied }
-        if status == .cannotComplete { throw FocusError.unavailable }
-        guard status == .success, let item, CFGetTypeID(item) == AXUIElementGetTypeID()
-        else { throw FocusError.missing }
-        field = item as! AXUIElement
-        if attribute(field, kAXSubroleAttribute) as? String == kAXSecureTextFieldSubrole {
+
+        if let focused, attribute(focused, kAXSubroleAttribute) as? String == kAXSecureTextFieldSubrole {
             throw FocusError.password
         }
+
+        var winRef: CFTypeRef?
+        var winStatus = AXUIElementCopyAttributeValue(appEl, kAXFocusedWindowAttribute as CFString, &winRef)
+        if winStatus != .success {
+            winStatus = AXUIElementCopyAttributeValue(appEl, kAXMainWindowAttribute as CFString, &winRef)
+        }
+        if winStatus == .apiDisabled { throw FocusError.denied }
+        let focusedWin = winStatus == .success ? axElement(winRef) : nil
+
+        if focused == nil && focusedWin == nil {
+            if status == .cannotComplete || winStatus == .cannotComplete {
+                throw FocusError.unavailable
+            }
+            throw FocusError.missing
+        }
+        window = focusedWin
+        field = focused
     }
 
     func insert(_ text: String) -> Bool {
         guard !IsSecureEventInputEnabled(), let app = NSWorkspace.shared.frontmostApplication,
-              app.processIdentifier == pid, let current = try? Target(app),
-              CFEqual(current.field, field) else { return false }
-        if AXUIElementSetAttributeValue(field, kAXSelectedTextAttribute as CFString, text as CFString) == .success {
-            return true
+              app.processIdentifier == pid, let current = try? Target(app) else { return false }
+
+        // Ensure the user did not switch to a different window of the same app.
+        if let origWin = window, let curWin = current.window, !CFEqual(origWin, curWin) {
+            return false
         }
-        // Some web editors expose a focus target but no writable AXSelectedText.
-        // Post Unicode only to the original app, without replacing the clipboard.
-        guard let role = attribute(field, kAXRoleAttribute) as? String,
-              [kAXTextFieldRole, kAXTextAreaRole, kAXComboBoxRole].contains(role) else { return false }
+
+        // If both start and end resolved a concrete text control, ensure focus
+        // stayed on the same control; web/Electron container roles may re-render.
+        let containerRoles: Set<String> = [kAXWindowRole, "AXWebArea", kAXGroupRole, kAXScrollAreaRole]
+        if let origField = field, let curField = current.field, !CFEqual(origField, curField) {
+            let origRole = attribute(origField, kAXRoleAttribute) as? String ?? ""
+            let curRole = attribute(curField, kAXRoleAttribute) as? String ?? ""
+            if !containerRoles.contains(origRole) && !containerRoles.contains(curRole) {
+                return false
+            }
+        }
+
+        let activeField = current.field ?? field
+        if let activeField {
+            if attribute(activeField, kAXSubroleAttribute) as? String == kAXSecureTextFieldSubrole {
+                return false
+            }
+            if AXUIElementSetAttributeValue(activeField, kAXSelectedTextAttribute as CFString, text as CFString) == .success {
+                return true
+            }
+            if let role = attribute(activeField, kAXRoleAttribute) as? String,
+               Self.nonEditableRoles.contains(role) {
+                return false
+            }
+        }
+
+        // Web editors (Electron / Chromium contenteditable, Monaco, terminals)
+        // often have no writable AXSelectedText. Post Unicode directly to the
+        // original app PID without replacing the clipboard.
         var units = [UniChar]()
         func flush() {
             guard !units.isEmpty else { return }
