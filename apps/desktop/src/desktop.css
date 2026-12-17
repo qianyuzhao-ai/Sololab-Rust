@@ -150,25 +150,87 @@ body {
   background-color: color-mix(in srgb, var(--foreground) 50%, transparent);
 }
 
+.sl-startup-logo {
+  position: relative;
+  width: 112px;
+  height: 112px;
+  pointer-events: none;
+}
+
+.sl-startup-logo img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+}
+
+.sl-startup-rows,
+.sl-startup-glint,
+.sl-startup-indicator {
+  display: none;
+}
+
 @media (prefers-reduced-motion: no-preference) {
-  .sl-startup {
-    animation: sl-startup-enter 220ms cubic-bezier(0.32, 0.72, 0, 1);
-  }
-
   .sl-startup-indicator {
+    display: block;
     animation: sl-startup-progress 1.2s ease-in-out infinite;
-  }
-
-  @keyframes sl-startup-enter {
-    from { opacity: 0; transform: translateY(5px) scale(0.98); }
   }
 
   @keyframes sl-startup-progress {
     from { transform: translateX(-100%); }
     to { transform: translateX(200%); }
   }
-}
 
-@media (prefers-reduced-motion: reduce) {
-  .sl-startup-indicator { visibility: hidden; }
+  /* Switch to the intact icon after assembly to avoid seams at fractional zoom. */
+  .sl-startup-logo > img,
+  .sl-startup-rows {
+    animation: sl-logo-reveal 432ms step-end both;
+  }
+
+  .sl-startup-rows {
+    display: block;
+    animation-name: sl-logo-hide;
+  }
+
+  .sl-startup-rows img {
+    animation: sl-logo-assemble 180ms steps(5, end) backwards;
+  }
+
+  .sl-startup-rows img:nth-child(even) {
+    --row-offset: -12px;
+  }
+
+  /* A stepped reflection crossing the glasses of the 512px app icon. */
+  .sl-startup-glint {
+    display: block;
+    position: absolute;
+    top: 38px;
+    left: 59px;
+    width: 14px;
+    height: 14px;
+    clip-path: polygon(43% 0, 57% 0, 57% 29%, 71% 29%, 71% 43%, 100% 43%,
+      100% 57%, 71% 57%, 71% 71%, 57% 71%, 57% 100%, 43% 100%, 43% 71%,
+      29% 71%, 29% 57%, 0 57%, 0 43%, 29% 43%, 29% 29%, 43% 29%);
+    background: white;
+    opacity: 0;
+    animation: sl-logo-glint 2.4s steps(5) 480ms infinite;
+  }
+
+  @keyframes sl-logo-assemble {
+    from { opacity: 0; transform: translateX(var(--row-offset, 12px)); }
+    to { opacity: 1; transform: translateX(0); }
+  }
+
+  @keyframes sl-logo-reveal {
+    from { opacity: 0; }
+  }
+
+  @keyframes sl-logo-hide {
+    to { opacity: 0; }
+  }
+
+  @keyframes sl-logo-glint {
+    0% { opacity: 0; transform: translate(-7px, 2px) scale(0.5); }
+    9% { opacity: 1; transform: translate(0, -4px) scale(1.15); }
+    18%, 100% { opacity: 0; transform: translate(9px, -6px) scale(0.5); }
+  }
 }
