@@ -1,3 +1,4 @@
+import { modeLabel } from "./modeLabel";
 import { buildModelMenu } from "./modelMenu";
 import type { PromptComposerProps } from "../PromptComposer";
 import { ActionMenu } from "../../ui/action-menu";
@@ -148,7 +149,7 @@ export function ModeSelector({
     <div className="-mx-1 min-w-0 max-w-[35%] shrink-0">
       <ActionMenu
         align="end"
-        className="w-72"
+        className="max-w-64"
         side="top"
         disabled={disabled || running || (!modes.length && !onLoadOptions)}
         label={
@@ -161,24 +162,9 @@ export function ModeSelector({
         loading={loadingOptions}
         error={optionsError}
         items={modes.map((mode) => ({
-          label: mode.description
-            ? `${mode.name} — ${mode.description}`
-            : mode.name,
+          label: modeLabel(mode.name),
           checked: mode.id === activeMode?.id,
           action: () => onSelectMode(mode.id),
-          className: mode.description ? "items-start" : undefined,
-          content: (
-            <div className="flex min-w-0 flex-col gap-0.5">
-              <span className="text-[13px] font-medium text-foreground">
-                {mode.name}
-              </span>
-              {mode.description && (
-                <span className="text-[11px] leading-snug font-normal text-oreo-tertiary">
-                  {mode.description}
-                </span>
-              )}
-            </div>
-          ),
         }))}
       >
         <button
@@ -186,7 +172,9 @@ export function ModeSelector({
           className="flex h-6 max-w-full cursor-pointer items-center rounded-md px-1 hover:bg-oreo-subtle focus-visible:ring-2 focus-visible:ring-ring/20"
           type="button"
         >
-          <span className="truncate">{activeMode?.name ?? "默认权限"}</span>
+          <span className="truncate">
+            {activeMode ? modeLabel(activeMode.name) : "默认权限"}
+          </span>
         </button>
       </ActionMenu>
     </div>

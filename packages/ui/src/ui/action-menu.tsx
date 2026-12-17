@@ -165,18 +165,26 @@ export function ActionMenu({
     });
   }, [pending, loading, disabled, present, label, items, contentProps.side]);
 
+  function changeOpen(next: boolean) {
+    if (next) onLoad?.();
+    if (next && present) setPending(true);
+    else setOpen(next);
+  }
+
   return (
-    <DropdownMenu
-      open={open}
-      onOpenChange={(next) => {
-        if (next) onLoad?.();
-        if (next && present) setPending(true);
-        else setOpen(next);
-      }}
-    >
+    <DropdownMenu open={open} onOpenChange={changeOpen}>
       <DropdownMenuTrigger
         asChild
         ref={trigger}
+        // Radix opens on pointerdown. Wait for release so the same mouseup
+        // cannot dismiss a native popup. Keep Radix keyboard handling.
+        onPointerDown={(event) => {
+          if (present && event.button === 0 && !event.ctrlKey)
+            event.preventDefault();
+        }}
+        onClick={(event) => {
+          if (present && !event.ctrlKey && !disabled) changeOpen(!open);
+        }}
         disabled={disabled}
         aria-busy={pending && loading}
         className={pending && loading ? "cursor-wait opacity-60" : undefined}
