@@ -11,7 +11,7 @@ export function voiceAction(action: string, id = "") {
 
 type Update = {
   id: string;
-  phase: "recording" | "transcribing" | "cancel" | "error" | "final";
+  phase: "starting" | "recording" | "transcribing" | "level" | "cancel" | "error" | "final";
   text: string;
 };
 
@@ -34,7 +34,14 @@ export const startVoice: NonNullable<PromptComposerProps["dictate"]> = (update) 
 
   const started = listen<Update>("sololab://voice", ({ payload }) => {
     if (closed || payload.id !== id) return;
-    if (payload.phase !== "recording" && payload.phase !== "transcribing") finish();
+    if (
+      payload.phase !== "starting" &&
+      payload.phase !== "recording" &&
+      payload.phase !== "transcribing" &&
+      payload.phase !== "level"
+    ) {
+      finish();
+    }
     update(payload.phase, payload.text);
   }).then(async (off) => {
     if (closed) return off();

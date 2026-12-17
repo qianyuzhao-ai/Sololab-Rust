@@ -1,6 +1,7 @@
 import { conversationColumn } from "./conversationLayout";
 import { useState, useEffect, useRef, type ReactNode } from "react";
 import {
+  AlertCircle,
   ArrowUpToLine,
   CornerDownLeft,
   Paperclip,
@@ -27,7 +28,8 @@ import { ModelSelector, ModeSelector } from "./prompt/ModelSelector";
 import { PromptStatus } from "./prompt/PromptStatus";
 import type { Editor } from "@tiptap/core";
 import { PromptEditor } from "./prompt/PromptEditor";
-import { type Dictate, VoiceButton, VoiceStatus, useDictation } from "./prompt/VoiceButton";
+import { binding, formatKeys } from "../shortcuts";
+import { type Dictate, VoiceButton, useDictation } from "./prompt/VoiceButton";
 import { readAttachment } from "./prompt/attachments";
 import {
   PromptWorkspace,
@@ -238,10 +240,16 @@ export function PromptComposer(props: PromptComposerProps) {
       {error && (
         <div
           role="alert"
-          className="flex items-center justify-between rounded-xl bg-status-warning-subtle p-2 text-xs"
+          className="flex items-center gap-2 rounded-[14px] border border-status-error/20 bg-status-error-subtle px-3 py-2 text-xs text-foreground"
         >
-          {error}
-          <button aria-label="关闭提示" onClick={() => report("")}>
+          <AlertCircle className="size-3.5 shrink-0 text-status-error" aria-hidden="true" />
+          <span className="min-w-0 flex-1">{error}</span>
+          <button
+            type="button"
+            aria-label="关闭提示"
+            className="cursor-pointer rounded-full p-0.5 text-oreo-secondary hover:bg-foreground/5 hover:text-foreground"
+            onClick={() => report("")}
+          >
             <X size={14} />
           </button>
         </div>
@@ -251,7 +259,6 @@ export function PromptComposer(props: PromptComposerProps) {
         {planEntries.length > 0 ? (
           <PromptStatus planEntries={planEntries} running={running} />
         ) : null}
-        {voice.phase !== "idle" && <VoiceStatus {...voice} />}
         <form
           className="relative flex w-full flex-col gap-2.5"
           onSubmit={(e) => {
@@ -317,7 +324,7 @@ export function PromptComposer(props: PromptComposerProps) {
                 <Paperclip aria-hidden="true" />
               </Button>
             </PromptEditor>
-            <div className="flex shrink-0 items-center gap-1">
+            <div className="flex shrink-0 items-center gap-1.5">
               <VoiceButton {...voice} />
               {running ? (
                 <Button
@@ -331,7 +338,7 @@ export function PromptComposer(props: PromptComposerProps) {
                 >
                   <Square className="size-3" fill="currentColor" aria-hidden="true" />
                 </Button>
-              ) : hasPrompt ? (
+              ) : hasPrompt && voice.phase === "idle" ? (
                 <Button
                   aria-label="发送消息"
                   type="submit"
@@ -349,7 +356,15 @@ export function PromptComposer(props: PromptComposerProps) {
         <div className="flex h-[18px] items-center gap-[18px] pr-[15px] pl-[9px] text-[13px] leading-[18px] font-medium">
           <ModelSelector {...props} />
           {props.provider !== "pi" && <ModeSelector {...props} />}
-          <ContextUsageRing usage={contextUsage} />
+          {voice.phase !== "idle" ? (
+            <span className="ml-auto text-[11.5px] font-normal text-oreo-tertiary">
+              {voice.phase === "transcribing"
+                ? `${formatKeys(binding("cancelVoice"))} 取消转写`
+                : `${formatKeys(binding("dictate"))} 完成录音 · ${formatKeys(binding("cancelVoice"))} 取消`}
+            </span>
+          ) : (
+            <ContextUsageRing usage={contextUsage} />
+          )}
         </div>
       </div>
     </div>

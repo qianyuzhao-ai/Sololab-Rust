@@ -35,6 +35,7 @@ fn build_macos() {
             "SoloVoice",
             "macos/DisplayRefresh.swift",
             "voice/Voice.swift",
+            "voice/VoiceHud.swift",
             "voice/Stream.swift",
             "-o",
             &format!("{out}/libSoloVoice.a")

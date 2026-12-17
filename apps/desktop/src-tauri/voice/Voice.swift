@@ -31,7 +31,7 @@ func action(_ action: UnsafePointer<CChar>, _ identifier: UnsafePointer<CChar>) 
     case "enable":
         voice.enable(true)
         if voice.hotkey == nil { return -2 }
-    case "focusComposer": voice.show("请先点击 SoloLab 的聊天输入框", brief: true)
+    case "focusComposer": voice.showWarning("请先点击 SoloLab 的聊天输入框", brief: true)
     case "disable": voice.enable(false)
     case "reset":
         voice.recordingShortcut = false
@@ -216,44 +216,19 @@ private final class Voice: NSObject {
     private var escape: EventHotKeyRef?
     var stream: Stream?
     private var target: Target?
-    private var hide: DispatchWorkItem?
     private var configuring = false
-    private let label = NSTextField(labelWithString: "")
-    private lazy var panel: NSPanel = {
-        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 420, height: 52),
-                            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        panel.level = .floating
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        panel.isOpaque = false
-        panel.backgroundColor = .clear
-        panel.ignoresMouseEvents = true
-        let view = NSVisualEffectView(frame: panel.contentView!.bounds)
-        view.state = .active
-        view.material = .hudWindow
-        view.wantsLayer = true
-        view.layer?.cornerRadius = 18
-        view.layer?.masksToBounds = true
-        label.frame = NSRect(x: 16, y: 16, width: 388, height: 20)
-        label.alignment = .center
-        label.font = .systemFont(ofSize: 14, weight: .medium)
-        label.lineBreakMode = .byTruncatingHead
-        view.addSubview(label)
-        panel.contentView = view
-        return panel
-    }()
+    private let hud = VoiceHud()
 
-    func show(_ text: String, brief: Bool = false) {
-        hide?.cancel()
-        label.stringValue = text
-        if let rect = (NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main)?.visibleFrame {
-            panel.setFrameOrigin(NSPoint(x: rect.midX - 210, y: rect.minY + 56))
-        }
-        panel.orderFrontRegardless()
-        if brief {
-            let work = DispatchWorkItem { self.panel.orderOut(nil) }
-            hide = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + 4, execute: work)
-        }
+    func showError(_ text: String, brief: Bool = false) {
+        hud.show(.error(message: text), brief: brief)
+    }
+
+    func showWarning(_ text: String, brief: Bool = false) {
+        hud.show(.warning(message: text), brief: brief)
+    }
+
+    private func isWarningMessage(_ text: String) -> Bool {
+        text.contains("授权") || text.contains("密码") || text.contains("焦点") || text.contains("没有识别到") || text.contains("点击")
     }
 
     func configure() {
@@ -275,7 +250,7 @@ private final class Voice: NSObject {
         let value = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         let delete = response == .alertThirdButtonReturn
         guard delete || (response == .alertFirstButtonReturn && !value.isEmpty) else { return }
-        guard Key.save(delete ? "" : value) else { show("钥匙串更新失败", brief: true); return }
+        guard Key.save(delete ? "" : value) else { showError("钥匙串更新失败", brief: true); return }
         UserDefaults.standard.set(!delete, forKey: "dictationConfigured")
         if delete { enable(false) }
     }
@@ -300,7 +275,7 @@ private final class Voice: NSObject {
                     cancelKey = cancel
                     cancelHint = data["hint"] ?? ""
                     UserDefaults.standard.set(false, forKey: "dictationHotkey")
-                    show("听写快捷键被占用，请在设置中更换", brief: true)
+                    showWarning("听写快捷键被占用，请在设置中更换", brief: true)
                 }
                 return -2
             }
@@ -335,10 +310,10 @@ private final class Voice: NSObject {
         case .composer:
             callback?("", "composerShortcut", "")
         case .blocked(let message):
-            show(message, brief: true)
+            showWarning(message, brief: true)
         case .external:
             do { start("", try Target(app)) }
-            catch { show((error as? FocusError ?? .missing).rawValue, brief: true) }
+            catch { showWarning((error as? FocusError ?? .missing).rawValue, brief: true) }
         }
     }
 
@@ -348,7 +323,7 @@ private final class Voice: NSObject {
         }
         guard let key = Key.load() else {
             let message = "请在 SoloLab 设置 → 语音输入中配置 Gemini 密钥"
-            if destination == nil { callback?(id, "error", message) } else { show(message, brief: true) }
+            if destination == nil { callback?(id, "error", message) } else { showWarning(message, brief: true) }
             return
         }
         target = destination
@@ -359,18 +334,36 @@ private final class Voice: NSObject {
             finish("error", "取消听写快捷键被占用，请在设置中更换")
             return
         }
-        session.update = { [weak session] phase, text in
-            guard let session, self.stream === session else { return }
+        session.onLevel = { [weak self, weak session] level in
+            guard let self, let session, self.stream === session else { return }
+            if destination == nil {
+                self.callback?(id, "level", String(format: "%.3f", level))
+            } else {
+                self.hud.setLevel(level)
+            }
+        }
+        session.update = { [weak self, weak session] phase, text in
+            guard let self, let session, self.stream === session else { return }
             switch phase {
             case "recording", "transcribing":
-                if destination == nil && text.isEmpty { self.callback?(id, phase, "") }
-                let hint = self.escape == nil ? "" : "     \(self.cancelHint) 取消"
-                self.show(phase == "transcribing" ? "正在转写…" :
-                    (text.isEmpty ? "●  正在听写" + hint : "●  " + text))
+                if destination == nil {
+                    self.callback?(id, phase, text)
+                } else if phase == "transcribing" {
+                    self.hud.show(.transcribing)
+                } else if text.isEmpty {
+                    let hint = self.escape == nil ? "" : self.cancelHint
+                    self.hud.show(.listening(cancelHint: hint))
+                } else {
+                    self.hud.show(.preview(text: text))
+                }
             default: self.finish(phase, text)
             }
         }
-        show("正在启动麦克风…")
+        if destination == nil {
+            callback?(id, "starting", "")
+        } else {
+            hud.show(.waking)
+        }
         session.start()
     }
 
@@ -381,9 +374,16 @@ private final class Voice: NSObject {
         stream = nil
         session.close()
         if let escape { UnregisterEventHotKey(escape); self.escape = nil }
-        panel.orderOut(nil)
         if let destination {
-            if phase == "error" { show(text, brief: true) }
+            if phase == "error" {
+                if isWarningMessage(text) {
+                    showWarning(text, brief: true)
+                } else {
+                    showError(text, brief: true)
+                }
+            } else {
+                hud.hide()
+            }
             if phase == "final" && !destination.insert(text) {
                 let alert = NSAlert()
                 alert.messageText = "输入焦点已改变或不支持写入"

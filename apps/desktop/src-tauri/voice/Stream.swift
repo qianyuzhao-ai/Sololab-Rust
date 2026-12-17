@@ -20,7 +20,9 @@ final class Stream {
     private var timeout: DispatchWorkItem?
     private var closed = false
     private(set) var stopping = false
+    private var lastLevelAt: CFAbsoluteTime = 0
     var update: (String, String) -> Void = { _, _ in }
+    var onLevel: (Float) -> Void = { _ in }
 
     init(id: String, socket: TranscriptionSocket) {
         self.id = id
@@ -75,7 +77,25 @@ final class Stream {
             if result == .error {
                 DispatchQueue.main.async { self?.update("error", "麦克风音频转换失败") }
             } else if let samples = output.int16ChannelData, output.frameLength > 0 {
-                let data = Data(bytes: samples[0], count: Int(output.frameLength) * 2)
+                let count = Int(output.frameLength)
+                let ptr = samples[0]
+                let now = CFAbsoluteTimeGetCurrent()
+                if let self, now - self.lastLevelAt >= 0.028 {
+                    self.lastLevelAt = now
+                    var sumSq: Float = 0
+                    for i in 0..<count {
+                        let v = Float(ptr[i]) / 32768.0
+                        sumSq += v * v
+                    }
+                    let rms = sqrt(sumSq / Float(count))
+                    let db = 20.0 * log10(max(rms, 1e-5))
+                    let normalized = max(0.0, min(1.0, (db + 50.0) / 38.0))
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, !self.closed, !self.stopping else { return }
+                        self.onLevel(normalized)
+                    }
+                }
+                let data = Data(bytes: ptr, count: count * 2)
                 if case .dropped = queue.yield(data) {
                     DispatchQueue.main.async { self?.update("error", "网络过慢，听写已停止") }
                 }
