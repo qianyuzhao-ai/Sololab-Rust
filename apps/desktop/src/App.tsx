@@ -103,7 +103,7 @@ export function App() {
           onAnswerQuestion={wb.answerQuestion}
           onCancelTurn={wb.cancelTurn}
           onChangeMode={(modeId) => void wb.changeMode(modeId)}
-          onChangeModel={(modelId) => void wb.changeModel(modelId)}
+          onChangeModel={wb.changeModel}
           onRetrySession={wb.selectSession}
           onDismissError={wb.clearBannerError}
           onDismissNotice={wb.dismissNotice}

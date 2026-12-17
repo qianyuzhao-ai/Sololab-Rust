@@ -48,11 +48,14 @@ export function useChatOptions(
   const models =
     catalog?.models?.availableModels ?? (savedModel ? [savedModel] : []);
 
-  async function load(target: AgentProviderId, refresh = false) {
+  async function load(target: AgentProviderId, refresh = false, modelId?: string) {
     const id = providerKey(target);
     if (
       pending.current.has(id) ||
-      (!refresh && catalogs[id] && !catalogs[id].error)
+      (!refresh &&
+        catalogs[id] &&
+        !catalogs[id].error &&
+        (!modelId || catalogs[id].models?.currentModelId === modelId))
     )
       return;
     pending.current.add(id);
@@ -65,10 +68,14 @@ export function useChatOptions(
         workspaceId: null,
         provider: target,
         preview: true,
+        modelId,
       });
       setCatalogs((prev) => ({ ...prev, [id]: { models, modes } }));
     } catch (error) {
-      setCatalogs((prev) => ({ ...prev, [id]: { error: String(error) } }));
+      setCatalogs((prev) => ({
+        ...prev,
+        [id]: { ...prev[id], loading: false, error: String(error) },
+      }));
     } finally {
       pending.current.delete(id);
     }
@@ -103,7 +110,10 @@ export function useChatOptions(
     catalog,
     modelId: model ?? savedModel?.modelId,
     modeId: mode,
-    setModel,
+    selectModel(modelId: string, modeId?: string) {
+      setModel(modelId);
+      if (modeId !== undefined) setMode(modeId);
+    },
     setMode,
     reset,
     load,

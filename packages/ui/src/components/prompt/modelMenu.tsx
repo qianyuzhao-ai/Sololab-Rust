@@ -1,4 +1,5 @@
-import type { SessionModelInfo } from "@sololab/shared-types";
+import { piModelMenu } from "./piModelMenu";
+import type { SessionModelInfo, SessionModeInfo } from "@sololab/shared-types";
 import { Check } from "lucide-react";
 import { groupAgyModels } from "./agyModelMenu";
 import { codexModelMenu } from "./codexModelMenu";
@@ -10,7 +11,9 @@ interface ModelMenuOptions {
   models: SessionModelInfo[];
   currentModelId?: string | null;
   defaultModel?: string;
-  onSelectModel: (id: string) => void;
+  modes?: SessionModeInfo[];
+  currentModeId?: string | null;
+  onSelectModel: (id: string, modeId?: string) => void;
 }
 
 export function buildModelMenu({
@@ -18,6 +21,8 @@ export function buildModelMenu({
   models,
   currentModelId,
   defaultModel,
+  modes,
+  currentModeId,
   onSelectModel,
 }: ModelMenuOptions) {
   const activeModel = models.find((m) => m.modelId === currentModelId);
@@ -45,7 +50,17 @@ export function buildModelMenu({
   }
   let modelLabel = activeModel?.name ?? currentModelId ?? "默认模型";
   let modelItems: MenuEntry[];
-  if (pKey === "agy") {
+  if (pKey === "pi" && modes?.length) {
+    modelItems = piModelMenu(
+      models,
+      modes,
+      currentModelId,
+      currentModeId,
+      defaultModel,
+      onSelectModel,
+    );
+    if (currentModeId) modelLabel += ` (${currentModeId})`;
+  } else if (pKey === "agy") {
     const groups = groupAgyModels(models, currentModelId, defaultModel);
     const selected = groups.find((group) => group.active);
     if (selected?.detail) modelLabel = `${selected.name} ${selected.detail}`;

@@ -11,6 +11,8 @@ export function ModelSelector({
   provider,
   agents,
   models = [],
+  modes = [],
+  currentModeId,
   onLoadOptions,
   loadingOptions,
   optionsError,
@@ -31,12 +33,17 @@ export function ModelSelector({
   const { modelItems, modelLabel, activeModel } = buildModelMenu({
     providerKey: pKey,
     models,
+    modes,
+    currentModeId,
     currentModelId,
     defaultModel,
     onSelectModel,
   });
   const separateEffort =
-    pKey !== "codex" && pKey !== "agy" && activeModel?.supportsThinkingEffort;
+    pKey !== "codex" &&
+    pKey !== "agy" &&
+    pKey !== "pi" &&
+    activeModel?.supportsThinkingEffort;
   if (separateEffort) {
     const levels = [
       ["low", "低"],
@@ -103,7 +110,7 @@ export function ModelSelector({
         align="start"
         side="top"
         sideOffset={8}
-        className={pKey === "agy" ? "w-80" : "w-[232px]"}
+        className={pKey === "agy" || pKey === "pi" ? "w-80" : "w-[232px]"}
         disabled={disabled || running || (!models.length && !onLoadOptions)}
         label={
           loadingOptions

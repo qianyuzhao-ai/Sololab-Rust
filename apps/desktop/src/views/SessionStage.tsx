@@ -53,7 +53,7 @@ export interface SessionStageProps {
   ) => Promise<boolean>;
   onCancelTurn: () => Promise<void>;
   onChangeMode: (modeId: string) => void;
-  onChangeModel: (modelId: string) => void;
+  onChangeModel: (modelId: string, modeId?: string) => void;
   onResolvePermission: (approvalId: string, optionId: string | null) => void;
   onAnswerQuestion: (
     questionId: string,
@@ -370,7 +370,13 @@ export function SessionStage({
             draft ? options.models : activeSession.models?.availableModels
           }
           onLoadOptions={
-            draft ? () => void options.load(effectiveProvider) : undefined
+            draft
+              ? () => void options.load(
+                  effectiveProvider,
+                  false,
+                  effectiveProvider === "pi" ? options.modelId : undefined,
+                )
+              : undefined
           }
           loadingOptions={catalog?.loading}
           optionsError={catalog?.error}
@@ -379,7 +385,7 @@ export function SessionStage({
             options.defaults.models[providerKey(effectiveProvider)]?.modelId
           }
           onSelectMode={draft ? options.setMode : onChangeMode}
-          onSelectModel={draft ? options.setModel : onChangeModel}
+          onSelectModel={draft ? options.selectModel : onChangeModel}
           onSelectProvider={onSelectProvider}
           onSelectThinkingEffort={onSelectThinkingEffort}
           planEntries={

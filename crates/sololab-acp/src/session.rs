@@ -519,8 +519,29 @@ impl AcpSessionManager {
         &self,
         workbench_session_id: &str,
         model_id: String,
-    ) -> Result<(), TransportError> {
+    ) -> Result<Option<SessionModesState>, TransportError> {
         let live = self.get_live_session(workbench_session_id)?;
+        // Pi advertises thinking levels per model. The legacy set_model response
+        // is empty, whereas set_config_option returns the updated catalog.
+        if live.summary.provider == AgentProviderId::Pi {
+            let result: Result<Value, _> = live
+                .process
+                .channel
+                .request(
+                    "session/set_config_option",
+                    &json!({
+                        "sessionId": live.summary.acp_session_id,
+                        "configId": "model",
+                        "value": model_id,
+                    }),
+                )
+                .await;
+            match result {
+                Ok(config) => return Ok(pi_thinking_modes(&config)),
+                Err(TransportError::Rpc { code: -32601, .. }) => {}
+                Err(err) => return Err(err),
+            }
+        }
         let _: Value = live
             .process
             .channel
@@ -532,7 +553,7 @@ impl AcpSessionManager {
                 },
             )
             .await?;
-        Ok(())
+        Ok(None)
     }
 
     pub fn set_auto_approve(&self, workbench_session_id: &str, enabled: bool) {
@@ -977,4 +998,47 @@ fn extract_content_text(update: &Value) -> Option<String> {
         "resource" => Some("[附件]".into()),
         _ => None,
     }
+}
+
+fn pi_thinking_modes(config: &Value) -> Option<SessionModesState> {
+    let level = config["configOptions"]
+        .as_array()?
+        .iter()
+        .find(|option| option["category"] == "thought_level")?;
+    let current_mode_id = level["currentValue"].as_str()?.to_owned();
+    let available_modes: Vec<_> = level["options"]
+        .as_array()?
+        .iter()
+        .filter_map(|option| {
+            let id = option["value"].as_str()?.to_owned();
+            Some(sololab_protocol::SessionModeInfo {
+                name: option["name"].as_str().unwrap_or(&id).to_owned(),
+                id,
+                description: None,
+            })
+        })
+        .collect();
+    available_modes
+        .iter()
+        .any(|mode| mode.id == current_mode_id)
+        .then_some(SessionModesState {
+            current_mode_id,
+            available_modes,
+        })
+}
+
+#[test]
+fn pi_model_change_reads_only_the_new_thinking_levels() {
+    let modes = pi_thinking_modes(&json!({"configOptions": [
+        {"category": "model", "currentValue": "deepseek/pro"},
+        {"category": "thought_level", "currentValue": "high", "options": [
+            {"value": "off", "name": "Thinking: off"},
+            {"value": "high", "name": "Thinking: high"},
+            {"value": "max", "name": "Thinking: max"}
+        ]}
+    ]}))
+    .unwrap();
+    assert_eq!(modes.current_mode_id, "high");
+    assert_eq!(modes.available_modes.len(), 3);
+    assert_eq!(modes.available_modes[2].id, "max");
 }

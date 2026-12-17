@@ -378,23 +378,27 @@ pub async fn start_acp_session(
 
     // Capability queries must never create a sidebar entry or keep a CLI running.
     let manager = &state.session_manager;
-    if preview {
-        manager.close_session(&summary.session_id).await;
-        return Ok(summary);
-    }
     let configure = async {
         if let Some(model) = model_id {
             let models = summary.models.as_mut().ok_or("此 CLI 不支持切换模型")?;
             if models.current_model_id != model {
-                manager
+                if let Some(modes) = manager
                     .set_model(&summary.session_id, model.clone())
                     .await
-                    .map_err(|e| e.to_string())?;
+                    .map_err(|e| e.to_string())?
+                {
+                    summary.modes = Some(modes);
+                }
                 models.current_model_id = model;
             }
         }
         if let Some(mode) = mode_id {
             let modes = summary.modes.as_mut().ok_or("此 CLI 不支持切换权限模式")?;
+            if provider == AgentProviderId::Pi
+                && !modes.available_modes.iter().any(|m| m.id == mode)
+            {
+                return Err(format!("当前 Pi 模型不支持思考强度 {mode}，请重新选择"));
+            }
             if modes.current_mode_id != mode {
                 manager
                     .set_mode(&summary.session_id, mode.clone())
@@ -408,6 +412,10 @@ pub async fn start_acp_session(
     let configured = tokio::time::timeout(std::time::Duration::from_secs(20), configure)
         .await
         .unwrap_or_else(|_| Err("设置模型或权限超时".into()));
+    if preview {
+        manager.close_session(&summary.session_id).await;
+        return configured.map(|_| summary);
+    }
     if let Err(e) = configured {
         manager.close_session(&summary.session_id).await;
         return Err(e);
@@ -468,7 +476,7 @@ pub async fn set_acp_model(
     session_id: String,
     model_id: String,
     state: State<'_, DesktopHostState>,
-) -> Result<(), String> {
+) -> Result<Option<sololab_protocol::SessionModesState>, String> {
     state
         .session_manager
         .set_model(&session_id, model_id)

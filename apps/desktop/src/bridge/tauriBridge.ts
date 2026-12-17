@@ -11,6 +11,7 @@ import type {
   ProjectContext,
   AcpSessionInfo,
   LoadedSession,
+  SessionModesState,
   StartSessionParams,
   ThemePreference,
   UnsubscribeFn,
@@ -173,7 +174,7 @@ export const tauriBridge: HostBridge = {
     return invoke("set_acp_mode", { sessionId, modeId });
   },
 
-  async setModel(sessionId: string, modelId: string): Promise<void> {
+  async setModel(sessionId: string, modelId: string): Promise<SessionModesState | null> {
     return invoke("set_acp_model", { sessionId, modelId });
   },
 

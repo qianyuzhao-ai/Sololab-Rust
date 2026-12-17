@@ -55,7 +55,7 @@ export interface PromptComposerProps {
   contextUsage?: ContextUsageSnapshot | null;
   planEntries?: PlanEntry[];
   onSelectProvider: (provider: AgentProviderId) => void;
-  onSelectModel: (modelId: string) => void;
+  onSelectModel: (modelId: string, modeId?: string) => void;
   onSelectThinkingEffort: (effort: ThinkingEffortLevel) => void;
   onSelectMode: (modeId: string) => void;
   workspace?: WorkspaceControls;
@@ -345,7 +345,7 @@ export function PromptComposer(props: PromptComposerProps) {
         </form>
         <div className="flex h-[18px] items-center gap-[18px] pr-[15px] pl-[9px] text-[13px] leading-[18px] font-medium">
           <ModelSelector {...props} />
-          <ModeSelector {...props} />
+          {props.provider !== "pi" && <ModeSelector {...props} />}
           <ContextUsageRing usage={contextUsage} />
         </div>
       </div>

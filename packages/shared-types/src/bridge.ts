@@ -7,6 +7,7 @@ import type {
   FileChangeRecord,
   AcpSessionInfo,
   LoadedSession,
+  SessionModesState,
   WorkbenchEvent,
   WorkspaceProject,
 } from "./protocol";
@@ -75,7 +76,7 @@ export interface HostBridge {
   ): Promise<{ stopReason: string }>;
   cancelPrompt(sessionId: string): Promise<void>;
   setMode(sessionId: string, modeId: string): Promise<void>;
-  setModel(sessionId: string, modelId: string): Promise<void>;
+  setModel(sessionId: string, modelId: string): Promise<SessionModesState | null>;
   setSessionAutoApprove(sessionId: string, enabled: boolean): Promise<void>;
   resolvePermission(
     approvalId: string,

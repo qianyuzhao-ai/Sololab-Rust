@@ -131,7 +131,7 @@ type Action =
     }
   | { type: "SET_TURN_RUNNING"; sessionId: string; running: boolean }
   | { type: "SET_SESSION_MODE"; sessionId: string; modeId: string }
-  | { type: "SET_SESSION_MODEL"; sessionId: string; modelId: string }
+  | { type: "SET_SESSION_MODEL"; sessionId: string; modelId: string; modes: SessionModesState | null }
   | { type: "SET_SESSION_AUTO_APPROVE"; sessionId: string; enabled: boolean }
   | {
       type: "ANSWER_QUESTION";
@@ -958,6 +958,7 @@ function reducer(state: WorkbenchState, action: Action): WorkbenchState {
           [action.sessionId]: {
             ...s,
             models: { ...s.models, currentModelId: action.modelId },
+            modes: action.modes ?? s.modes,
           },
         },
       };
@@ -1519,15 +1520,25 @@ export function useWorkbenchController(bridge: HostBridge) {
   );
 
   const changeModel = useCallback(
-    async (modelId: string) => {
+    async (modelId: string, modeId?: string) => {
       if (!activeSession?.live) return;
       try {
-        await bridge.setModel(activeSession.id, modelId);
-        dispatch({
-          type: "SET_SESSION_MODEL",
-          sessionId: activeSession.id,
-          modelId,
-        });
+        let modes = activeSession.modes;
+        if (modelId !== activeSession.models?.currentModelId) {
+          const updated = await bridge.setModel(activeSession.id, modelId);
+          dispatch({
+            type: "SET_SESSION_MODEL",
+            sessionId: activeSession.id,
+            modelId,
+            modes: updated,
+          });
+          modes = updated ?? modes;
+        }
+        if (modeId !== undefined && modeId !== modes?.currentModeId) {
+          if (!modes?.availableModes.some((m) => m.id === modeId))
+            throw new Error(`当前 Pi 模型不支持思考强度 ${modeId}，请重新选择`);
+          await changeMode(modeId);
+        }
       } catch (err) {
         dispatch({
           type: "SET_BANNER_ERROR",
@@ -1535,7 +1546,7 @@ export function useWorkbenchController(bridge: HostBridge) {
         });
       }
     },
-    [activeSession, bridge],
+    [activeSession, bridge, changeMode],
   );
 
   const toggleAutoApprove = useCallback(
