@@ -123,6 +123,9 @@ export function App() {
           />
 
           <Inspector
+            browserObscured={!!settings || doctorOpen}
+            onBrowserTitle={wb.setBrowserTitle}
+            onOpenBrowser={wb.openBrowserTab}
             fileChanges={wb.activeSession?.fileChanges ?? []}
             activeTabId={wb.activeInspectorTabId}
             tabs={wb.inspectorTabs}

@@ -74,6 +74,8 @@ export interface InspectorTab {
   view: InspectorView;
   focusId?: string | null;
   terminalNumber?: number;
+  browserUrl?: string;
+  browserTitle?: string;
   workspaceId?: string | null;
 }
 
@@ -150,7 +152,8 @@ type Action =
     }
   | { type: "DISMISS_NOTICE"; sessionId: string; noticeId: string }
   | { type: "SET_INSPECTOR_OPEN"; open: boolean }
-  | { type: "NEW_INSPECTOR_TAB" }
+  | { type: "NEW_INSPECTOR_TAB"; browserUrl?: string }
+  | { type: "BROWSER_TITLE"; id: number; title: string }
   | { type: "SELECT_INSPECTOR_TAB"; id: number }
   | { type: "CLOSE_INSPECTOR_TAB"; id: number }
   | { type: "SET_INSPECTOR_VIEW"; view: InspectorView }
@@ -1076,6 +1079,14 @@ function reducer(state: WorkbenchState, action: Action): WorkbenchState {
       };
     }
 
+    case "BROWSER_TITLE":
+      return {
+        ...state,
+        inspectorTabs: state.inspectorTabs.map((tab) =>
+          tab.id === action.id ? { ...tab, browserTitle: action.title } : tab,
+        ),
+      };
+
     case "NEW_INSPECTOR_TAB":
     case "FOCUS_DIFF_IN_INSPECTOR":
     case "FOCUS_TERMINAL_IN_INSPECTOR": {
@@ -1084,14 +1095,16 @@ function reducer(state: WorkbenchState, action: Action): WorkbenchState {
           ? { view: "diffs", focusId: action.changeId }
           : action.type === "FOCUS_TERMINAL_IN_INSPECTOR"
             ? { view: "output", focusId: action.terminalId }
-            : { view: "launcher" };
-      const existing = target.view !== "launcher" && state.inspectorTabs.find(
+            : action.browserUrl
+              ? { view: "browser", browserUrl: action.browserUrl }
+              : { view: "launcher" };
+      const existing = action.type !== "NEW_INSPECTOR_TAB" && state.inspectorTabs.find(
         (tab) => tab.view === target.view && tab.focusId === target.focusId,
       );
       if (existing) {
         return { ...state, inspectorOpen: true, activeInspectorTabId: existing.id };
       }
-      const reuseLauncher = target.view !== "launcher" && state.inspectorTabs.some(
+      const reuseLauncher = action.type !== "NEW_INSPECTOR_TAB" && state.inspectorTabs.some(
         (tab) => tab.id === state.activeInspectorTabId && tab.view === "launcher",
       );
       const id = reuseLauncher ? state.activeInspectorTabId : state.nextInspectorTabId;
@@ -1683,6 +1696,14 @@ export function useWorkbenchController(bridge: HostBridge) {
     [activeSession?.fileChanges],
   );
 
+  const openBrowserTab = useCallback((browserUrl: string) => {
+    dispatch({ type: "NEW_INSPECTOR_TAB", browserUrl });
+  }, []);
+
+  const setBrowserTitle = useCallback((id: number, title: string) => {
+    dispatch({ type: "BROWSER_TITLE", id, title });
+  }, []);
+
   const openTerminalInInspector = useCallback((terminalId: string) => {
     dispatch({ type: "FOCUS_TERMINAL_IN_INSPECTOR", terminalId });
   }, []);
@@ -1754,6 +1775,8 @@ export function useWorkbenchController(bridge: HostBridge) {
     answerQuestion,
     dismissNotice,
     jumpToDiff,
+    openBrowserTab,
+    setBrowserTitle,
     openTerminalInInspector,
     rollbackChange,
     setInspectorOpen: (open: boolean) =>

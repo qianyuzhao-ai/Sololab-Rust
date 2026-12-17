@@ -7,7 +7,6 @@ import {
   Minimize2Icon,
   MoreHorizontalIcon,
   PlusIcon,
-  RefreshCwIcon,
   SearchIcon,
   ShieldAlertIcon,
   TerminalSquareIcon,
@@ -16,7 +15,6 @@ import {
 import {
   Badge,
   Button,
-  Input,
   PermissionApprovalCard,
   UnifiedDiffViewer,
   cn,
@@ -27,11 +25,15 @@ import type {
   PendingPermissionRequest,
 } from "@sololab/shared-types";
 import type { InspectorTab, InspectorView } from "../stores/workbenchStore";
+import { BrowserPane } from "./BrowserPane";
 import { usePaneWidth } from "./usePaneWidth";
 
 const TerminalPane = lazy(() => import("./TerminalPane"));
 
 interface ContentProps {
+  browserObscured: boolean;
+  onBrowserTitle: (id: number, title: string) => void;
+  onOpenBrowser: (url: string) => void;
   onSelectView: (view: InspectorView) => void;
   pendingPermissions: PendingPermissionRequest[];
   fileChanges: FileChangeRecord[];
@@ -110,10 +112,10 @@ export function Inspector({
       >
         <div className="flex min-w-0 items-center gap-1">
           <div className="flex min-w-0 items-center gap-1 overflow-x-auto">
-            {tabs.map(({ id, view, terminalNumber }) => {
+            {tabs.map(({ id, view, terminalNumber, browserTitle }) => {
               const active = id === activeTabId;
               const { label: title, icon: Icon, badge } = views[view];
-              const label = terminalNumber ? `${title} ${terminalNumber}` : title;
+              const label = terminalNumber ? `${title} ${terminalNumber}` : browserTitle || title;
               return (
                 <div
                   key={id}
@@ -126,6 +128,7 @@ export function Inspector({
                   )}
                 >
                   <button
+                    title={label}
                     aria-pressed={active}
                     className="inline-flex h-full cursor-pointer items-center gap-1.5 whitespace-nowrap pr-1.5 pl-2"
                     onClick={() => onSelectTab(id)}
@@ -137,7 +140,7 @@ export function Inspector({
                         strokeWidth={1.75}
                       />
                     )}
-                    {label}
+                    <span className="max-w-36 truncate">{label}</span>
                     {badge > 0 && (
                       <span className="font-mono text-[10.5px] text-oreo-tertiary">{badge}</span>
                     )}
@@ -199,6 +202,9 @@ export function Inspector({
 function InspectorContent({
   active,
   item,
+  browserObscured,
+  onBrowserTitle,
+  onOpenBrowser,
   onSelectView,
   pendingPermissions,
   fileChanges,
@@ -209,10 +215,7 @@ function InspectorContent({
 }: ContentProps & { active: boolean; item: InspectorTab }) {
   const { view: tab, focusId } = item;
   const [launcherQuery, setLauncherQuery] = useState("");
-  const [browserUrl, setBrowserUrl] = useState("http://localhost:1420");
-  const [browserInput, setBrowserInput] = useState("http://localhost:1420");
-  const [browserKey, setBrowserKey] = useState(0);
-
+  const [submittedUrl, setSubmittedUrl] = useState("");
   const terminalList = Object.values(terminals);
   const totalAdditions = fileChanges.reduce((acc, c) => acc + c.additions, 0);
   const totalDeletions = fileChanges.reduce((acc, c) => acc + c.deletions, 0);
@@ -222,37 +225,12 @@ function InspectorContent({
     const raw = launcherQuery.trim();
     if (!raw) return;
 
-    if (
-      raw.startsWith("http://") ||
-      raw.startsWith("https://") ||
-      raw.startsWith("localhost:") ||
-      raw.startsWith("127.0.0.1:")
-    ) {
-      const normalized =
-        raw.startsWith("http://") || raw.startsWith("https://")
-          ? raw
-          : `http://${raw}`;
-      setBrowserUrl(normalized);
-      setBrowserInput(normalized);
-      onSelectView("browser");
-      return;
-    }
-
-    // Otherwise jump to diffs filtered/highlighted
-    onSelectView("diffs");
-  };
-
-  const handleBrowserNavigate = (e: FormEvent) => {
-    e.preventDefault();
-    const raw = browserInput.trim();
-    if (!raw) return;
-    const normalized =
-      raw.startsWith("http://") || raw.startsWith("https://")
-        ? raw
-        : `http://${raw}`;
-    setBrowserUrl(normalized);
-    setBrowserInput(normalized);
-    setBrowserKey((k) => k + 1);
+    const isUrl =
+      /^(?:https?:\/\/|localhost(?:[:/]|$)|127\.|\[::1\])/i.test(raw) ||
+      (/^(?:[\w-]+\.)+[a-z]{2,}(?:[:/?#]|$)/i.test(raw) &&
+        !fileChanges.some((change) => change.filePath.toLowerCase().includes(raw.toLowerCase())));
+    if (isUrl) setSubmittedUrl(raw);
+    onSelectView(isUrl ? "browser" : "diffs");
   };
 
   const filteredFileChanges = !focusId && launcherQuery.trim()
@@ -444,44 +422,13 @@ function InspectorContent({
           )}
         </div>
       ) : tab === "browser" ? (
-        <div className="flex min-h-0 flex-1 flex-col">
-          <form
-            className="flex items-center gap-1.5 border-b border-oreo-border-subtle bg-oreo-elevated px-3 py-2"
-            onSubmit={handleBrowserNavigate}
-          >
-            <Button
-              aria-label="刷新预览"
-              className="size-7 rounded-oreo-control text-oreo-secondary"
-              onClick={() => setBrowserKey((k) => k + 1)}
-              size="icon-sm"
-              type="button"
-              variant="ghost"
-            >
-              <RefreshCwIcon className="size-3.5" />
-            </Button>
-            <Input
-              aria-label="本地预览 URL"
-              className="h-7 flex-1 font-mono text-xs"
-              onChange={(e) => setBrowserInput(e.target.value)}
-              placeholder="http://localhost:1420"
-              value={browserInput}
-            />
-            <Button size="sm" type="submit" variant="outline">
-              访问
-            </Button>
-          </form>
-          <div className="flex min-h-0 flex-1 flex-col items-center justify-center bg-oreo-elevated p-4">
-            <div className="flex size-full flex-col overflow-hidden rounded-oreo-card-sm border border-oreo-border-subtle bg-oreo-surface">
-              <iframe
-                className="size-full border-0"
-                key={browserKey}
-                sandbox="allow-scripts allow-same-origin allow-forms"
-                src={browserUrl}
-                title="Sololab 本地预览浏览器"
-              />
-            </div>
-          </div>
-        </div>
+        <BrowserPane
+          id={item.id}
+          active={active && !browserObscured}
+          initialUrl={item.browserUrl ?? submittedUrl}
+          onTitle={onBrowserTitle}
+          onOpenTab={onOpenBrowser}
+        />
       ) : (
         <div className="flex flex-col gap-3 p-4">
           {pendingPermissions.length === 0 ? (

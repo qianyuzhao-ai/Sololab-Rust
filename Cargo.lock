@@ -2760,6 +2760,7 @@ dependencies = [
  "nix",
  "objc2-app-kit",
  "objc2-foundation",
+ "objc2-web-kit",
  "portable-pty",
  "serde",
  "serde_json",
@@ -2773,6 +2774,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "uuid",
+ "wry",
 ]
 
 [[package]]

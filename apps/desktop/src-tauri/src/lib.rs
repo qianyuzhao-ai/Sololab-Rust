@@ -1,3 +1,4 @@
+mod browser;
 pub mod commands;
 #[cfg(target_os = "macos")]
 mod fullscreen;
@@ -56,6 +57,7 @@ pub fn run() {
                 && matches!(payload.event(), tauri::webview::PageLoadEvent::Started)
             {
                 webview.state::<terminal::Terminals>().close_all();
+                let _ = webview.run_on_main_thread(browser::close_all);
             }
         })
         .setup(move |app| {
@@ -80,6 +82,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            browser::browser_action,
             terminal::open_terminal,
             terminal::read_terminal,
             terminal::write_terminal,
@@ -117,6 +120,7 @@ pub fn run() {
         .expect("error while building Sololab desktop application")
         .run(move |app_handle, event| {
             if let tauri::RunEvent::Exit = event {
+                browser::close_all();
                 app_handle.state::<terminal::Terminals>().close_all();
                 let mgr = Arc::clone(&session_mgr_for_exit);
                 tauri::async_runtime::block_on(async move {
