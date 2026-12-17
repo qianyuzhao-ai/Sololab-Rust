@@ -570,3 +570,33 @@ pub async fn close_acp_session(
     state.images.remove(&session_id);
     Ok(())
 }
+
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub fn title_bar_double_click(window: tauri::WebviewWindow) -> tauri::Result<()> {
+    use objc2::{msg_send, runtime::NSObjectProtocol, sel};
+    use objc2_app_kit::NSWindow;
+    use objc2_foundation::{NSString, NSUserDefaults};
+
+    // SAFETY: synchronous Tauri commands run on the main thread and the
+    // invoking webview window owns the NSWindow for this call.
+    let native = unsafe { &*window.ns_window()?.cast::<NSWindow>() };
+    if window.is_fullscreen()? {
+        return Ok(());
+    }
+    let action = NSUserDefaults::standardUserDefaults()
+        .stringForKey(&NSString::from_str("AppleActionOnDoubleClick"))
+        .map(|value| value.to_string());
+    match action.as_deref() {
+        Some("Minimize") => native.performMiniaturize(None),
+        Some("None") => {}
+        Some("Fill") if native.respondsToSelector(sel!(_zoomFill:)) => {
+            // SAFETY: AppKit's Fill action takes a sender and returns void.
+            unsafe {
+                let _: () = msg_send![native, _zoomFill: native];
+            }
+        }
+        _ => native.performZoom(None),
+    }
+    Ok(())
+}

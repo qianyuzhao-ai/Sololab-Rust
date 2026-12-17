@@ -99,6 +99,8 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            #[cfg(target_os = "macos")]
+            commands::title_bar_double_click,
             usage::read_usage,
             usage::open_usage_settings,
             usage::hide_usage_panel,

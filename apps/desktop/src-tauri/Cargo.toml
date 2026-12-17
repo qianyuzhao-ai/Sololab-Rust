@@ -37,4 +37,4 @@ block2 = "0.6"
 objc2 = "0.6"
 objc2-web-kit = { version = "0.3", default-features = false, features = ["WKFindConfiguration", "WKFindResult", "WKWebView", "block2", "objc2-app-kit"] }
 objc2-app-kit = { version = "0.3", default-features = false, features = ["NSWindow", "NSPanel", "NSColor", "NSSavePanel", "NSScreen", "NSStatusItem", "NSStatusBarButton", "NSButton", "NSControl", "NSView", "NSEvent"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["NSNotification", "NSOperation", "NSString", "block2"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["NSUserDefaults", "NSNotification", "NSOperation", "NSString", "block2"] }
