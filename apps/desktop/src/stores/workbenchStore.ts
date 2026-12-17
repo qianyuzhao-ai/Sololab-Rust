@@ -68,6 +68,8 @@ export interface SessionViewModel {
   terminals: Record<string, TerminalLiveOutput>;
   pendingPermissions: PendingPermissionRequest[];
   fileChanges: FileChangeRecord[];
+  // Keep the previous position until a live reply finishes.
+  sidebarOrderAt?: string;
   updatedAt: string;
 }
 
@@ -550,6 +552,7 @@ function reduceAcpEvent(
 
     case "turn_completed": {
       const timeline = stopStreamingBlocks(session.timeline);
+      const completedAt = replay ? undefined : Date.now();
       for (let i = timeline.length - 1; i >= 0; i--) {
         const item = timeline[i];
         if (item.kind === "user") break;
@@ -557,7 +560,7 @@ function reduceAcpEvent(
           timeline[i] = {
             ...item,
             stopped: event.stopReason === "cancelled",
-            completedAt: item.completedAt ?? (replay ? undefined : Date.now()),
+            completedAt: item.completedAt ?? completedAt,
             model: session.models?.availableModels.find(
               (m) => m.modelId === session.models?.currentModelId,
             )?.name,
@@ -566,6 +569,10 @@ function reduceAcpEvent(
         }
       }
       return updateSession({
+        sidebarOrderAt:
+          completedAt !== undefined && session.runningTurn && event.stopReason !== "cancelled"
+            ? new Date(completedAt).toISOString()
+            : session.sidebarOrderAt,
         contextUsage: session.contextUsage && event.turnTokens
           ? { ...session.contextUsage, turnTokens: event.turnTokens }
           : session.contextUsage,
@@ -924,6 +931,7 @@ function reducer(state: WorkbenchState, action: Action): WorkbenchState {
     case "APPEND_USER_TURN": {
       const s = state.sessions[action.sessionId];
       if (!s) return state;
+      const createdAt = new Date().toISOString();
       const isFirstUserTurn = !s.timeline.some((t) => t.kind === "user");
       const autoTitle = isFirstUserTurn
         ? action.text.trim().split("\n")[0].slice(0, 38) || s.title
@@ -946,10 +954,11 @@ function reducer(state: WorkbenchState, action: Action): WorkbenchState {
                 text: action.text,
                 attachments: action.attachments,
                 files: action.files,
-                createdAt: new Date().toISOString(),
+                createdAt,
               },
             ],
-            updatedAt: new Date().toISOString(),
+            sidebarOrderAt: s.sidebarOrderAt ?? s.updatedAt,
+            updatedAt: createdAt,
           },
         },
       };
@@ -1818,7 +1827,9 @@ export function useWorkbenchController(bridge: HostBridge) {
       (session.archivedAt ? archivedSessions : orderedSessions).push(displaySession(session));
     }
     orderedSessions.sort(
-      (a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt),
+      (a, b) =>
+        Date.parse(b.sidebarOrderAt ?? b.updatedAt) -
+        Date.parse(a.sidebarOrderAt ?? a.updatedAt),
     );
     archivedSessions.sort((a, b) => (b.archivedAt ?? 0) - (a.archivedAt ?? 0));
     return { orderedSessions, archivedSessions };
