@@ -157,6 +157,22 @@ pub fn open_terminal(
         sololab_env::browser::workspace_browser_session(workspace_root.as_deref()),
     );
     command.env(sololab_env::browser::AGENT_BROWSER_HEADED_ENV, "0");
+    command.env(
+        sololab_env::browser::AGENT_BROWSER_ARGS_ENV,
+        sololab_env::browser::STREAM_RETINA_ARGS,
+    );
+    command.env(
+        "AGENT_BROWSER_STREAM_QUALITY",
+        sololab_env::browser::STREAM_QUALITY,
+    );
+    command.env(
+        "AGENT_BROWSER_STREAM_MAX_WIDTH",
+        sololab_env::browser::STREAM_MAX_WIDTH,
+    );
+    command.env(
+        "AGENT_BROWSER_STREAM_MAX_HEIGHT",
+        sololab_env::browser::STREAM_MAX_HEIGHT,
+    );
     let session = Session::spawn(command, size(cols, rows))?;
     let id = uuid::Uuid::new_v4().to_string();
     terminals.0.lock().unwrap().insert(id.clone(), session);

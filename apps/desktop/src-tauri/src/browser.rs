@@ -10,7 +10,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sololab_env::browser::{
     detect_agent_browser, install_agent_browser, resolve_agent_browser_binary,
-    workspace_browser_session, AgentBrowserEnvStatus,
+    workspace_browser_session, AgentBrowserEnvStatus, AGENT_BROWSER_ARGS_ENV, STREAM_MAX_HEIGHT,
+    STREAM_MAX_WIDTH, STREAM_QUALITY, STREAM_RETINA_ARGS,
 };
 use sololab_env::shell_path::resolve_login_shell_path;
 use sololab_storage::BrowserSecurityConfig;
@@ -25,9 +26,6 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio_tungstenite::{connect_async, tungstenite::Message};
 
-const STREAM_QUALITY: &str = "80";
-const STREAM_MAX_WIDTH: &str = "1440";
-const STREAM_MAX_HEIGHT: &str = "1440";
 const CLI_TIMEOUT: Duration = Duration::from_secs(25);
 
 #[derive(Default)]
@@ -603,6 +601,7 @@ async fn run_cli_json(
             .args(args)
             .env("PATH", &path_env)
             .env("AGENT_BROWSER_HEADED", "0")
+            .env(AGENT_BROWSER_ARGS_ENV, STREAM_RETINA_ARGS)
             .env("AGENT_BROWSER_STREAM_QUALITY", STREAM_QUALITY)
             .env("AGENT_BROWSER_STREAM_MAX_WIDTH", STREAM_MAX_WIDTH)
             .env("AGENT_BROWSER_STREAM_MAX_HEIGHT", STREAM_MAX_HEIGHT)

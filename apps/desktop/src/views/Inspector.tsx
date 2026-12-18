@@ -274,11 +274,8 @@ function InspectorContent({
     const raw = launcherQuery.trim();
     if (!raw) return;
 
-    const isUrl =
-      /^(?:https?:\/\/|localhost(?:[:/]|$)|127\.|\[::1\])/i.test(raw) ||
-      (/^(?:[\w-]+\.)+[a-z]{2,}(?:[:/?#]|$)/i.test(raw) &&
-        !fileChanges.some((change) => change.filePath.toLowerCase().includes(raw.toLowerCase())));
-    onSelectView(isUrl ? "browser" : "diffs", isUrl ? raw : undefined);
+    setLauncherQuery("");
+    onSelectView("browser", raw);
   };
 
   const filteredFileChanges = !focusId && launcherQuery.trim()
@@ -299,10 +296,10 @@ function InspectorContent({
                 strokeWidth={1.75}
               />
               <input
-                aria-label="搜索文件或输入 URL"
+                aria-label="在 Google 中搜索或输入网址"
                 className="w-full min-w-0 border-none bg-transparent text-[13px] text-foreground placeholder:text-oreo-tertiary outline-none"
                 onChange={(e) => setLauncherQuery(e.target.value)}
-                placeholder="搜索文件或输入 URL"
+                placeholder="在 Google 中搜索或输入网址"
                 type="text"
                 value={launcherQuery}
               />

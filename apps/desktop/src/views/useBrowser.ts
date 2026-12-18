@@ -255,6 +255,17 @@ export function useBrowser(
                   el.width = bitmap.width;
                   el.height = bitmap.height;
                 }
+                const cssBaseW = item.metadata.deviceWidth || bitmap.width;
+                const cssBaseH = item.metadata.deviceHeight || bitmap.height;
+                const hostRect = viewportHost.current?.getBoundingClientRect();
+                const fit =
+                  hostRect && hostRect.width > 0 && hostRect.height > 0
+                    ? Math.min(1, hostRect.width / cssBaseW, hostRect.height / cssBaseH)
+                    : 1;
+                el.style.width = `${Math.round(cssBaseW * fit * 100) / 100}px`;
+                el.style.height = `${Math.round(cssBaseH * fit * 100) / 100}px`;
+                ctx.imageSmoothingEnabled = true;
+                ctx.imageSmoothingQuality = "high";
                 ctx.drawImage(bitmap, 0, 0);
               }
               bitmap.close();
@@ -590,7 +601,13 @@ export function useBrowser(
           targetUrl = undefined;
         }
       }
+      if (targetUrl) {
+        setDraft(null);
+        setUrl(targetUrl);
+        setLoading(true);
+      }
       void exec({ type: "newTab", url: targetUrl }).finally(() => {
+        setLoading(false);
         if (creatingForInspectorIdRef.current === targetInspectorId) {
           creatingForInspectorIdRef.current = null;
         }

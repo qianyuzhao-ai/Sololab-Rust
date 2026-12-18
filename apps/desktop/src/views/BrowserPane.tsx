@@ -218,7 +218,7 @@ export function BrowserPane(props: BrowserProps) {
             ref={address}
             aria-label="浏览器地址栏"
             className="min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-oreo-tertiary"
-            placeholder="输入网址，如 http://localhost:3000"
+            placeholder="在 Google 中搜索或输入网址"
             spellCheck={false}
             autoComplete="off"
             autoCapitalize="off"
@@ -641,7 +641,7 @@ export function BrowserPane(props: BrowserProps) {
           <canvas
             ref={browser.canvas}
             className={cn(
-              "block max-h-full max-w-full select-none object-contain",
+              "block shrink-0 select-none",
               !browser.hasFrame && "opacity-0",
             )}
             onContextMenu={(event) => event.preventDefault()}

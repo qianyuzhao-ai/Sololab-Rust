@@ -12,8 +12,17 @@ use tokio::process::Command;
 pub const AGENT_BROWSER_PACKAGE: &str = "agent-browser";
 pub const AGENT_BROWSER_SESSION_ENV: &str = "AGENT_BROWSER_SESSION";
 pub const AGENT_BROWSER_HEADED_ENV: &str = "AGENT_BROWSER_HEADED";
+pub const AGENT_BROWSER_ARGS_ENV: &str = "AGENT_BROWSER_ARGS";
 pub const SOLOLAB_SHIM_DIR_ENV: &str = "SOLOLAB_AGENT_BROWSER_SHIM_DIR";
 pub const DEFAULT_BROWSER_SESSION: &str = "sololab-default";
+
+// Shared stream & HiDPI launch defaults used by both Sololab's sidebar and ACP
+// child processes so both produce the exact same `agent-browser` launch hash
+// (avoiding Chrome relaunches) and render crisp 2x Retina frames.
+pub const STREAM_QUALITY: &str = "92";
+pub const STREAM_MAX_WIDTH: &str = "3840";
+pub const STREAM_MAX_HEIGHT: &str = "3840";
+pub const STREAM_RETINA_ARGS: &str = "--force-device-scale-factor=2";
 
 #[cfg(unix)]
 const HEADLESS_SHIM_SCRIPT: &str = r#"#!/bin/sh
@@ -130,6 +139,22 @@ pub fn apply_managed_browser_env(
     env.entry(AGENT_BROWSER_SESSION_ENV.to_string())
         .or_insert(session_name);
     env.insert(AGENT_BROWSER_HEADED_ENV.to_string(), "0".to_string());
+    env.entry("AGENT_BROWSER_STREAM_QUALITY".to_string())
+        .or_insert_with(|| STREAM_QUALITY.to_string());
+    env.entry("AGENT_BROWSER_STREAM_MAX_WIDTH".to_string())
+        .or_insert_with(|| STREAM_MAX_WIDTH.to_string());
+    env.entry("AGENT_BROWSER_STREAM_MAX_HEIGHT".to_string())
+        .or_insert_with(|| STREAM_MAX_HEIGHT.to_string());
+    env.entry(AGENT_BROWSER_ARGS_ENV.to_string())
+        .and_modify(|existing| {
+            if !existing.contains("--force-device-scale-factor") {
+                if !existing.is_empty() {
+                    existing.push(' ');
+                }
+                existing.push_str(STREAM_RETINA_ARGS);
+            }
+        })
+        .or_insert_with(|| STREAM_RETINA_ARGS.to_string());
 
     if let Some(shim_dir) = ensure_headless_browser_shim() {
         let base_path = env

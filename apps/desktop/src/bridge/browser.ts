@@ -282,22 +282,50 @@ export function runBrowserCommand(
   return invoke<BrowserCommandResult>("browser_command", { sessionName, command });
 }
 
+const GOOGLE_SEARCH_BASE = "https://www.google.com/search";
+
+function googleSearchUrl(query: string): string {
+  const url = new URL(GOOGLE_SEARCH_BASE);
+  url.searchParams.set("q", query);
+  return url.href;
+}
+
 export function browserAddress(input: string): string {
   const value = input.trim();
-  const local = /^(?:localhost|(?:\d{1,3}\.){3}\d{1,3}|\[::1\])(?=[:/?#]|$)/i.test(value);
-  const host = /^[^\s/?#:]+\.[^\s/?#:]+(?=[:/?#]|$)/.test(value);
-  const port = /^[\w-]+:\d+(?:[/?#]|$)/.test(value);
-  const explicit = /^[a-z][\w+.-]*:/i.test(value);
-  if (!value || /^[~/]/.test(value) || (!local && !host && !port && !explicit)) {
-    throw new Error("请输入有效的 HTTP 或 HTTPS 网址");
+  if (!value) {
+    throw new Error("请输入网址或搜索内容");
   }
-  const prefix = local || port ? "http://" : explicit ? "" : "https://";
+
+  // Explicit whitespace always goes straight to Google search (like Chrome's omnibox).
+  if (/\s/.test(value)) {
+    return googleSearchUrl(value);
+  }
+
+  // Block dangerous or non-web URI schemes explicitly instead of silently searching.
+  if (/^(?:javascript|data|file|vbscript|blob|chrome|about|ftp|mailto|tauri):/i.test(value)) {
+    throw new Error("仅支持不含账号密码的 HTTP 或 HTTPS 网址");
+  }
+
+  const explicitHttp = /^https?:\/\//i.test(value);
+  const local = /^(?:localhost|(?:\d{1,3}\.){3}\d{1,3}|\[::1\])(?=[:/?#]|$)/i.test(value);
+  const port = /^[\w-]+:\d+(?:[/?#]|$)/.test(value);
+  const host = /^(?!\.)(?:[^\s/?#:@]+\.)+[a-z]{2,63}(?::\d+)?(?:[/?#]|$)/i.test(value);
+
+  if (!explicitHttp && !local && !port && !host) {
+    return googleSearchUrl(value);
+  }
+
+  const prefix = explicitHttp ? "" : local || port ? "http://" : "https://";
   let url: URL;
   try {
     url = new URL(prefix + value);
   } catch {
-    throw new Error("网址格式不正确");
+    if (explicitHttp) {
+      throw new Error("网址格式不正确");
+    }
+    return googleSearchUrl(value);
   }
+
   if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) {
     throw new Error("仅支持不含账号密码的 HTTP 或 HTTPS 网址");
   }
