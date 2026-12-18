@@ -67,7 +67,6 @@ export interface SidebarProps {
   onArchive: (ids: string[]) => void;
   activeSessionId: string | null;
   onStartNewChat: () => void;
-  notesNav?: ReactNode;
   onOpenNotes: () => void;
   onOpenBrowser: () => void;
   onPickWorkspace: () => void;
@@ -82,7 +81,7 @@ export interface SidebarProps {
   syncError: string;
   onSettings: () => void;
   onScreenshot?: () => void;
-  settingsNav?: ReactNode;
+  panelNav?: ReactNode;
 }
 
 const PINS_KEY = "sololab-sidebar-pins";
@@ -153,7 +152,6 @@ export function Sidebar({
   onArchive,
   activeSessionId,
   onStartNewChat,
-  notesNav,
   onOpenNotes,
   onOpenBrowser,
   onPickWorkspace,
@@ -168,7 +166,7 @@ export function Sidebar({
   syncError,
   onSettings,
   onScreenshot,
-  settingsNav,
+  panelNav,
 }: SidebarProps) {
   const shortcutKeys = useSyncExternalStore(subscribeKeys, getKeys);
   const [showPathInput, setShowPathInput] = useState(false);
@@ -192,10 +190,10 @@ export function Sidebar({
     };
   }, []);
 
-  const inSettings = Boolean(settingsNav);
+  const inPanel = Boolean(panelNav);
   useEffect(() => {
-    if (inSettings) setContext(null);
-  }, [inSettings]);
+    if (inPanel) setContext(null);
+  }, [inPanel]);
 
   const contextProject =
     context?.kind === "project" &&
@@ -508,7 +506,7 @@ export function Sidebar({
 
   return (
     <>
-      {!inSettings && (
+      {!inPanel && (
         <Button
           aria-label={open ? "收起左侧栏" : "展开左侧栏"}
           aria-expanded={open}
@@ -529,13 +527,13 @@ export function Sidebar({
         style={{ "--sidebar-width": `${width}px` } as CSSProperties}
         className="sl-sidebar relative flex h-full shrink-0 flex-col justify-between border-r border-oreo-border-subtle bg-oreo-elevated px-3 pt-2 pb-3 select-none"
       >
-        {settingsNav}
+        {panelNav}
         <div
-          hidden={inSettings}
-          inert={inSettings}
+          hidden={inPanel}
+          inert={inPanel}
           className={cn(
             "-mr-3 min-h-0 flex-1 flex-col gap-4 overflow-hidden",
-            inSettings ? "hidden" : "flex",
+            inPanel ? "hidden" : "flex",
           )}
         >
           <div className="mb-1 h-7 shrink-0" data-tauri-drag-region />
@@ -555,12 +553,8 @@ export function Sidebar({
             </button>
             <button
               type="button"
-              aria-current={notesNav ? "page" : undefined}
               onClick={onOpenNotes}
-              className={cn(
-                "flex h-[34px] w-full cursor-pointer items-center gap-[9px] rounded-oreo-control px-2.5 text-[13px] font-medium hover:bg-oreo-hover focus-visible:bg-oreo-hover",
-                notesNav && "bg-oreo-subtle",
-              )}
+              className="flex h-[34px] w-full cursor-pointer items-center gap-[9px] rounded-oreo-control px-2.5 text-[13px] font-medium hover:bg-oreo-hover focus-visible:bg-oreo-hover"
             >
               <NotebookPenIcon className="size-[15px]" strokeWidth={1.75} />
               笔记
@@ -585,7 +579,7 @@ export function Sidebar({
             </button>
           </nav>
 
-          {notesNav ?? <ScrollShadow
+          <ScrollShadow
             className="sl-code-scroll flex-1 pr-3"
             contentClassName="flex flex-col gap-4"
           >
@@ -719,9 +713,9 @@ export function Sidebar({
                   </span>
                 ))}
             </section>
-          </ScrollShadow>}
+          </ScrollShadow>
         </div>
-        {!inSettings && (
+        {!inPanel && (
           <div className="mt-3 flex shrink-0 items-center gap-1">
             <Button
               type="button"
@@ -754,7 +748,7 @@ export function Sidebar({
         )}
         {handle}
       </aside>
-      {open && !inSettings && context && (contextProject || contextSession) && (
+      {open && !inPanel && context && (contextProject || contextSession) && (
         <DropdownMenu
           key={context.kind + context.id}
           modal={false}

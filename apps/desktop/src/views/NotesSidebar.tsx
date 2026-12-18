@@ -1,13 +1,14 @@
 import { useEffect, useState, type DragEvent, type ReactNode } from "react";
-import { ChevronRight, FileText, Plus, Search, Trash2, Undo2 } from "lucide-react";
-import { Button, cn, Dialog, DialogContent, DialogDescription, DialogTitle, ScrollShadow } from "@sololab/ui";
+import { ChevronRight, FileText, Plus, Trash2, Undo2 } from "lucide-react";
+import { Button, cn, Dialog, DialogContent, DialogDescription, DialogTitle } from "@sololab/ui";
+import { SidebarPanel } from "./SidebarPanel";
 import type { Note, Notes } from "../stores/useNotes";
 import { pathTo, searchNotes, type Placement } from "../stores/noteTree";
 
 const action = "grid size-6 shrink-0 cursor-pointer place-items-center rounded hover:bg-oreo-hover";
-const label = "flex h-7 items-center justify-between pl-2.5 pr-1.5 text-xs text-oreo-tertiary";
+const label = "flex h-7 items-center justify-between pl-2.5 pr-1.5 text-xs font-medium text-oreo-tertiary";
 
-export function NotesSidebar({ notes }: { notes: Notes }) {
+export function NotesSidebar({ notes, onBack }: { notes: Notes; onBack: () => void }) {
   const { pages, visible, active, select, create, update } = notes;
   const [collapsed, setCollapsed] = useState<string[]>([]);
   const [query, setQuery] = useState("");
@@ -94,9 +95,9 @@ export function NotesSidebar({ notes }: { notes: Notes }) {
           }}
           onDragEnd={resetDrag}
           data-drop={!flat && drop?.id === note.id ? drop.placement : undefined}
-          className={cn("sl-note-row group flex h-8 items-center rounded-oreo-control pr-1.5 text-[13px] hover:bg-oreo-hover",
+          className={cn("sl-note-row group flex h-[34px] items-center rounded-lg pr-1.5 text-[13px] transition-colors",
             dragId === note.id && "opacity-40",
-            active?.id === note.id ? "bg-oreo-subtle text-foreground" : "text-oreo-secondary")}
+            active?.id === note.id ? "bg-oreo-subtle font-medium text-foreground" : "text-oreo-secondary hover:bg-oreo-hover hover:text-foreground")}
           style={{ paddingLeft: 6 + Math.min(depth, 6) * 14 }}
         >
           {children.length ? (
@@ -104,8 +105,9 @@ export function NotesSidebar({ notes }: { notes: Notes }) {
               onClick={() => setCollapsed(folded ? collapsed.filter((id) => id !== note.id) : [...collapsed, note.id])}>
               <ChevronRight size={15} className={folded ? "" : "rotate-90"} />
             </button>
-          ) : <FileText className="mx-[5px] shrink-0" size={14} />}
-          <button className="h-full min-w-0 flex-1 cursor-pointer truncate pl-1 text-left" title={name}
+          ) : <FileText className="mx-[5px] shrink-0" size={15} strokeWidth={1.75} />}
+          <button aria-current={active?.id === note.id ? "page" : undefined}
+            className="h-full min-w-0 flex-1 cursor-pointer truncate pl-1 text-left" title={name}
             onClick={() => select(note.id)}>{name}</button>
           <button className={cn(action, "opacity-0 group-hover:opacity-100 focus:opacity-100")}
             title="新建子页面" onClick={() => create(note.id)}><Plus size={15} /></button>
@@ -116,20 +118,21 @@ export function NotesSidebar({ notes }: { notes: Notes }) {
   }
 
   return (
-    <div className="mr-3 flex min-h-0 flex-1 flex-col gap-3">
-      <label className="flex h-8 shrink-0 items-center gap-2 rounded-oreo-control bg-oreo-subtle px-2.5 text-oreo-tertiary">
-        <Search size={14} />
-        <input id="note-search" type="search" placeholder="搜索标题或正文" aria-label="搜索笔记"
-          onKeyDown={(event) => {
-            if (event.key === "Escape") setQuery("");
-            if (event.key === "Enter" && !event.nativeEvent.isComposing && results[0]) {
-              select(results[0].id);
-              setQuery("");
-            }
-          }} value={query} onChange={(e) => setQuery(e.target.value)}
-          className="min-w-0 flex-1 bg-transparent text-[13px] text-foreground outline-none" />
-      </label>
-      <ScrollShadow className="min-h-0 flex-1">
+    <SidebarPanel
+      onBack={onBack}
+      search={query}
+      searchId="note-search"
+      searchLabel="搜索笔记"
+      onSearch={setQuery}
+      onSearchKeyDown={(event) => {
+        if (event.key === "Enter" && results[0]) {
+          event.preventDefault();
+          select(results[0].id);
+          setQuery("");
+        }
+      }}
+    >
+      <nav aria-label="笔记导航" className="flex flex-col gap-0.5">
         {!query && favorites.length > 0 && (
           <section className="mb-4">
             <h3 className={label}>收藏</h3>
@@ -145,8 +148,8 @@ export function NotesSidebar({ notes }: { notes: Notes }) {
           ? results.map((note) => row(note, 0, true))
           : visible.filter((note) => !note.parentId).map((note) => row(note))}
         <section className="mt-5">
-          <button className={cn(label, "w-full cursor-pointer gap-2")} onClick={() => setTrash(!trash)} aria-expanded={trash}>
-            <Trash2 size={14} /> 回收站 <span className="ml-auto">{deleted.length}</span>
+          <button className={"flex h-[34px] w-full cursor-pointer items-center gap-[9px] rounded-lg px-2.5 text-[13px] text-oreo-secondary transition-colors hover:bg-oreo-hover hover:text-foreground"} onClick={() => setTrash(!trash)} aria-expanded={trash}>
+            <Trash2 size={15} strokeWidth={1.75} /> 回收站 <span className="ml-auto">{deleted.length}</span>
           </button>
           {trash && !deleted.length && <p className="p-2 text-xs text-oreo-tertiary">回收站为空</p>}
           {trash && deleted.map((note) => (
@@ -163,7 +166,7 @@ export function NotesSidebar({ notes }: { notes: Notes }) {
             </div>
           ))}
         </section>
-      </ScrollShadow>
+      </nav>
       {removing && (
         <Dialog open onOpenChange={(open) => { if (!open && !busy) setRemoving(undefined); }}>
           <DialogContent className="w-[420px] rounded-[18px] bg-oreo-base p-6">
@@ -181,6 +184,6 @@ export function NotesSidebar({ notes }: { notes: Notes }) {
           </DialogContent>
         </Dialog>
       )}
-    </div>
+    </SidebarPanel>
   );
 }

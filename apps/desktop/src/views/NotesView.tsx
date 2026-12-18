@@ -4,7 +4,7 @@ import { zh } from "@blocknote/core/locales";
 import { BlockNoteView } from "@blocknote/mantine";
 import { SuggestionMenuController, useCreateBlockNote } from "@blocknote/react";
 import {
-  ArrowLeft, ChevronRight, Download, FolderInput, Heading1, Heading2, Heading3, Keyboard, Lightbulb, List, ListChecks,
+  ChevronRight, Download, FolderInput, Heading1, Heading2, Heading3, Keyboard, Lightbulb, List, ListChecks,
   ListOrdered, Minus, NotebookPen, Plus, Quote, SquareCode, Star, Trash2, Type, Upload,
 } from "lucide-react";
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
@@ -103,10 +103,9 @@ function Editor({ note, update, theme, ref }: {
   );
 }
 
-export default function NotesView({ notes, theme, onBack, onSearch }: {
+export default function NotesView({ notes, theme, onSearch }: {
   notes: Notes;
   theme: ThemePreference;
-  onBack: () => void;
   onSearch: () => void;
 }) {
   const { active, visible, update, select, create, error, saving } = notes;
@@ -171,7 +170,6 @@ export default function NotesView({ notes, theme, onBack, onSearch }: {
   return (
     <main className="flex h-full min-w-0 flex-col">
       <header data-tauri-drag-region className="sl-chat-titlebar flex h-14 shrink-0 items-center gap-1 pr-5 pb-3 text-xs text-oreo-secondary">
-        <Button size="icon-sm" variant="ghost" title="返回聊天" onClick={onBack}><ArrowLeft size={15} /></Button>
         <span className="px-1">笔记</span>
         {active && pathTo(visible, active).map((page) => (
           <button key={page.id} className="flex min-w-0 cursor-pointer items-center gap-1 rounded px-1 py-1 hover:bg-oreo-hover"

@@ -135,12 +135,11 @@ export function App() {
     >
       <div
         className="sl-workbench flex h-full w-full overflow-hidden text-foreground"
-        data-sidebar-open={sidebarOpen || !!settings}
+        data-sidebar-open={sidebarOpen || !!settings || notesOpen}
       >
         <Sidebar
           inspectorOpen={wb.inspectorOpen}
-          activeSessionId={notesOpen ? null : wb.activeSessionId}
-          notesNav={notesOpen ? <NotesSidebar notes={notes} /> : undefined}
+          activeSessionId={wb.activeSessionId}
           onOpenNotes={() => setNotesOpen(true)}
           onAddWorkspacePath={openProject}
           onCreateSession={(id) => { setNotesOpen(false); wb.newChat(id); }}
@@ -149,7 +148,7 @@ export function App() {
           syncError={wb.syncError}
           onSettings={() => openSettings("appearance")}
           onScreenshot={supportsScreenshot ? handleScreenshot : undefined}
-          settingsNav={
+          panelNav={
             settings ? (
               <SettingsSidebar
                 tab={settings}
@@ -157,6 +156,8 @@ export function App() {
                 onBack={() => setSettings(null)}
                 agents={wb.agents}
               />
+            ) : notesOpen ? (
+              <NotesSidebar notes={notes} onBack={() => setNotesOpen(false)} />
             ) : undefined
           }
           onPickWorkspace={() => void openProject()}
@@ -171,7 +172,7 @@ export function App() {
           onStartNewChat={() => { setNotesOpen(false); wb.newChat(null); }}
           onOpenBrowser={() => { setNotesOpen(false); wb.openBrowserInInspector(); }}
           onToggleOpen={() => setSidebarOpen((v) => !v)}
-          open={sidebarOpen || !!settings}
+          open={sidebarOpen || !!settings || notesOpen}
           sessions={wb.orderedSessions}
           archivedSessions={wb.archivedSessions}
           archiveBusy={wb.archiveBusy}
@@ -185,11 +186,7 @@ export function App() {
               <NotesView
                 notes={notes}
                 theme={wb.theme}
-                onBack={() => setNotesOpen(false)}
-                onSearch={() => {
-                  setSidebarOpen(true);
-                  requestAnimationFrame(() => document.getElementById("note-search")?.focus());
-                }}
+                onSearch={() => document.getElementById("note-search")?.focus()}
               />
             </Suspense>
           </div>
