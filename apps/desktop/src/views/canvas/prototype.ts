@@ -1,6 +1,6 @@
 import type { Frame } from "./model";
 
-// Only source changes propagate. Geometry, links, theme, props and starting
+// Only source changes propagate. Geometry, links and starting
 // route describe one state and must stay independent.
 export function shareChanges(previous: Frame[], next: Frame[]) {
   const before = new Map(previous.map((f) => [f.id, f]));
@@ -8,20 +8,13 @@ export function shareChanges(previous: Frame[], next: Frame[]) {
   const ids = new Set(next.map((f) => f.id));
   for (const item of next) {
     const old = before.get(item.id);
-    if (old && item.shareId && old.shareId === item.shareId &&
-      (item.html !== old.html || item.react?.bundle !== old.react?.bundle || item.react?.edits !== old.react?.edits)) {
+    if (old && item.shareId && old.shareId === item.shareId && item.html !== old.html) {
       byGroup.set(item.shareId, item);
     }
   }
   return next.map((frame) => {
     const linked = frame.shareId && byGroup.get(frame.shareId);
-    let result = frame;
-    if (linked && frame !== linked) {
-      if (frame.react && linked.react) {
-        const { bundle, source, edits } = linked.react;
-        result = { ...frame, react: { ...frame.react, bundle, source, edits } };
-      } else if (!frame.react && !linked.react) result = { ...frame, html: linked.html };
-    }
+    let result = linked && linked !== frame ? { ...frame, html: linked.html } : frame;
     if (frame.links?.some((link) => !ids.has(link.target))) {
       result = { ...result, links: frame.links.filter((link) => ids.has(link.target)) };
     }

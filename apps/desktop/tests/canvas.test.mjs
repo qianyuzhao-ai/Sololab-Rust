@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  appendPages, chatPrompt, defaultPage, fit, previewDocument, readFrames, replyPages, zoomAt,
+  appendPages, chatPrompt, defaultPage, fit, previewDocument, readFrames, zoomAt,
 } from "../src/views/canvas/model.ts";
 
 test("zoom keeps the pointer over the same world point, even at scale limits", () => {
@@ -30,20 +30,6 @@ test("new pages and copies have unique identities and fit with negative coordina
     assert.ok(view.x + view.zoom * (item.x + item.width) <= size.width);
     assert.ok(view.y + view.zoom * (item.y + item.height) <= size.height);
   }
-});
-
-test("only the current completed assistant reply contributes HTML", () => {
-  const block = "```html\n<title>A</title>\n```";
-  const response = { kind: "assistant", text: block };
-  const turn = [response, { kind: "user", text: block }, { kind: "thought", text: block }];
-  assert.deepEqual(replyPages(turn), []);
-  assert.deepEqual(replyPages([...turn, { ...response, streaming: true }]), []);
-  assert.deepEqual(replyPages([...turn, { ...response, stopped: true }]), []);
-  const pages = replyPages([...turn, response, {
-    kind: "assistant", text: "~~~HTML\r\n<title>B</title>\r\n~~~\n```html\nunfinished",
-  }]);
-  assert.deepEqual(pages.map((item) => item.name), ["A", "B"]);
-  assert.equal(pages[1].html, "<title>B</title>");
 });
 
 test("the chat draft preserves inline backticks and source, without preview policies", () => {

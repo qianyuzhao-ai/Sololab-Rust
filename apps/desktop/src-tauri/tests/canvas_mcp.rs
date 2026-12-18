@@ -41,14 +41,18 @@ fn desktop_stdio_serves_mcp_and_passes_calls_to_a_session_socket() {
         .iter()
         .map(|tool| tool["name"].as_str().unwrap())
         .collect();
-    for name in [
-        "canvas_list",
-        "frame_read",
-        "frame_create",
-        "frame_update",
-        "element_update",
-    ] {
-        assert!(names.contains(&name));
+    assert_eq!(
+        names,
+        ["canvas_list", "frame_read", "frame_create", "frame_update"]
+    );
+    for tool in tools["result"]["tools"].as_array().unwrap() {
+        let properties = tool["inputSchema"]["properties"].as_object().unwrap();
+        for removed in ["props", "theme", "documentId", "shared"] {
+            assert!(!properties.contains_key(removed));
+        }
+        if tool["name"] == "frame_update" {
+            assert!(properties.contains_key("html"));
+        }
     }
     writeln!(
         input,

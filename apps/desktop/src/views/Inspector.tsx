@@ -26,12 +26,12 @@ import type {
   FileChangeRecord,
   PendingPermissionRequest,
   PromptAttachment,
+  WorkspaceProject,
 } from "@sololab/shared-types";
 import type {
   InspectorTab,
   InspectorView,
   RemoteBrowserTab,
-  TimelineEntry,
 } from "../stores/workbenchStore";
 import { readSearchEngine } from "../bridge/browserAddress";
 import { BrowserPane } from "./BrowserPane";
@@ -41,8 +41,9 @@ const TerminalPane = lazy(() => import("./TerminalPane"));
 const CanvasPane = lazy(() => import("./canvas/CanvasPane"));
 
 interface ContentProps {
+  projects: WorkspaceProject[];
+  onProject: (id?: string | null) => void;
   canvasSessionId?: string;
-  timeline?: TimelineEntry[];
   activeWorkspaceId: string | null;
   activeWorkspaceName: string | null;
   onSyncBrowserTabs: (
@@ -300,10 +301,11 @@ export function Inspector({
 }
 
 function InspectorContent({
+  projects,
+  onProject,
   active,
   activeWorkspaceId,
   canvasSessionId,
-  timeline,
   onInsertIntoChat,
   item,
   onSelectView,
@@ -441,11 +443,12 @@ function InspectorContent({
       ) : tab === "canvas" ? (
         <Suspense fallback={<div className="p-4 text-xs text-oreo-secondary">正在打开画布…</div>}>
           <CanvasPane
+            projects={projects}
+            onProject={onProject}
             key={activeWorkspaceId ?? "standalone"}
             active={active}
             sessionId={canvasSessionId}
             workspaceId={activeWorkspaceId}
-            timeline={timeline}
             onInsertIntoChat={onInsertIntoChat}
           />
         </Suspense>

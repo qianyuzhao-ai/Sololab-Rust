@@ -152,6 +152,11 @@ export function App() {
     return ws;
   }
 
+  function selectProject(id?: string | null) {
+    if (id === undefined) void openProject();
+    else if (id !== wb.activeWorkspaceId) wb.selectDraftWorkspace(id);
+  }
+
   if (wb.startup) return <Startup status={wb.startup} />;
 
   return (
@@ -214,9 +219,7 @@ export function App() {
           <SessionStage
             loading={wb.loading}
             projects={wb.workspaces}
-            onProject={(id) =>
-              id === undefined ? void openProject() : wb.selectDraftWorkspace(id)
-            }
+            onProject={selectProject}
             activeSession={wb.activeSession}
             sessions={wb.sessions}
             runningSubmitMode={runningSubmitMode}
@@ -251,11 +254,12 @@ export function App() {
           />
 
           <Inspector
+            projects={wb.workspaces}
+            onProject={selectProject}
             canvasSessionId={!settings && wb.activeSession?.live && !wb.activeSession.readOnly &&
               wb.activeSession.runningTurn ? wb.activeSession.id : undefined}
             activeWorkspaceId={wb.activeWorkspaceId}
             activeWorkspaceName={wb.activeWorkspace?.name ?? null}
-            timeline={wb.activeSession?.timeline}
             onSyncBrowserTabs={wb.syncBrowserTabs}
             onNewBrowserTab={() => wb.openBrowserTab("")}
             onInsertIntoChat={handleInsertIntoChat}

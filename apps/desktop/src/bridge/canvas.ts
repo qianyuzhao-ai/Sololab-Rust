@@ -4,7 +4,7 @@ import { useEffect } from "react";
 import type { CanvasRequest } from "../views/canvas/model";
 import { isTauriRuntime } from "./tauriBridge";
 
-type Handler = (request: CanvasRequest) => object;
+type Handler = (request: CanvasRequest) => Promise<object>;
 let active: Handler | undefined;
 
 // Only one canvas can be active. Keep the listener alive when the view is
@@ -18,13 +18,13 @@ export function useCanvasBridge() {
   useEffect(() => {
     if (!isTauriRuntime()) return;
     let disposed = false;
-    const stop = listen<CanvasRequest>("sololab://canvas-request", ({ payload }) => {
+    const stop = listen<CanvasRequest>("sololab://canvas-request", async ({ payload }) => {
       if (disposed) return;
       let result: object = {};
       let error: string | null = null;
       try {
         if (!active) throw new Error("Open the Canvas tab in SoloLab's right pane and retry");
-        result = active(payload);
+        result = await active(payload);
       } catch (reason) {
         error = String(reason);
       }

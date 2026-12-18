@@ -2871,7 +2871,6 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
- "similar",
  "sololab-acp",
  "sololab-env",
  "sololab-protocol",

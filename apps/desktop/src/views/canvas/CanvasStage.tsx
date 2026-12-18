@@ -1,30 +1,44 @@
-import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
-import { MaximizeIcon, MinusIcon, PlusIcon, WorkflowIcon } from "lucide-react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+import {
+  GripVerticalIcon, HandIcon, MousePointer2Icon, MaximizeIcon, MessageSquarePlusIcon,
+  MinusIcon, PlayIcon, PlusIcon, Redo2Icon, SquareIcon, Trash2Icon, Undo2Icon, WorkflowIcon,
+} from "lucide-react";
 import { cn } from "@sololab/ui";
 import {
-  fit, initialCamera, maxSize, minSize, zoomAt,
   type Camera, type Connection, type Frame, type Point,
 } from "./model";
 
-import { FrameContent } from "./FrameContent";
+import { useCanvasCamera } from "./useCanvasCamera";
+import { edgeSpeed } from "./cameraMath";
+import { frameMove } from "./canvasSnap";
+import { FrameContent, frameObserver } from "./FrameContent";
 
 type Drag = {
   pointer: number;
   start: Point;
+  pointerAt: Point;
+  shift: boolean;
+  alt: boolean;
+  original: string[];
+  lastTick?: number;
+  hits?: string[];
   camera: Camera;
+  mode: "pan" | "move" | "marquee";
   frame?: Frame;
-  resize: boolean;
+  ids: string[];
+  moved: boolean;
+  toggle: boolean;
 };
 
-function draggedFrame(frame: Frame, dx: number, dy: number, resize: boolean) {
-  const clamp = (n: number) => Math.max(minSize, Math.min(maxSize, n));
-  if (resize) return { ...frame, width: clamp(frame.width + dx), height: clamp(frame.height + dy) };
-  return { ...frame, x: frame.x + dx, y: frame.y + dy };
-}
+type Marquee = { left: number; top: number; width: number; height: number };
 
 export function CanvasStage({
-  themeCss, transition, navigate, showFlow, toggleFlow, frames, selected, visible, playing, fitKey, onSelect, onChange, onEdit, children,
+  themeCss, transition, navigate, showFlow, toggleFlow, frames, selected, visible, playing, fitKey, focused, onActivate, selection, onSelect, onChange,
+  onDelete, onUndo, onRedo, viewKey, onAsk, onPlay,
 }: {
+  viewKey: string;
+  onAsk: () => void;
+  onPlay: () => void;
   themeCss: string;
   transition: Connection["transition"];
   navigate: (link: Connection) => void;
@@ -35,99 +49,67 @@ export function CanvasStage({
   visible: boolean;
   playing: boolean;
   fitKey: number;
-  onSelect: (id?: string) => void;
-  onChange: (frame: Frame) => void;
-  onEdit: () => void;
-  children: ReactNode;
+  focused: boolean;
+  onActivate: (frame: Frame) => void;
+  selection: string[];
+  onSelect: (ids: string[]) => void;
+  onDelete?: () => void;
+  onUndo?: () => void;
+  onRedo?: () => void;
+  onChange: (frames: Frame[], ids: string[]) => void;
 }) {
   const viewport = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
-  const [preview, setPreview] = useState<Frame>();
-  const [camera, setCamera] = useState(initialCamera);
-  const overview = useRef<Camera | null>(null);
-  const [pan, setPan] = useState(false);
-  const bounds = useRef(frames);
-  useLayoutEffect(() => { bounds.current = frames; }, [frames]);
+  const observe = useMemo(() => frameObserver(viewport), []);
+  const [preview, setPreview] = useState<ReturnType<typeof frameMove>>();
+  const [box, setBox] = useState<Marquee>();
+  const [panning, setPanning] = useState(false);
+  const { world, percentage, current, stop, setCamera, schedule, zoom, fitAll } = useCanvasCamera(
+    viewport, drag, viewKey, frames, focused ? selected : undefined, fitKey, visible,
+  );
+  const [space, setSpace] = useState(false);
+  const [hand, setHand] = useState(false);
+  const [pageSpace, setPageSpace] = useState(false);
+  useLayoutEffect(() => { setPageSpace(false); }, [playing, selected?.id, visible]);
+  const pan = panning || space || pageSpace || (hand && !focused);
 
-  function fitAll() {
-    const rect = viewport.current!.getBoundingClientRect();
-    if (playing && selected) {
-      setCamera(fit([selected], rect));
-    } else {
-      setCamera(fit(bounds.current, rect));
-    }
+  function runEdit(action?: () => void) {
+    if (!action || drag.current || playing) return;
+    // A toolbar button may become disabled as a result of the edit.
+    viewport.current?.focus({ preventScroll: true });
+    action();
   }
 
-  useLayoutEffect(() => {
-    const el = viewport.current!;
-    if (playing) {
-      overview.current ??= camera;
-      fitAll();
-    } else if (overview.current) {
-      setCamera(overview.current);
-      overview.current = null;
-    } else {
-      fitAll();
-    }
-    let width = el.clientWidth;
-    let height = el.clientHeight;
-    const observer = new ResizeObserver(() => {
-      if (el.clientWidth === width && el.clientHeight === height) return;
-      width = el.clientWidth;
-      height = el.clientHeight;
-      if (width > 0 && !drag.current) fitAll();
-    });
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [fitKey, playing, playing ? selected?.id : undefined]);
-
-  useEffect(() => {
-    const el = viewport.current!;
-    function wheel(event: WheelEvent) {
-      event.preventDefault();
-      if (drag.current) return;
-      const rect = el.getBoundingClientRect();
-      const point = { x: event.clientX - rect.left, y: event.clientY - rect.top };
-      setCamera((prev) => event.ctrlKey || event.metaKey
-        ? zoomAt(prev, point, prev.zoom * Math.exp(-event.deltaY * 0.008))
-        : { ...prev, x: prev.x - event.deltaX, y: prev.y - event.deltaY });
-    }
-    // WKWebView reports trackpad pinch via gesture events.
-    let scale = 1;
-    function pinch(event: Event) {
-      event.preventDefault();
-      const gesture = event as MouseEvent & { scale: number };
-      const rect = el.getBoundingClientRect();
-      const point = { x: gesture.clientX - rect.left, y: gesture.clientY - rect.top };
-      const ratio = gesture.scale / scale;
-      scale = gesture.scale;
-      if (event.type === "gesturestart") return;
-      if (Number.isFinite(ratio) && ratio > 0) setCamera((prev) => zoomAt(prev, point, prev.zoom * ratio));
-    }
-    el.addEventListener("wheel", wheel, { passive: false });
-    el.addEventListener("gesturestart", pinch);
-    el.addEventListener("gesturechange", pinch);
-    return () => {
-      el.removeEventListener("wheel", wheel);
-      el.removeEventListener("gesturestart", pinch);
-      el.removeEventListener("gesturechange", pinch);
-    };
-  }, []);
-
-  function zoom(factor?: number) {
-    const el = viewport.current!;
-    const point = { x: el.clientWidth / 2, y: el.clientHeight / 2 };
-    setCamera((prev) => zoomAt(prev, point, factor ? prev.zoom * factor : 1));
+  function tool(useHand: boolean) {
+    setHand(useHand);
+    if (playing) onSelect(selection);
+    viewport.current?.focus({ preventScroll: true });
   }
 
-  function start(event: PointerEvent, frame?: Frame, resize = false) {
-    if (!event.isPrimary || event.button !== 0) return;
+  function start(event: PointerEvent, frame?: Frame) {
+    if (!event.isPrimary || drag.current || (event.button !== 0 && event.button !== 1)) return;
     event.stopPropagation();
+    event.preventDefault();
     viewport.current!.focus({ preventScroll: true });
+    stop();
     event.currentTarget.setPointerCapture(event.pointerId);
-    if (!pan && (frame || !playing)) onSelect(frame?.id);
+    if (focused && !pan && event.button === 0) {
+      onSelect([]);
+      return;
+    }
+    const mode = pan || event.button === 1 ? "pan" : frame ? "move" : "marquee";
+    let ids = selection;
+    if (mode === "pan") setPanning(true);
+    else {
+      if (!frame) ids = event.shiftKey ? selection : [];
+      else if (!selection.includes(frame.id)) ids = event.shiftKey ? [...selection, frame.id] : [frame.id];
+      onSelect(ids);
+    }
     drag.current = {
-      pointer: event.pointerId, camera, frame: pan ? undefined : frame, resize,
+      pointer: event.pointerId, camera: current.current, frame, mode, ids, moved: false,
+      original: selection, shift: event.shiftKey, alt: event.altKey,
+      pointerAt: { x: event.clientX, y: event.clientY },
+      toggle: event.shiftKey && !!frame && selection.includes(frame.id),
       start: { x: event.clientX, y: event.clientY },
     };
   }
@@ -137,124 +119,288 @@ export function CanvasStage({
     if (!d || d.pointer !== event.pointerId) return;
     const dx = event.clientX - d.start.x;
     const dy = event.clientY - d.start.y;
-    if (d.frame) {
-      const frame = draggedFrame(d.frame, Math.round(dx / d.camera.zoom), Math.round(dy / d.camera.zoom), d.resize);
+    if (!d.moved && Math.hypot(dx, dy) < 3) {
       if (finish) {
-        if (dx || dy) onChange(frame);
-      } else setPreview(frame);
-    } else {
+        if (d.mode === "move" && d.frame) {
+          if (d.toggle) onSelect(d.ids.filter(id => id !== d.frame!.id));
+          else if (!event.shiftKey) onSelect([d.frame.id]);
+        }
+        cancel();
+      }
+      return;
+    }
+    d.moved = true;
+    d.pointerAt = { x: event.clientX, y: event.clientY };
+    d.shift = event.shiftKey;
+    d.alt = event.altKey;
+    if (d.mode === "pan") {
       setCamera({ ...d.camera, x: d.camera.x + dx, y: d.camera.y + dy });
+    } else {
+      if (finish) previewDrag(d, true);
+      else scheduleDrag(d);
     }
     if (finish) cancel();
   }
 
-  function cancel() {
-    drag.current = null;
-    setPreview(undefined);
+  function scheduleDrag(d: Drag) {
+    d.lastTick ??= performance.now();
+    schedule(function tick(now) {
+      if (drag.current !== d || !viewport.current) return;
+      const rect = viewport.current.getBoundingClientRect();
+      const vx = edgeSpeed(d.pointerAt.x - rect.left, rect.width);
+      const vy = edgeSpeed(d.pointerAt.y - rect.top, rect.height);
+      if (vx || vy) {
+        const dt = Math.max(0, Math.min(32, now - (d.lastTick ?? now))) / 1000;
+        d.lastTick = now;
+        const { x, y, zoom } = current.current;
+        setCamera({ x: x + vx * dt, y: y + vy * dt, zoom });
+        schedule(tick);
+      } else d.lastTick = undefined;
+      previewDrag(d, false);
+    });
   }
 
-  const { zoom: z, x, y } = camera;
-  const step = 20 * z * 2 ** Math.round(Math.log2(1 / z));
+  function previewDrag(d: Drag, finish: boolean) {
+    // The original grab point moves on screen as the viewport scrolls.
+    const { x, y, zoom } = current.current;
+    const startX = d.start.x + x - d.camera.x;
+    const startY = d.start.y + y - d.camera.y;
+    const delta = { x: d.pointerAt.x - startX, y: d.pointerAt.y - startY };
+    if (d.mode === "marquee") {
+      const rect = viewport.current!.getBoundingClientRect();
+      const left = Math.min(startX, d.pointerAt.x) - rect.left;
+      const top = Math.min(startY, d.pointerAt.y) - rect.top;
+      const width = Math.abs(delta.x);
+      const height = Math.abs(delta.y);
+      setBox({ left, top, width, height });
+      const hits = frames.filter(f =>
+        x + f.x * zoom >= left && x + (f.x + f.width) * zoom <= left + width &&
+        y + f.y * zoom >= top && y + (f.y + f.height) * zoom <= top + height);
+      const ids = [...new Set([...d.ids, ...hits.map(f => f.id)])];
+      const previous = d.hits ?? d.ids;
+      if (ids.length !== previous.length || ids.some((id, i) => id !== previous[i])) onSelect(ids);
+      d.hits = ids;
+    } else if (d.frame && d.ids.includes(d.frame.id)) {
+      const next = frameMove(frames, d.ids, delta, zoom, d.shift, d.alt);
+      if (!finish) setPreview(next);
+      else if (next.changed) onChange(next.frames, d.ids);
+    }
+  }
+
+  function cancel(restore = false) {
+    const d = drag.current;
+    if (!d) return;
+    drag.current = null;
+    if (restore) {
+      setCamera(d.camera);
+      if (d.mode !== "pan") onSelect(d.original);
+    }
+    setPanning(false);
+    setPreview(undefined);
+    setBox(undefined);
+  }
+
+  useEffect(() => {
+    if (!visible) { setSpace(false); cancel(true); return; }
+    const el = viewport.current!;
+    function returnFocus(e: MouseEvent) {
+      if (e.detail && e.target instanceof Element && e.target.closest(".canvas-zoom, .canvas-toolbar")) {
+        el.focus({ preventScroll: true });
+      }
+    }
+    const workspace = el.closest<HTMLElement>(".canvas-workspace");
+    workspace?.addEventListener("click", returnFocus);
+    function updateModifiers(e: KeyboardEvent) {
+      const d = drag.current;
+      if (d?.moved && d.mode === "move" && (e.key === "Alt" || e.key === "Shift")) {
+        d.shift = e.shiftKey;
+        d.alt = e.altKey;
+        scheduleDrag(d);
+      }
+    }
+    function keyDown(e: KeyboardEvent) {
+      if (!e.repeat) updateModifiers(e);
+      if (e.defaultPrevented || e.isComposing || (e.altKey && e.key !== "Escape")) return;
+      if (!(e.target instanceof HTMLElement) || e.target.isContentEditable ||
+        e.target.closest("input, textarea, select, [role=dialog], .canvas-switcher")) return;
+      if (!el.closest(".canvas-workspace")?.contains(e.target) &&
+        !(e.target === document.body && el.matches(":hover"))) return;
+      const command = e.ctrlKey || e.metaKey;
+      const undo = command && e.code === "KeyZ";
+      const redo = (undo && e.shiftKey) || (e.ctrlKey && e.code === "KeyY");
+      const remove = !command && (e.key === "Delete" || e.key === "Backspace");
+      if (undo || redo || remove) {
+        if (playing || (remove && e.target === document.body)) return;
+        e.preventDefault();
+        if (!remove || !e.repeat) runEdit(remove ? onDelete : redo ? onRedo : onUndo);
+        return;
+      }
+      if (command) return;
+      if (e.code === "Escape") {
+        if (drag.current) cancel(true);
+        else onSelect(playing ? selection : []);
+      } else if (drag.current) return;
+      else if (e.code === "Space" && !e.target.closest("button:focus-visible")) {
+        el.focus({ preventScroll: true });
+        setSpace(true);
+      }
+      else if (e.code === "KeyH" && !focused) tool(true);
+      else if (e.code === "KeyV" && !focused) tool(false);
+      else if (e.shiftKey && e.code === "Digit1") fitAll(frames);
+      else if (e.shiftKey && e.code === "Digit2" && selection.length) fitAll(frames.filter(f => selection.includes(f.id)));
+      else if (e.shiftKey && e.code === "Digit0") zoom();
+      else if (e.code === "Equal" || e.code === "NumpadAdd") zoom(1.25);
+      else if (e.code === "Minus" || e.code === "NumpadSubtract") zoom(0.8);
+      else if (e.code === "Enter" && selected && !playing && !e.target.closest("button")) onActivate(selected);
+      else return;
+      e.preventDefault();
+    }
+    function keyUp(e: KeyboardEvent) {
+      updateModifiers(e);
+      if (e.code === "Space") { setSpace(false); setPageSpace(false); }
+    }
+    function blur() { setSpace(false); setPageSpace(false); cancel(true); }
+    window.addEventListener("keydown", keyDown);
+    window.addEventListener("keyup", keyUp);
+    window.addEventListener("blur", blur);
+    return () => {
+      workspace?.removeEventListener("click", returnFocus);
+      window.removeEventListener("keydown", keyDown);
+      window.removeEventListener("keyup", keyUp);
+      window.removeEventListener("blur", blur);
+    };
+  }, [visible, focused, playing, frames, selection, onSelect, onActivate, onDelete, onUndo, onRedo]);
+
+  const askLabel = selected ? "将画板源码插入对话草稿" : "将设计需求模板插入对话草稿";
+  const displayed = preview?.frames ?? frames;
+  const byId = showFlow && !playing ? new Map(displayed.map(f => [f.id, f])) : null;
   return (
-    <div className="relative min-h-0 flex-1 overflow-hidden bg-oreo-subtle">
-      <div
-        aria-label="设计画布" tabIndex={0} ref={viewport}
-        className="absolute inset-0 cursor-grab touch-none overflow-clip outline-none select-none active:cursor-grabbing"
-        style={{
-          backgroundImage: "radial-gradient(circle, color-mix(in srgb, currentColor 15%, transparent) 0.85px, transparent 1px)",
-          backgroundSize: `${step}px ${step}px`, backgroundPosition: `${x}px ${y}px`,
-        }}
-        onPointerDown={(e) => start(e)}
-        onPointerMove={(e) => move(e)}
-        onPointerUp={(e) => move(e, true)}
-        onLostPointerCapture={cancel}
-        onKeyUp={(e) => { if (e.code === "Space") setPan(false); }}
-        onBlur={() => setPan(false)}
-        onKeyDown={(e) => {
-          if (e.code === "Space") {
-            e.preventDefault();
-            setPan(true);
-          }
-          if (e.key === "Escape") { cancel(); onSelect(); }
-        }}
-      >
-        {showFlow && !playing && (
-          <svg aria-hidden="true" className="pointer-events-none absolute inset-0 size-full overflow-visible text-blue-500">
-            <defs>
-              <marker id="canvas-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
-                <path d="M0 0L10 5L0 10Z" fill="currentColor" />
-              </marker>
-            </defs>
-            {frames.map((from) => from.links?.map((link, i) => {
-              const to = frames.find((item) => item.id === link.target);
-              if (!to) return null;
-              const start = preview?.id === from.id ? preview : from;
-              const end = preview?.id === to.id ? preview : to;
-              const forward = end.x >= start.x;
-              const ax = x + (start.x + (forward ? start.width : 0)) * z;
-              const bx = x + (end.x + (forward ? 0 : end.width)) * z;
-              const ay = y + (start.y + start.height * (i + 1) / (from.links!.length + 1)) * z;
-              const by = y + (end.y + end.height / 2) * z;
-              const mid = (ax + bx) / 2;
-              return <path key={from.id + i} d={`M${ax} ${ay} C${mid} ${ay} ${mid} ${by} ${bx} ${by}`} stroke="currentColor"
-                strokeWidth={1.5} fill="none" markerEnd="url(#canvas-arrow)" />;
-            }))}
-          </svg>
-        )}
-        {frames.map((original) => {
-          const frame = preview?.id === original.id ? preview : original;
-          const active = frame.id === selected?.id;
-          const play = active && playing;
-          return (
-            <div
-              key={frame.id}
-              className={cn("absolute", pan ? "cursor-grab" : "cursor-move", active && "z-10")}
-              style={{
-                left: x + frame.x * z, top: y + frame.y * z,
-                width: frame.width * z, height: frame.height * z,
-              }}
-              onPointerDown={(e) => start(e, frame)}
-              onDoubleClick={pan ? undefined : onEdit}
-            >
-              <div className={cn("absolute inset-x-0 bottom-full flex h-7 items-center gap-2 text-[11px]",
-                active ? "font-medium text-foreground" : "text-oreo-secondary")}>
-                <span className="truncate">{frame.name}</span>
-                {frame.width * z > 145 && <span className="ml-auto shrink-0 tabular-nums">{frame.width} × {frame.height}</span>}
-              </div>
-              <div className={cn("h-full w-full overflow-hidden bg-white shadow-sm ring-1", active ? "ring-blue-500" : "ring-black/10")}>
-                <FrameContent frame={frame} visible={visible} play={play} zoom={z} many={frames.length > 8}
-                  themeCss={themeCss} transition={transition} navigate={navigate} />
-              </div>
-              {active && !play && (
-                <div
-                  title="拖动调整画板尺寸"
-                  className="absolute -right-2.5 -bottom-2.5 grid size-5 cursor-nwse-resize place-items-center"
-                  onPointerDown={(e) => start(e, frame, true)}
-                >
-                  <div className="size-2.5 rounded-[2px] border border-blue-500 bg-white" />
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
-      {children}
-      {frames.length > 0 && (
-        <div className="absolute inset-x-0 bottom-4 flex justify-center pointer-events-none">
-          <div className="pointer-events-auto flex items-center rounded-xl border border-oreo-border-subtle bg-oreo-elevated p-1 shadow-md">
-            {!playing && frames.some((frame) => frame.links?.length) && (
-              <button className="canvas-action aria-pressed:bg-blue-500/15" aria-pressed={showFlow} title="显示原型连线"
-                aria-label="显示原型连线" onClick={toggleFlow}><WorkflowIcon /></button>
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-oreo-subtle">
+      <div className="canvas-viewport relative min-h-0 flex-1 overflow-hidden">
+        <div
+          aria-label="设计画布" tabIndex={0} ref={viewport}
+          className={cn("absolute inset-0 touch-none overflow-clip outline-none select-none", panning ? "cursor-grabbing" : pan ? "cursor-grab" : "cursor-default")}
+          style={{
+            backgroundImage: "radial-gradient(circle, color-mix(in srgb, currentColor 15%, transparent) 0.85px, transparent 1px)",
+          }}
+          onPointerDown={(e) => start(e)}
+          onPointerMove={(e) => move(e)}
+          onPointerUp={(e) => move(e, true)}
+          onLostPointerCapture={() => cancel(true)}
+          onPointerCancel={() => cancel(true)}
+        >
+          <div ref={world} className="canvas-world absolute inset-0 origin-top-left">
+            {byId && (
+              <svg aria-hidden="true" className="pointer-events-none absolute inset-0 size-full overflow-visible text-blue-500">
+                <defs>
+                  <marker id="canvas-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                    <path d="M0 0L10 5L0 10Z" fill="currentColor" />
+                  </marker>
+                </defs>
+                {displayed.map((from) => from.links?.map((link, i) => {
+                  const to = byId.get(link.target);
+                  if (!to) return null;
+                  const forward = to.x >= from.x;
+                  const ax = from.x + (forward ? from.width : 0);
+                  const bx = to.x + (forward ? 0 : to.width);
+                  const ay = from.y + from.height * (i + 1) / (from.links!.length + 1);
+                  const by = to.y + to.height / 2;
+                  const mid = (ax + bx) / 2;
+                  return <path key={from.id + i} d={`M${ax} ${ay} C${mid} ${ay} ${mid} ${by} ${bx} ${by}`} stroke="currentColor"
+                    strokeWidth="calc(1.5px / var(--canvas-scale))" fill="none" markerEnd="url(#canvas-arrow)" />;
+                }))}
+              </svg>
             )}
-            <button className="canvas-action" title="缩小" aria-label="缩小" onClick={() => zoom(0.8)}><MinusIcon /></button>
-            <button className="canvas-action min-w-14 text-xs tabular-nums" title="恢复 100%" onClick={() => zoom()}>{Math.round(z * 100)}%</button>
-            <button className="canvas-action" title="放大" aria-label="放大" onClick={() => zoom(1.25)}><PlusIcon /></button>
-            <div className="mx-1 h-4 border-l border-oreo-border" />
-            <button className="canvas-action" title={playing ? "适应当前画板" : "展示全部画板"}
-              aria-label={playing ? "适应当前画板" : "展示全部画板"} onClick={fitAll}><MaximizeIcon /></button>
+            {!!preview?.guides.length && (
+              <svg aria-hidden="true" className="pointer-events-none absolute inset-0 z-20 size-full overflow-visible" stroke="#ff4778" strokeWidth="calc(1px / var(--canvas-scale))">
+                {preview.guides.map((line, i) => (
+                  <line key={i} {...line} shapeRendering="crispEdges" />
+                ))}
+              </svg>
+            )}
+            {displayed.map((frame) => {
+              const active = selection.includes(frame.id);
+              const play = active && playing;
+              return (
+                <div
+                  key={frame.id}
+                  className={cn("canvas-frame absolute", pan ? "cursor-inherit" : "cursor-default", active && "z-10")}
+                  onDoubleClick={() => { if (!pan && !playing) onActivate(frame); }}
+                  data-selectable={!pan && !playing && !box && !preview || undefined}
+                  data-selected={active || undefined}
+                  style={{
+                    left: frame.x, top: frame.y, width: frame.width, height: frame.height,
+                  }}
+                  onPointerDown={(e) => start(e, frame)}
+                >
+                  <div className="canvas-frame-heading">
+                    <span className="canvas-frame-name" title={frame.previewScripts && !play ? frame.name + " · 双击或按 Enter 进入交互" : frame.name}>
+                      {active && <GripVerticalIcon size={14} className="shrink-0" />}
+                      <span className="truncate">{frame.name}</span>
+                    </span>
+                    <span className="canvas-dimensions ml-auto shrink-0 tabular-nums">{frame.width} × {frame.height}</span>
+                  </div>
+                  <div className={cn("size-full overflow-hidden bg-white shadow-sm ring-1 ring-black/10", pan && "pointer-events-none")}>
+                    <FrameContent frame={frame} visible={visible} play={play} observe={frames.length > 8 ? observe : undefined}
+                      themeCss={themeCss} transition={transition} navigate={play ? navigate : undefined} onHand={setPageSpace} onExit={play ? () => {
+                        onSelect(selection);
+                        viewport.current?.focus({ preventScroll: true });
+                      } : undefined} />
+                  </div>
+                  {active && (
+                    <div aria-hidden="true" className="canvas-frame-outline">
+                      <i /><i /><i /><i />
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
+          {box && <div aria-hidden className="pointer-events-none absolute z-20 border border-blue-500 bg-blue-500/10" style={box} />}
         </div>
-      )}
+      </div>
+      <div className="canvas-toolbar" role="toolbar" aria-label="画布工具" aria-orientation="vertical">
+        {!focused && <>
+          <button className="canvas-action" title="选择 (V) · 双击画板进入交互" aria-label="选择" aria-pressed={!pan}
+            onClick={() => tool(false)}><MousePointer2Icon /></button>
+          <button className="canvas-action" title="平移画布 (H) · 按住空格临时平移" aria-label="平移画布" aria-pressed={pan}
+            onClick={() => tool(true)}><HandIcon /></button>
+        </>}
+        {!playing && frames.some((frame) => frame.links?.length) && (
+          <button className="canvas-action aria-pressed:bg-blue-500/15" aria-pressed={showFlow} title="显示原型连线"
+            aria-label="显示原型连线" onClick={toggleFlow}><WorkflowIcon /></button>
+        )}
+        {!playing && <>
+          <span className="my-0.5 w-5 border-t border-oreo-border" />
+          <button className="canvas-action" title="删除选中画板 (Delete / Backspace)" aria-label="删除选中画板"
+            disabled={!onDelete} onClick={() => runEdit(onDelete)}><Trash2Icon /></button>
+        </>}
+        <button className="canvas-action" disabled={!selected} onClick={onPlay}
+          aria-label={playing ? "停止" : "播放"} aria-pressed={playing}
+          title={playing ? "停止并重置页面" : "聚焦画板并启用交互，仅播放可信内容"}>
+          {playing ? <SquareIcon /> : <PlayIcon />}
+        </button>
+        <span className="my-0.5 w-5 border-t border-oreo-border" />
+        <button className="canvas-action" title={askLabel} aria-label={askLabel} onClick={onAsk}>
+          <MessageSquarePlusIcon />
+        </button>
+      </div>
+      <div className="canvas-bottom">
+        {!playing && <div role="group" aria-label="撤销和重做">
+          <button className="canvas-action" title="撤销 (⌘/Ctrl Z)" aria-label="撤销"
+            disabled={!onUndo} onClick={() => runEdit(onUndo)}><Undo2Icon /></button>
+          <button className="canvas-action" title="重做 (⌘/Ctrl Shift Z)" aria-label="重做"
+            disabled={!onRedo} onClick={() => runEdit(onRedo)}><Redo2Icon /></button>
+        </div>}
+        <div className="canvas-zoom" role="group" aria-label="画布缩放">
+          <button className="canvas-action" title="缩小" aria-label="缩小" onClick={() => zoom(0.8)}><MinusIcon /></button>
+          <button className="canvas-action min-w-14 text-xs tabular-nums" title="恢复 100%" ref={percentage} onClick={() => zoom()} />
+          <button className="canvas-action" title="放大" aria-label="放大" onClick={() => zoom(1.25)}><PlusIcon /></button>
+          <div className="mx-1 h-4 border-l border-oreo-border" />
+          <button className="canvas-action" title={focused ? "适应当前画板" : "展示全部画板"}
+            aria-label={focused ? "适应当前画板" : "展示全部画板"} onClick={() => fitAll()}><MaximizeIcon /></button>
+        </div>
+      </div>
     </div>
   );
 }

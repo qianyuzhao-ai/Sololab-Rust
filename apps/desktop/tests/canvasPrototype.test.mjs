@@ -23,27 +23,6 @@ test("shared HTML survives reload, detaching and deleting a target preserve inde
   assert.equal(independent[1].links.length, 1);
 });
 
-test("shared React drafts and rebuilds keep personal dimensions, props and theme", () => {
-  const bundle = { js: "mount()", styles: "", sources: { "View.tsx": "hash" } };
-  const source = { entry: "View.tsx", exportName: "default", appDir: "", css: "", provider: "" };
-  const react = { source, bundle, props: {}, centered: false, theme: "light" };
-  const state = { ...page, html: "", react };
-  const other = { ...state, width: 640, react: { ...react, theme: "dark", props: { open: true } } };
-  const before = readFrames(writeFrames(appendPages([], [state, other])));
-  const edits = [{ file: "View.tsx", line: 2, column: 1, styles: { color: "red" }, target: "jsx" }];
-  const after = shareChanges(before, [{ ...before[0], react: { ...before[0].react, edits } }, before[1]]);
-  assert.deepEqual(after[1].react.edits, edits);
-  assert.equal(after[1].width, 640);
-  assert.equal(after[1].react.theme, "dark");
-  assert.deepEqual(after[1].react.props, { open: true });
-  const next = { ...after[1].react, edits: [], bundle: { ...bundle, styles: "button{color:red}" } };
-  const synced = shareChanges(after, [after[0], { ...after[1], react: next }]);
-  assert.equal(synced[0].react.bundle, next.bundle);
-  assert.deepEqual(synced[0].react.edits, []);
-  assert.equal(synced[0].react.theme, "light");
-  assert.equal(JSON.parse(writeFrames(synced)).bundles.length, 1);
-});
-
 test("starting hash does not navigate, later hash changes send only the matching link index", () => {
   const script = prototypeScript({ route: "#start", links: [
     { ...link, trigger: "hash", selector: "#start" },
