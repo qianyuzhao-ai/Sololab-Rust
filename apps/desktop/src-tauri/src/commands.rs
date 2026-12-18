@@ -224,10 +224,11 @@ pub async fn load_acp_session(
             (matched, store.browser_security_env())
         })
         .unwrap_or_default();
-    let mut extra_env = security_env;
-    extra_env.insert(
-        sololab_env::browser::AGENT_BROWSER_SESSION_ENV.to_string(),
+    let mut extra_env = HashMap::new();
+    sololab_env::browser::apply_managed_browser_env(
+        &mut extra_env,
         sololab_env::browser::workspace_browser_session(matched_workspace_root.as_deref()),
+        security_env,
     );
     let agent = builtin_agent(&provider)?;
     let transport = build_transport_for_agent(&agent, Some(cwd), extra_env)?;
@@ -424,15 +425,10 @@ pub async fn start_acp_session(
             .unwrap_or_default(),
         _ => HashMap::new(),
     };
-    for (k, v) in security_env {
-        extra_env.entry(k).or_insert(v);
-    }
     let browser_session = sololab_env::browser::workspace_browser_session(
         workspace_id.as_ref().map(|_| workspace_root.as_str()),
     );
-    extra_env
-        .entry(sololab_env::browser::AGENT_BROWSER_SESSION_ENV.to_string())
-        .or_insert(browser_session);
+    sololab_env::browser::apply_managed_browser_env(&mut extra_env, browser_session, security_env);
 
     let transport =
         build_transport_for_agent(&agent_status, Some(workspace_root.clone()), extra_env)?;

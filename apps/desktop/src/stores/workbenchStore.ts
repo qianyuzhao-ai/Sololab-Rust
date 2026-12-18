@@ -243,6 +243,71 @@ function attachmentLabel(src: string) {
   }
 }
 
+function extractCommandText(rawInput: unknown): string {
+  if (typeof rawInput === "string") return rawInput;
+  if (!rawInput || typeof rawInput !== "object") return "";
+  const record = rawInput as Record<string, unknown>;
+  const parts: string[] = [];
+  for (const key of ["command", "cmd", "commandLine", "CommandLine", "script", "input", "bash", "shell"]) {
+    const val = record[key];
+    if (typeof val === "string" && val.trim()) parts.push(val);
+  }
+  for (const key of ["args", "argv"]) {
+    const arr = record[key];
+    if (Array.isArray(arr)) {
+      const joined = arr.filter((v): v is string => typeof v === "string").join(" ");
+      if (joined) parts.push(joined);
+    }
+  }
+  return parts.join(" ");
+}
+
+function isAgentBrowserCommand(text: string): boolean {
+  if (!/\bagent-browser\b/i.test(text)) return false;
+  if (/\bagent-browser\b[^;&|\n]*\b(?:--version|--help|-h|-V|install|doctor|close|skills)\b/i.test(text)) {
+    return false;
+  }
+  return true;
+}
+
+function isAgentBrowserToolCall(toolCall: ToolCallSnapshot): boolean {
+  const combined = `${toolCall.title ?? ""} ${extractCommandText(toolCall.rawInput)}`;
+  return isAgentBrowserCommand(combined);
+}
+
+function focusOrOpenBrowserInspector(state: WorkbenchState): WorkbenchState {
+  const activeTab = state.inspectorTabs.find((t) => t.id === state.activeInspectorTabId);
+  if (state.inspectorOpen && activeTab?.view === "browser") return state;
+
+  const existingBrowser = state.inspectorTabs.find((t) => t.view === "browser");
+  if (existingBrowser) {
+    return {
+      ...state,
+      inspectorOpen: true,
+      activeInspectorTabId: existingBrowser.id,
+    };
+  }
+
+  if (activeTab?.view === "launcher") {
+    return {
+      ...state,
+      inspectorOpen: true,
+      inspectorTabs: state.inspectorTabs.map((t) =>
+        t.id === activeTab.id ? { id: activeTab.id, view: "browser" } : t,
+      ),
+    };
+  }
+
+  const id = state.nextInspectorTabId;
+  return {
+    ...state,
+    inspectorOpen: true,
+    inspectorTabs: [...state.inspectorTabs, { id, view: "browser" }],
+    activeInspectorTabId: id,
+    nextInspectorTabId: id + 1,
+  };
+}
+
 function reduceAcpEvent(
   state: WorkbenchState,
   event: WorkbenchEvent,
@@ -406,12 +471,16 @@ function reduceAcpEvent(
           item.kind === "tool" &&
           item.toolCall.toolCallId === event.toolCall.toolCallId,
       );
+      let prevTool: ToolCallSnapshot | undefined;
+      let mergedTool = event.toolCall;
       if (existingIdx >= 0) {
         const existing = tl[existingIdx];
         if (existing.kind === "tool") {
+          prevTool = existing.toolCall;
+          mergedTool = mergeToolCall(existing.toolCall, event.toolCall);
           tl[existingIdx] = {
             ...existing,
-            toolCall: mergeToolCall(existing.toolCall, event.toolCall),
+            toolCall: mergedTool,
           };
         }
       } else {
@@ -421,7 +490,16 @@ function reduceAcpEvent(
           toolCall: event.toolCall,
         });
       }
-      return updateSession({ timeline: tl });
+      const nextState = updateSession({ timeline: tl });
+      if (
+        !replay &&
+        event.sessionId === state.activeSessionId &&
+        !(prevTool && isAgentBrowserToolCall(prevTool)) &&
+        isAgentBrowserToolCall(mergedTool)
+      ) {
+        return focusOrOpenBrowserInspector(nextState);
+      }
+      return nextState;
     }
 
     case "plan_updated": {
@@ -574,8 +652,9 @@ function reduceAcpEvent(
       });
     }
 
-    case "terminal_output_updated":
-      return updateSession({
+    case "terminal_output_updated": {
+      const isNew = !session.terminals[event.terminalId];
+      const nextState = updateSession({
         terminals: {
           ...session.terminals,
           [event.terminalId]: {
@@ -586,6 +665,16 @@ function reduceAcpEvent(
           },
         },
       });
+      if (
+        !replay &&
+        isNew &&
+        event.sessionId === state.activeSessionId &&
+        isAgentBrowserCommand(event.command)
+      ) {
+        return focusOrOpenBrowserInspector(nextState);
+      }
+      return nextState;
+    }
 
     case "usage_updated":
       return updateSession({ contextUsage: event.usage });

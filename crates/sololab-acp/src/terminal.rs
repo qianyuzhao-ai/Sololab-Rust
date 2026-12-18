@@ -60,6 +60,7 @@ struct ManagedTerminalEntry {
 #[derive(Default)]
 pub struct ManagedTerminalPool {
     terminals: Mutex<HashMap<String, Arc<ManagedTerminalEntry>>>,
+    session_envs: Mutex<HashMap<String, HashMap<String, String>>>,
     inherited_env: HashMap<String, String>,
 }
 
@@ -67,7 +68,14 @@ impl ManagedTerminalPool {
     pub fn new(inherited_env: HashMap<String, String>) -> Self {
         Self {
             terminals: Mutex::new(HashMap::new()),
+            session_envs: Mutex::new(HashMap::new()),
             inherited_env,
+        }
+    }
+
+    pub fn set_session_env(&self, workbench_session_id: &str, env: HashMap<String, String>) {
+        if let Ok(mut map) = self.session_envs.lock() {
+            map.insert(workbench_session_id.to_string(), env);
         }
     }
 
@@ -79,7 +87,9 @@ impl ManagedTerminalPool {
         event_tx: &broadcast::Sender<WorkbenchEvent>,
     ) -> Result<CreateTerminalResult, RpcError> {
         let terminal_id = format!("term-{}", Uuid::new_v4());
-        let byte_limit = params.output_byte_limit.unwrap_or(DEFAULT_OUTPUT_BYTE_LIMIT);
+        let byte_limit = params
+            .output_byte_limit
+            .unwrap_or(DEFAULT_OUTPUT_BYTE_LIMIT);
         let cwd = params.cwd.unwrap_or_else(|| default_cwd.clone());
 
         let mut cmd = Command::new(&params.command);
@@ -92,6 +102,14 @@ impl ManagedTerminalPool {
 
         if !self.inherited_env.is_empty() {
             cmd.envs(&self.inherited_env);
+        }
+        let session_env = self
+            .session_envs
+            .lock()
+            .ok()
+            .and_then(|map| map.get(workbench_session_id).cloned());
+        if let Some(env) = session_env {
+            cmd.envs(&env);
         }
         for pair in &params.env {
             cmd.env(&pair.name, &pair.value);
@@ -275,6 +293,9 @@ impl ManagedTerminalPool {
     }
 
     pub fn shutdown_session(&self, workbench_session_id: &str) {
+        if let Ok(mut envs) = self.session_envs.lock() {
+            envs.remove(workbench_session_id);
+        }
         if let Ok(mut map) = self.terminals.lock() {
             let ids: Vec<String> = map
                 .iter()

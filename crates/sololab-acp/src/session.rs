@@ -295,6 +295,10 @@ impl AcpSessionManager {
             self.permissions
                 .set_session_auto_approve(&workbench_session_id, true);
         }
+        if !preview {
+            self.terminals
+                .set_session_env(&workbench_session_id, req.transport.env.clone());
+        }
 
         let fs_guard = replacing
             .map(|(old, _)| old.fs_guard.clone())
@@ -734,7 +738,9 @@ impl AcpSessionManager {
     }
 
     pub fn resolve_elicitation(&self, elicitation_id: &str, response: ElicitationResult) -> bool {
-        self.elicitations.resolve(elicitation_id, response).is_some()
+        self.elicitations
+            .resolve(elicitation_id, response)
+            .is_some()
     }
 
     pub async fn rollback_file_change(

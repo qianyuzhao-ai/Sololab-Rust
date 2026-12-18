@@ -156,6 +156,7 @@ pub fn open_terminal(
         sololab_env::browser::AGENT_BROWSER_SESSION_ENV,
         sololab_env::browser::workspace_browser_session(workspace_root.as_deref()),
     );
+    command.env(sololab_env::browser::AGENT_BROWSER_HEADED_ENV, "0");
     let session = Session::spawn(command, size(cols, rows))?;
     let id = uuid::Uuid::new_v4().to_string();
     terminals.0.lock().unwrap().insert(id.clone(), session);

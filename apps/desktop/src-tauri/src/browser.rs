@@ -590,6 +590,7 @@ async fn run_cli_json(
             .arg("--json")
             .args(args)
             .env("PATH", &path_env)
+            .env("AGENT_BROWSER_HEADED", "0")
             .env("AGENT_BROWSER_STREAM_QUALITY", STREAM_QUALITY)
             .env("AGENT_BROWSER_STREAM_MAX_WIDTH", STREAM_MAX_WIDTH)
             .env("AGENT_BROWSER_STREAM_MAX_HEIGHT", STREAM_MAX_HEIGHT)

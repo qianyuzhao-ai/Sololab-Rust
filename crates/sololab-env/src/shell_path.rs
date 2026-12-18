@@ -68,7 +68,7 @@ fn is_executable_file(path: &Path) -> bool {
     }
 }
 
-fn prepend_path(first: &Path, existing: &str) -> String {
+pub(crate) fn prepend_path(first: &Path, existing: &str) -> String {
     let mut ordered = Vec::new();
     let mut seen = HashSet::new();
 

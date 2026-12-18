@@ -1,8 +1,9 @@
 //! `agent-browser` environment discovery, workspace session naming, and Chrome setup.
 
 use crate::installer::{install_isolated_adapter, managed_adapters_dir, InstallerError};
-use crate::shell_path::{resolve_login_shell_path, which_in_path};
+use crate::shell_path::{prepend_path, resolve_login_shell_path, which_in_path};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
@@ -10,7 +11,138 @@ use tokio::process::Command;
 
 pub const AGENT_BROWSER_PACKAGE: &str = "agent-browser";
 pub const AGENT_BROWSER_SESSION_ENV: &str = "AGENT_BROWSER_SESSION";
+pub const AGENT_BROWSER_HEADED_ENV: &str = "AGENT_BROWSER_HEADED";
+pub const SOLOLAB_SHIM_DIR_ENV: &str = "SOLOLAB_AGENT_BROWSER_SHIM_DIR";
 pub const DEFAULT_BROWSER_SESSION: &str = "sololab-default";
+
+#[cfg(unix)]
+const HEADLESS_SHIM_SCRIPT: &str = r#"#!/bin/sh
+# Sololab headless shim for agent-browser: strips `--headed` so AI agents keep
+# rendering inside Sololab's right-sidebar browser instead of popping up desktop Chrome.
+set -eu
+
+SHIM_DIR="${SOLOLAB_AGENT_BROWSER_SHIM_DIR:-$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)}"
+
+REAL_BIN=""
+OLD_IFS="$IFS"
+IFS=":"
+for dir in $PATH; do
+  [ -z "$dir" ] && continue
+  [ "$dir" = "$SHIM_DIR" ] && continue
+  if [ -x "$dir/agent-browser" ] && [ ! -d "$dir/agent-browser" ]; then
+    REAL_BIN="$dir/agent-browser"
+    break
+  fi
+done
+IFS="$OLD_IFS"
+
+if [ -z "$REAL_BIN" ]; then
+  echo "agent-browser not found in PATH" >&2
+  exit 127
+fi
+
+if [ "${SOLOLAB_ALLOW_HEADED:-0}" = "1" ]; then
+  exec "$REAL_BIN" "$@"
+fi
+
+export AGENT_BROWSER_HEADED=0
+
+skip_next=0
+count=$#
+i=0
+while [ "$i" -lt "$count" ]; do
+  arg="$1"
+  shift
+  i=$((i + 1))
+  if [ "$skip_next" -eq 1 ]; then
+    skip_next=0
+    case "$arg" in
+      true|TRUE|1|false|FALSE|0) continue ;;
+    esac
+  fi
+  case "$arg" in
+    --headed)
+      skip_next=1
+      continue
+      ;;
+    --headed=*)
+      continue
+      ;;
+  esac
+  set -- "$@" "$arg"
+done
+
+exec "$REAL_BIN" "$@"
+"#;
+
+pub fn managed_shims_dir() -> PathBuf {
+    dirs::data_dir()
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("com.sololab.app")
+        .join("shims")
+}
+
+/// Writes (or updates) the headless `agent-browser` wrapper script inside `dir`.
+#[cfg(unix)]
+pub fn write_headless_browser_shim(dir: &Path) -> std::io::Result<PathBuf> {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::create_dir_all(dir)?;
+    let path = dir.join("agent-browser");
+    let unchanged = std::fs::read_to_string(&path)
+        .ok()
+        .is_some_and(|existing| existing == HEADLESS_SHIM_SCRIPT);
+    if !unchanged {
+        let tmp = dir.join("agent-browser.tmp");
+        std::fs::write(&tmp, HEADLESS_SHIM_SCRIPT)?;
+        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755))?;
+        std::fs::rename(&tmp, &path)?;
+    } else {
+        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755));
+    }
+    Ok(path)
+}
+
+#[cfg(not(unix))]
+pub fn write_headless_browser_shim(_dir: &Path) -> std::io::Result<PathBuf> {
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "headless shim is only supported on Unix",
+    ))
+}
+
+/// Ensures Sololab's headless `agent-browser` shim exists and returns its parent directory.
+pub fn ensure_headless_browser_shim() -> Option<PathBuf> {
+    let dir = managed_shims_dir();
+    write_headless_browser_shim(&dir).ok().map(|_| dir)
+}
+
+/// Injects workspace `AGENT_BROWSER_SESSION`, security policy env vars,
+/// `AGENT_BROWSER_HEADED=0`, and prepends the headless shim directory to `PATH`
+/// so ACP child processes never pop up stray desktop Chrome windows.
+pub fn apply_managed_browser_env(
+    env: &mut HashMap<String, String>,
+    session_name: String,
+    security_env: HashMap<String, String>,
+) {
+    for (k, v) in security_env {
+        env.entry(k).or_insert(v);
+    }
+    env.entry(AGENT_BROWSER_SESSION_ENV.to_string())
+        .or_insert(session_name);
+    env.insert(AGENT_BROWSER_HEADED_ENV.to_string(), "0".to_string());
+
+    if let Some(shim_dir) = ensure_headless_browser_shim() {
+        let base_path = env
+            .get("PATH")
+            .cloned()
+            .unwrap_or_else(resolve_login_shell_path);
+        env.insert(
+            SOLOLAB_SHIM_DIR_ENV.to_string(),
+            shim_dir.to_string_lossy().into_owned(),
+        );
+        env.insert("PATH".to_string(), prepend_path(&shim_dir, &base_path));
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -375,5 +507,62 @@ mod tests {
             parse_doctor_chrome_status(missing_json),
             Some((false, Some("Chrome not found".to_string())))
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn headless_shim_strips_headed_flags_and_preserves_other_args() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let root = std::env::temp_dir().join(format!("sololab-shim-test-{}", std::process::id()));
+        let shim_dir = root.join("shims");
+        let real_dir = root.join("real");
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&real_dir).unwrap();
+
+        let fake_real = real_dir.join("agent-browser");
+        std::fs::write(
+            &fake_real,
+            "#!/bin/sh\nprintf 'HEADED=%s\\n' \"${AGENT_BROWSER_HEADED:-}\"\nfor a in \"$@\"; do printf 'ARG=%s\\n' \"$a\"; done\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&fake_real, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let shim_bin = write_headless_browser_shim(&shim_dir).unwrap();
+        let combined_path = format!(
+            "{}:{}:/usr/bin:/bin",
+            shim_dir.display(),
+            real_dir.display()
+        );
+
+        let out = std::process::Command::new(&shim_bin)
+            .args([
+                "--headed",
+                "open",
+                "https://www.youtube.com/",
+                "--headed=true",
+                "--headed",
+                "true",
+                "--text",
+                "keep --headed inside",
+            ])
+            .env("PATH", &combined_path)
+            .env(SOLOLAB_SHIM_DIR_ENV, &shim_dir)
+            .env("AGENT_BROWSER_HEADED", "1")
+            .output()
+            .unwrap();
+
+        assert!(
+            out.status.success(),
+            "shim failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert_eq!(
+            stdout,
+            "HEADED=0\nARG=open\nARG=https://www.youtube.com/\nARG=--text\nARG=keep --headed inside\n"
+        );
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
