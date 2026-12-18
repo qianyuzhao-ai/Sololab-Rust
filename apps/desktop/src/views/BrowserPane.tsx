@@ -1,3 +1,5 @@
+import { readSearchEngine, saveSearchEngine, searchEngines, type SearchEngine } from "../bridge/browserAddress";
+import { verificationPage } from "./browserSync";
 import { matchesKey } from "@sololab/ui";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -77,6 +79,7 @@ function BrowserSession(props: BrowserProps & {
   privateSession: string | null;
   onChangeSession: (session: string | null) => void;
 }) {
+  const [engine, setEngine] = useState(readSearchEngine);
   const [menu, setMenu] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerTab, setDrawerTab] = useState<DevDrawerTab>("activity");
@@ -94,7 +97,7 @@ function BrowserSession(props: BrowserProps & {
     setSecDenyActions(browser.security.denyActions);
   }, [browser.security]);
   const { url, connected, connecting, env, envLoading, envReady } = browser;
-  const displayUrl = url === "about:blank" ? "" : url;
+  const displayUrl = browser.navigationError?.url ?? (url === "about:blank" ? "" : url);
   const ready = !!displayUrl && connected && !browser.error;
   const issueCount =
     browser.pageErrors.length +
@@ -107,6 +110,7 @@ function BrowserSession(props: BrowserProps & {
       if (event.isComposing || event.defaultPrevented || document.querySelector('[role="dialog"]')) return;
       if (matchesKey("address", event)) {
         event.preventDefault();
+        address.current?.focus();
         address.current?.select();
       } else if (
         (event.metaKey || event.ctrlKey) &&
@@ -177,6 +181,7 @@ function BrowserSession(props: BrowserProps & {
           onClick={() => {
             setMenu(false);
             if (browser.error || !connected) browser.reconnect();
+            else if (browser.navigationError) visit(browser.navigationError.url);
             else void browser.exec({ type: "reload" });
           }}
         />
@@ -233,7 +238,7 @@ function BrowserSession(props: BrowserProps & {
             ref={address}
             aria-label="浏览器地址栏"
             className="min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-oreo-tertiary"
-            placeholder="在 Google 中搜索或输入网址"
+            placeholder={`在 ${engine} 中搜索或输入网址`}
             spellCheck={false}
             autoComplete="off"
             autoCapitalize="off"
@@ -347,6 +352,22 @@ function BrowserSession(props: BrowserProps & {
         />
       </form>
 
+      {!menu && connected && browser.navigationError && (
+        <div role="alert" className="flex items-center gap-2 border-b border-oreo-border-subtle px-3 py-2 text-xs">
+          <span className="min-w-0 flex-1 break-words text-status-error">
+            网页加载失败，{browser.navigationError.message}
+          </span>
+          <Button variant="outline" size="sm" disabled={browser.loading}
+            onClick={() => visit(browser.navigationError!.url)}>重新加载网页</Button>
+        </div>
+      )}
+      {!menu && connected && verificationPage(url) && (
+        <div role="status" className="border-b border-oreo-border-subtle px-3 py-2 text-xs text-oreo-secondary">
+          搜索网站要求验证。请在网页中完成验证，或在
+          <button className="cursor-pointer underline" onClick={() => setMenu(true)}>浏览器菜单</button>
+          更改默认搜索引擎。
+        </div>
+      )}
       {browser.notice && (
         <div role="status" className="border-b border-oreo-border-subtle px-3 py-1.5 text-oreo-secondary">
           {browser.notice}
@@ -464,6 +485,26 @@ function BrowserSession(props: BrowserProps & {
                 />
               </div>
             </div>
+
+            <label className="mb-4 flex items-center justify-between gap-3 text-xs">
+              默认搜索引擎
+              <select
+                aria-label="默认搜索引擎"
+                className="rounded-md border border-oreo-border-subtle bg-oreo-base px-2 py-1 text-foreground"
+                value={engine}
+                onChange={(event) => {
+                  const value = event.target.value as SearchEngine;
+                  try {
+                    saveSearchEngine(value);
+                    setEngine(value);
+                  } catch {
+                    browser.setNotice("无法保存搜索引擎设置");
+                  }
+                }}
+              >
+                {Object.keys(searchEngines).map((name) => <option key={name}>{name}</option>)}
+              </select>
+            </label>
 
             {/* Session mode switch */}
             <div className="mb-4 flex items-center justify-between gap-2 rounded-lg border border-oreo-border-subtle bg-oreo-elevated px-3 py-2.5">
@@ -652,6 +693,7 @@ function BrowserSession(props: BrowserProps & {
             onKeyDown={browser.handlers.onKeyDown}
             onKeyUp={browser.handlers.onKeyUp}
             onInput={browser.handlers.onInput}
+            onCompositionStart={browser.handlers.onCompositionStart}
             onCompositionEnd={browser.handlers.onCompositionEnd}
             onPaste={browser.handlers.onPaste}
           />

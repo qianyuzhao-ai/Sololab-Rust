@@ -41,7 +41,7 @@ pub struct AgentBrowserManager {
 
 struct StreamHandle {
     session_name: String,
-    outbound: mpsc::Sender<String>,
+    outbound: mpsc::Sender<BrowserInput>,
     reader_task: JoinHandle<()>,
     writer_task: JoinHandle<()>,
 }
@@ -384,6 +384,7 @@ pub enum BrowserInput {
         event_type: String,
         key: Option<String>,
         code: Option<String>,
+        windows_virtual_key_code: Option<u32>,
         text: Option<String>,
         modifiers: Option<u32>,
     },
@@ -437,6 +438,7 @@ impl BrowserInput {
                 event_type,
                 key,
                 code,
+                windows_virtual_key_code,
                 text,
                 modifiers,
             } => {
@@ -448,6 +450,9 @@ impl BrowserInput {
                 }
                 if let Some(c) = code {
                     obj.insert("code".into(), json!(c));
+                }
+                if let Some(vk) = windows_virtual_key_code {
+                    obj.insert("windowsVirtualKeyCode".into(), json!(vk));
                 }
                 if let Some(t) = text {
                     obj.insert("text".into(), json!(t));
@@ -472,6 +477,26 @@ impl BrowserInput {
                 Value::Object(obj)
             }
         }
+    }
+
+    // CDP rejects long text in a single key event. Keep each committed string
+    // together in the writer queue and never split a UTF-16 surrogate pair.
+    fn wire_messages(&self) -> impl Iterator<Item = Value> + '_ {
+        let chars = match self {
+            Self::Keyboard {
+                event_type,
+                text: Some(text),
+                ..
+            } if event_type == "char" => Some(text.chars()),
+            _ => None,
+        };
+        let single = chars.is_none().then(|| self.to_wire_json());
+        single.into_iter().chain(
+            chars
+                .into_iter()
+                .flatten()
+                .map(|ch| json!({"type":"input_keyboard","eventType":"char","text":ch})),
+        )
     }
 
     fn is_droppable(&self) -> bool {
@@ -899,6 +924,27 @@ async fn ensure_stream_port(
         .ok_or_else(|| "无法获取 agent-browser 实时画面端口".to_string())
 }
 
+// The tab list can still contain a URL placeholder after a document finishes
+// loading. Only use the document title if both snapshots identify the same page.
+fn tabs_with_document_title(batch: &Value) -> Vec<BrowserTabInfo> {
+    let before = parse_tab_list(&batch[0]["result"]);
+    let mut tabs = parse_tab_list(&batch[2]["result"]);
+    if let Some(tab) = tabs.iter_mut().find(|t| t.active) {
+        if before
+            .iter()
+            .any(|old| old.active && old.id == tab.id && old.url == tab.url)
+        {
+            if let Some(title) = batch[1]["result"]["title"]
+                .as_str()
+                .filter(|s| !s.trim().is_empty())
+            {
+                tab.title = title.to_owned();
+            }
+        }
+    }
+    tabs
+}
+
 async fn fetch_session_info(
     manager: &AgentBrowserManager,
     session_name: &str,
@@ -1035,12 +1081,18 @@ pub async fn browser_attach(
         .map_err(|e| format!("连接浏览器实时流失败 ({ws_url}): {e}"))?;
 
     let (mut ws_sink, mut ws_reader) = ws_stream.split();
-    let (tx, mut rx) = mpsc::channel::<String>(128);
+    let (tx, mut rx) = mpsc::channel::<BrowserInput>(128);
 
     let writer_task = tokio::spawn(async move {
-        while let Some(payload) = rx.recv().await {
-            if ws_sink.send(Message::Text(payload.into())).await.is_err() {
-                break;
+        while let Some(input) = rx.recv().await {
+            for payload in input.wire_messages() {
+                if ws_sink
+                    .send(Message::Text(payload.to_string().into()))
+                    .await
+                    .is_err()
+                {
+                    return;
+                }
             }
         }
     });
@@ -1151,11 +1203,10 @@ pub async fn browser_input(
     let Some(tx) = sender else {
         return Ok(());
     };
-    let payload = input.to_wire_json().to_string();
     if input.is_droppable() {
-        let _ = tx.try_send(payload);
+        let _ = tx.try_send(input);
     } else {
-        let _ = tx.send(payload).await;
+        let _ = tx.send(input).await;
     }
     Ok(())
 }
@@ -1706,10 +1757,21 @@ pub async fn browser_command(
             })
         }
         BrowserCommand::GetInfo => {
-            let (url, title, tabs) = fetch_session_info(&manager, &session_name).await;
+            let mut tabs = run_cli_json(
+                &manager,
+                &session_name,
+                &["batch", "tab", "get title", "tab"],
+            )
+            .await
+            .map(|batch| tabs_with_document_title(&batch))
+            .unwrap_or_default();
+            if tabs.is_empty() {
+                tabs = parse_tab_list(&run_cli_json(&manager, &session_name, &["tab"]).await?);
+            }
+            let active = tabs.iter().find(|tab| tab.active);
             Ok(BrowserCommandResult {
-                url: Some(url),
-                title: Some(title),
+                url: active.map(|tab| tab.url.clone()),
+                title: active.map(|tab| tab.title.clone()),
                 tabs: Some(tabs),
                 ..Default::default()
             })
@@ -2296,6 +2358,35 @@ mod tests {
             url,
             Some(BrowserStreamEvent::Url { ref url, .. }) if url == "https://example.com"
         ));
+    }
+
+    #[test]
+    fn sends_committed_text_in_order_and_preserves_virtual_keys() {
+        let input: BrowserInput = serde_json::from_value(
+            json!({"type":"keyboard","eventType":"char","text":"rust中文😀"}),
+        )
+        .unwrap();
+        let chars: Vec<_> = input
+            .wire_messages()
+            .map(|m| m["text"].as_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(chars, ["r", "u", "s", "t", "中", "文", "😀"]);
+        let key: BrowserInput = serde_json::from_value(json!({"type":"keyboard","eventType":"keyDown","key":"Enter","windowsVirtualKeyCode":13})).unwrap();
+        assert_eq!(
+            key.wire_messages().next().unwrap()["windowsVirtualKeyCode"],
+            13
+        );
+    }
+
+    #[test]
+    fn only_merges_title_for_stable_active_page() {
+        let list = json!({"result":{"tabs":[{"tabId":"t1","active":true,"url":"https://example.org/","title":"example.org"}]}});
+        let mut batch = json!([list, {"result":{"title":"Example"}}, list]);
+        assert_eq!(tabs_with_document_title(&batch)[0].title, "Example");
+        batch[2]["result"]["tabs"][0]["url"] = json!("https://example.org/b");
+        assert_eq!(tabs_with_document_title(&batch)[0].title, "example.org");
+        batch[2]["result"]["tabs"][0]["tabId"] = json!("t2");
+        assert_eq!(tabs_with_document_title(&batch)[0].title, "example.org");
     }
 
     #[test]

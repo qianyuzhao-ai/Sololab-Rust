@@ -3,7 +3,7 @@ import type { PromptAttachment } from "@sololab/shared-types";
 import type { InspectorTab, RemoteBrowserTab } from "../stores/workbenchStore";
 import {
   attachBrowserStream,
-  browserAddress,
+  type BrowserInput,
   detachBrowserStream,
   getBrowserEnvStatus,
   getBrowserSecurityConfig,
@@ -26,6 +26,8 @@ import {
   type BrowserVitalsReport,
   type FrameMetadata,
 } from "../bridge/browser";
+import { browserAddress } from "../bridge/browserAddress";
+import { mergeTitles, newPopup, placeholderTitle, type PopupIntent } from "./browserSync";
 import { isTauriRuntime } from "../bridge/tauriBridge";
 
 export interface BrowserProps {
@@ -107,6 +109,10 @@ export function useBrowser(
   const closing = useRef(false);
   const attachPending = useRef<Promise<unknown> | null>(null);
   const revision = useRef(0);
+  const remoteTabs = useRef<BrowserTabInfo[]>([]);
+  const popupIntent = useRef<PopupIntent | null>(null);
+  const requestRefresh = useRef<(delay?: number) => void>(() => {});
+  const navigationSeq = useRef(0);
   const remoteId = useRef<string | undefined>(undefined);
   const initialUrlRef = useRef(
     !privateSession && !activeTab?.browserTabId && activeTab?.workspaceId === workspaceId
@@ -159,6 +165,17 @@ export function useBrowser(
   const [tabs, setTabs] = useState<BrowserTabInfo[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [failures, setFailures] = useState<Record<string, { url: string; message: string }>>({});
+  const navigationError = activeTab?.browserTabId ? failures[activeTab.browserTabId] : undefined;
+  const clearFailure = useCallback((id?: string, keepUrl?: string) => {
+    if (!id) return;
+    setFailures((current) => {
+      if (!current[id] || current[id].url === keepUrl) return current;
+      const next = { ...current };
+      delete next[id];
+      return next;
+    });
+  }, []);
   const [notice, setNotice] = useState("");
   const [draft, setDraft] = useState<string | null>(null);
   const [activeAgentAction, setActiveAgentAction] = useState<string | null>(null);
@@ -341,11 +358,38 @@ export function useBrowser(
 
   const envReady = Boolean(env?.installed && (env.chromeReady || bypassChromeCheck));
 
-  const applyTabs = useCallback((next: BrowserTabInfo[]) => {
-    if (!mounted.current || closed.current || !next.length) return;
-    revision.current++;
+  const applyTabs = useCallback((incoming: BrowserTabInfo[]) => {
+    if (!mounted.current || closed.current || !incoming.length) return;
+    const previous = remoteTabs.current;
+    const next = mergeTitles(previous, incoming);
     const selected = next.find((tab) => tab.active);
     const changed = selected?.id !== remoteId.current;
+    const prior = previous.find((t) => t.active);
+    const intent = popupIntent.current;
+    if (intent && (performance.now() > intent.expires || (changed && selected?.id !== intent.source))) {
+      popupIntent.current = null;
+    }
+    const popup = popupIntent.current && newPopup(popupIntent.current, next, performance.now());
+    const focusPopup = popup && activeRef.current && !switchingTargetRef.current && !creatingForInspectorIdRef.current;
+    if (focusPopup) {
+      popupIntent.current = null;
+      // Let the normal Inspector selection effect switch Chrome to the new page.
+      onSyncTabs(next.map((t) => ({ ...t, active: t.id === popup.id })), { focusActive: true });
+    }
+    if (next.length === previous.length && next.every((t, i) => {
+      const old = previous[i];
+      return t.id === old.id && t.active === old.active && t.url === old.url &&
+        t.title === old.title && t.label === old.label;
+    })) return;
+    revision.current++;
+    remoteTabs.current = next;
+    if (selected && (changed || prior?.url !== selected.url)) {
+      if (placeholderTitle(selected)) requestRefresh.current(changed ? 0 : 380);
+      if (!changed) clearFailure(selected.id, selected.url);
+    }
+    for (const tab of previous) {
+      if (!next.some((t) => t.id === tab.id)) clearFailure(tab.id);
+    }
     remoteId.current = selected?.id;
     if (selected) {
       setUrl(selected.url);
@@ -353,8 +397,20 @@ export function useBrowser(
       if (changed) setDraft(null);
     }
     setTabs(next);
-    onSyncTabs(next, { focusActive: changed });
-  }, [onSyncTabs]);
+    if (!focusPopup) onSyncTabs(next, { focusActive: changed });
+  }, [clearFailure, onSyncTabs]);
+
+  const watchPopup = useCallback((focus: boolean) => {
+    if (!remoteId.current) return;
+    popupIntent.current = {
+      source: switchingTargetRef.current ?? remoteId.current,
+      known: new Set(remoteTabs.current.map((t) => t.id)),
+      expires: performance.now() + 1800,
+      focus,
+    };
+    // Native target=_blank clicks can open a background tab without a URL event.
+    requestRefresh.current(180);
+  }, []);
 
   // Attach to agent-browser session stream once environment and sessionName are ready.
   useEffect(() => {
@@ -396,7 +452,8 @@ export function useBrowser(
     // Older CLI versions may omit tabs. Collapse bursts and let pushed snapshots win.
     let refreshTimer: number | undefined;
     let refreshing = false;
-    const scheduleRefresh = () => {
+    let titleRetries = 0;
+    const scheduleRefresh = (delay = 250) => {
       window.clearTimeout(refreshTimer);
       refreshTimer = window.setTimeout(async () => {
         if (cancelled || disconnected || closing.current || closed.current) return;
@@ -406,26 +463,49 @@ export function useBrowser(
         }
         refreshing = true;
         const expected = revision.current;
+        const intent = popupIntent.current;
         try {
           const info = await runBrowserCommand(sessionName, { type: "getInfo" });
-          if (!cancelled && expected === revision.current && info.tabs) applyTabs(info.tabs);
+          if (cancelled || closed.current || !info.tabs?.length) return;
+          const selected = info.tabs.find((t) => t.active);
+          const current = remoteTabs.current.find((t) => t.active);
+          if (expected === revision.current) {
+            applyTabs(info.tabs);
+          } else if (selected && selected.id === current?.id && selected.url === current.url &&
+              placeholderTitle(current) && !placeholderTitle(selected)) {
+            applyTabs(remoteTabs.current.map((t) => t.active ? selected : t));
+          }
+          // A fast tab switch can precede the document's title, especially
+          // with a newly created popup. Bound retries for genuinely untitled pages.
+          const pending = remoteTabs.current.find((t) => t.active);
+          if (pending && placeholderTitle(pending) && titleRetries < 2) {
+            titleRetries++;
+            scheduleRefresh(400 * titleRetries);
+          } else if (intent && intent === popupIntent.current && intent.expires - performance.now() > 900) {
+            scheduleRefresh(850);
+          }
         } catch (reason) {
           if (!cancelled) setNotice(String(reason));
         } finally {
           refreshing = false;
         }
-      }, 250);
+      }, delay);
+    };
+    requestRefresh.current = (delay) => {
+      titleRetries = 0;
+      scheduleRefresh(delay);
     };
     const handleEvent = (event: BrowserStreamEvent) => {
       if (cancelled || !mounted.current || closed.current) return;
       switch (event.type) {
         case "tabs":
-          window.clearTimeout(refreshTimer);
           if (event.tabs.length) {
             applyTabs(event.tabs);
           } else {
             revision.current++;
             remoteId.current = undefined;
+            remoteTabs.current = [];
+            setFailures({});
             setTabs([]);
             setTitle("");
             setUrl("");
@@ -544,6 +624,8 @@ export function useBrowser(
     return () => {
       cancelled = true;
       streamId.current = "";
+      popupIntent.current = null;
+      requestRefresh.current = () => {};
       window.clearTimeout(refreshTimer);
       if (lastMoveRafRef.current !== null) {
         cancelAnimationFrame(lastMoveRafRef.current);
@@ -594,9 +676,20 @@ export function useBrowser(
     async (command: BrowserCommand) => {
       if (!sessionName || !mounted.current) return null;
       const expected = revision.current;
+      const owner = remoteId.current;
+      const history = command.type === "back" || command.type === "forward" || command.type === "reload";
+      if (history || ["newTab", "switchTab", "closeTab"].includes(command.type)) {
+        if (command.type !== "switchTab" || command.target !== popupIntent.current?.source) {
+          popupIntent.current = null;
+        }
+        navigationSeq.current++;
+        setLoading(false);
+      }
       try {
         const res = await runBrowserCommand(sessionName, command);
         if (!mounted.current) return null;
+        if (history) clearFailure(owner);
+        if (command.type === "switchTab") requestRefresh.current(0);
         if (res.tabs && expected === revision.current) applyTabs(res.tabs);
         if (res.recording !== null) setRecording(res.recording);
         if (res.networkRoutes !== null) setNetworkRoutes(res.networkRoutes);
@@ -609,7 +702,7 @@ export function useBrowser(
         return null;
       }
     },
-    [applyTabs, sessionName],
+    [applyTabs, clearFailure, sessionName],
   );
 
   // Register remote Chrome tab close handler for Inspector top bar `×` buttons.
@@ -690,6 +783,10 @@ export function useBrowser(
         setNotice((reason as Error).message);
         return;
       }
+      const owner = remoteId.current;
+      const seq = ++navigationSeq.current;
+      popupIntent.current = null;
+      clearFailure(owner);
       setDraft(null);
       setError("");
       setLoading(true);
@@ -697,16 +794,22 @@ export function useBrowser(
       try {
         const expected = revision.current;
         const res = await runBrowserCommand(sessionName, { type: "navigate", url: target });
-        if (!mounted.current) return;
+        if (!mounted.current || seq !== navigationSeq.current) return;
         if (expected === revision.current && res.tabs) applyTabs(res.tabs);
+        requestRefresh.current(300);
         if (!connected) setAttachGeneration((n) => n + 1);
       } catch (reason) {
-        setError(String(reason));
+        if (!mounted.current || seq !== navigationSeq.current) return;
+        if (owner && connected) {
+          setFailures((prev) => ({ ...prev, [owner]: { url: target, message: String(reason) } }));
+        } else {
+          setError(String(reason));
+        }
       } finally {
-        setLoading(false);
+        if (seq === navigationSeq.current) setLoading(false);
       }
     },
-    [applyTabs, connected, sessionName],
+    [applyTabs, clearFailure, connected, sessionName],
   );
 
   const install = useCallback(async (installChrome: boolean) => {
@@ -1144,6 +1247,9 @@ export function useBrowser(
     closed.current = true;
     revision.current++;
     remoteId.current = undefined;
+    remoteTabs.current = [];
+    navigationSeq.current++;
+    setFailures({});
     setConnected(false);
     setScreencasting(false);
     setHasFrame(false);
@@ -1231,6 +1337,7 @@ export function useBrowser(
     (event: React.MouseEvent<HTMLCanvasElement>) => {
       const pt = mapPoint(event.clientX, event.clientY);
       if (!pt) return;
+      if (event.button !== 2) watchPopup(event.button === 0 && !event.metaKey && !event.ctrlKey);
       void sendBrowserInput(streamId.current, {
         type: "mouse",
         eventType: "mouseReleased",
@@ -1241,7 +1348,7 @@ export function useBrowser(
         modifiers: modifierBitmask(event),
       });
     },
-    [mapPoint],
+    [mapPoint, watchPopup],
   );
 
   const onMouseMove = useCallback(
@@ -1285,89 +1392,93 @@ export function useBrowser(
     [mapPoint],
   );
 
+  // Serialize keyboard IPC so Enter cannot overtake an IME commit or paste.
+  const keyQueue = useRef(Promise.resolve());
+  const sendKey = useCallback((input: Extract<BrowserInput, { type: "keyboard" }>) => {
+    const owner = streamId.current;
+    const target = remoteId.current;
+    keyQueue.current = keyQueue.current.then(async () => {
+      if (!owner || owner !== streamId.current || target !== remoteId.current || closed.current) return;
+      await sendBrowserInput(owner, input);
+    }).catch((reason) => setNotice(String(reason)));
+  }, []);
+
+  const composing = useRef(false);
   const onKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
-      if (event.nativeEvent.isComposing || event.key === "Process") return;
-      const modifiers = modifierBitmask(event);
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "v") {
-        return;
-      }
-      if (event.key.length === 1 && !event.metaKey && !event.ctrlKey && !event.altKey) {
-        return;
-      }
+      if (event.nativeEvent.isComposing || composing.current || event.key === "Process" ||
+          event.key === "Dead" || event.keyCode === 229) return;
+      const shortcut = event.ctrlKey || event.metaKey;
+      if (shortcut && event.key.toLowerCase() === "v") return; // Native paste owns this chord.
+      const printable = event.key.length === 1 && !shortcut;
       event.preventDefault();
-      void sendBrowserInput(streamId.current, {
+      if (event.key === "Enter") watchPopup(!shortcut);
+      sendKey({
         type: "keyboard",
         eventType: "keyDown",
         key: event.key,
         code: event.code,
-        modifiers,
+        text: printable ? event.key : event.key === "Enter" && !shortcut ? "\r" : undefined,
+        windowsVirtualKeyCode: event.keyCode,
+        modifiers: modifierBitmask(event),
       });
     },
-    [],
+    [sendKey, watchPopup],
   );
 
   const onKeyUp = useCallback(
     (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
-      if (event.nativeEvent.isComposing || event.key === "Process") return;
-      if (event.key.length === 1 && !event.metaKey && !event.ctrlKey && !event.altKey) {
-        return;
-      }
-      void sendBrowserInput(streamId.current, {
+      if (event.nativeEvent.isComposing || composing.current || event.key === "Process" ||
+          event.key === "Dead" || event.keyCode === 229 ||
+          ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "v")) return;
+      sendKey({
         type: "keyboard",
         eventType: "keyUp",
         key: event.key,
         code: event.code,
+        windowsVirtualKeyCode: event.keyCode,
         modifiers: modifierBitmask(event),
       });
     },
-    [],
+    [sendKey],
   );
+
+  const commitText = useCallback((target: HTMLTextAreaElement, text: string) => {
+    target.value = "";
+    if (text) sendKey({ type: "keyboard", eventType: "char", text });
+  }, [sendKey]);
 
   const onInput = useCallback(
     (event: React.FormEvent<HTMLTextAreaElement>) => {
       const native = event.nativeEvent as InputEvent;
-      if (native.isComposing) return;
-      const target = event.currentTarget;
-      const text = target.value;
-      target.value = "";
-      if (!text) return;
-      void sendBrowserInput(streamId.current, {
-        type: "keyboard",
-        eventType: "char",
-        text,
-      });
+      if (native.isComposing || composing.current) return;
+      commitText(event.currentTarget, event.currentTarget.value);
     },
-    [],
+    [commitText],
   );
 
   const onCompositionEnd = useCallback(
     (event: React.CompositionEvent<HTMLTextAreaElement>) => {
-      const text = event.data || event.currentTarget.value;
-      event.currentTarget.value = "";
-      if (!text) return;
-      void sendBrowserInput(streamId.current, {
-        type: "keyboard",
-        eventType: "char",
-        text,
-      });
+      composing.current = false;
+      // WebKit may deliver a final input after compositionend. Read the committed
+      // value once and clear it before either event can forward it a second time.
+      const target = event.currentTarget;
+      if (!event.data) {
+        target.value = "";
+        return;
+      }
+      commitText(target, event.data);
     },
-    [],
+    [commitText],
   );
 
   const onPaste = useCallback(
     (event: React.ClipboardEvent<HTMLTextAreaElement>) => {
-      const text = event.clipboardData.getData("text");
-      if (!text) return;
       event.preventDefault();
-      event.currentTarget.value = "";
-      void sendBrowserInput(streamId.current, {
-        type: "keyboard",
-        eventType: "char",
-        text,
-      });
+      composing.current = false;
+      commitText(event.currentTarget, event.clipboardData.getData("text/plain"));
     },
-    [],
+    [commitText],
   );
 
   return {
@@ -1392,6 +1503,7 @@ export function useBrowser(
     tabs,
     loading,
     error,
+    navigationError,
     notice,
     draft,
     activeAgentAction,
@@ -1457,6 +1569,7 @@ export function useBrowser(
       onKeyDown,
       onKeyUp,
       onInput,
+      onCompositionStart: () => { composing.current = true; },
       onCompositionEnd,
       onPaste,
     },

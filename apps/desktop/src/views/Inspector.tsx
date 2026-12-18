@@ -1,5 +1,6 @@
 import { lazy, Suspense, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import {
+  ChevronDownIcon,
   FileDiffIcon,
   LogsIcon,
   GlobeIcon,
@@ -30,6 +31,7 @@ import type {
   InspectorView,
   RemoteBrowserTab,
 } from "../stores/workbenchStore";
+import { readSearchEngine } from "../bridge/browserAddress";
 import { BrowserPane } from "./BrowserPane";
 import { usePaneWidth } from "./usePaneWidth";
 
@@ -89,6 +91,18 @@ export function Inspector({
     return () => observer.disconnect();
   }, [open]);
 
+  const tabStrip = useRef<HTMLDivElement>(null);
+  const [overflow, setOverflow] = useState(false);
+  useLayoutEffect(() => {
+    const strip = tabStrip.current;
+    if (!open || !strip) return;
+    const measure = () => setOverflow(strip.scrollWidth > strip.clientWidth + 1);
+    const observer = new ResizeObserver(measure);
+    observer.observe(strip);
+    measure();
+    return () => observer.disconnect();
+  }, [open, tabs]);
+
   const activeRef = useRef<HTMLDivElement>(null);
   const closeRemoteTabRef = useRef<((browserTabId: string) => void) | null>(null);
   const browserTabs = tabs.filter((t) => t.view === "browser");
@@ -137,7 +151,13 @@ export function Inspector({
         data-tauri-drag-region
       >
         <div className="flex min-w-0 items-center gap-1">
-          <div className="flex min-w-0 items-center gap-1 overflow-x-auto">
+          <div
+            ref={tabStrip}
+            className="flex min-w-0 items-center gap-1 overflow-x-auto"
+            onWheel={(event) => {
+              if (overflow && !event.deltaX) event.currentTarget.scrollLeft += event.deltaY;
+            }}
+          >
             {tabs.map(({ id, view, terminalNumber, browserTitle }) => {
               const active = id === activeTabId;
               const { label: title, icon: Icon, badge } = views[view];
@@ -183,6 +203,24 @@ export function Inspector({
               );
             })}
           </div>
+          {overflow && (
+            <label title="所有标签页" className="relative grid size-7 shrink-0 place-items-center rounded-md text-oreo-secondary hover:bg-oreo-subtle">
+              <ChevronDownIcon className="size-4" />
+              <select
+                aria-label="所有标签页"
+                className="absolute inset-0 size-full cursor-pointer opacity-0"
+                value={activeTabId}
+                onChange={(event) => onSelectTab(Number(event.target.value))}
+              >
+                {tabs.map((tab, index) => (
+                  <option key={tab.id} value={tab.id}>
+                    {index + 1}. {tab.browserTitle || views[tab.view].label}
+                    {tab.browserUrl ? ` · ${tab.browserUrl}` : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <Button
             aria-label="打开新标签页"
             className="size-7 shrink-0 rounded-oreo-control text-oreo-secondary hover:bg-oreo-subtle hover:text-foreground"
@@ -295,10 +333,10 @@ function InspectorContent({
                 strokeWidth={1.75}
               />
               <input
-                aria-label="在 Google 中搜索或输入网址"
+                aria-label={`在 ${readSearchEngine()} 中搜索或输入网址`}
                 className="w-full min-w-0 border-none bg-transparent text-[13px] text-foreground placeholder:text-oreo-tertiary outline-none"
                 onChange={(e) => setLauncherQuery(e.target.value)}
-                placeholder="在 Google 中搜索或输入网址"
+                placeholder={`在 ${readSearchEngine()} 中搜索或输入网址`}
                 type="text"
                 value={launcherQuery}
               />

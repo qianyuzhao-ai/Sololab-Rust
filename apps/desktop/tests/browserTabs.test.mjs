@@ -60,3 +60,10 @@ test("a pending local tab binds once to the new remote page", () => {
   assert.equal(next.inspectorTabs.length, 4);
   assert.equal(next.inspectorTabs[3].browserTabId, "t7");
 });
+
+test("restoring a session keeps its order while selecting the active page", () => {
+  const next = syncBrowserTabs(state, { tabs, resetBindings: true, focusActive: true });
+  const pages = next.inspectorTabs.filter((t) => t.view === "browser");
+  assert.deepEqual(pages.map((t) => t.browserTabId), ["t1", "t2"]);
+  assert.equal(next.activeInspectorTabId, pages[1].id);
+});

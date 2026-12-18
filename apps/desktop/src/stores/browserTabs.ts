@@ -63,8 +63,10 @@ export function syncBrowserTabs<T extends TabState>(
     const tab = nextTabs[i];
     if (tab.view !== "browser" || tab.browserTabId) continue;
     if (!remaining.length) continue;
+    // A restored session already has a tab order. Focus the active ID below
+    // without moving it to the first local slot.
     const pickIdx =
-      tab.id === state.activeInspectorTabId
+      !action.focusActive && tab.id === state.activeInspectorTabId
         ? Math.max(0, remaining.findIndex((r) => r.active))
         : 0;
     const [picked] = remaining.splice(pickIdx, 1);
