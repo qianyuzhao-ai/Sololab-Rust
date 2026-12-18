@@ -574,7 +574,7 @@ export function Sidebar({
             >
               <span className="inline-flex items-center gap-[9px]">
                 <GlobeIcon className="size-[15px]" strokeWidth={1.75} />
-                <span>Agent Browser</span>
+                <span>浏览器</span>
               </span>
             </button>
           </nav>
