@@ -367,7 +367,6 @@ export function SessionStage({
           agents={agents}
           availableCommands={activeSession?.availableCommands}
           contextUsage={activeSession?.contextUsage}
-          planEntries={activeSession?.planEntries}
           switchingMode={activeSession?.switchingMode}
           currentModeId={
             draft

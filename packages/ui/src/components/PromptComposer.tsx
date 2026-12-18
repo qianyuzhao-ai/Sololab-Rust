@@ -15,7 +15,6 @@ import type {
   AgentProviderId,
   AvailableCommandInfo,
   ContextUsageSnapshot,
-  PlanEntry,
   SessionModelInfo,
   SessionModeInfo,
   ThinkingEffortLevel,
@@ -25,7 +24,6 @@ import { Button } from "../ui/button";
 import { AttachmentBar } from "./prompt/AttachmentBar";
 import { ContextUsageRing } from "./ContextUsageRing";
 import { ModelSelector, ModeSelector } from "./prompt/ModelSelector";
-import { PromptStatus } from "./prompt/PromptStatus";
 import type { Editor } from "@tiptap/core";
 import { PromptEditor } from "./prompt/PromptEditor";
 import { binding, formatKeys } from "../shortcuts";
@@ -57,7 +55,6 @@ export interface PromptComposerProps {
   switchingMode?: boolean;
   availableCommands?: AvailableCommandInfo[];
   contextUsage?: ContextUsageSnapshot | null;
-  planEntries?: PlanEntry[];
   onSelectProvider: (provider: AgentProviderId) => void;
   onSelectModel: (modelId: string, modeId?: string) => void;
   onSelectThinkingEffort: (effort: ThinkingEffortLevel) => void;
@@ -83,7 +80,6 @@ export function PromptComposer(props: PromptComposerProps) {
     running = false,
     disabled,
     contextUsage,
-    planEntries = [],
     workspace,
     queue = [],
     updateQueue,
@@ -269,9 +265,6 @@ export function PromptComposer(props: PromptComposerProps) {
       )}
       <div className="flex flex-col gap-2.5">
         {workspace && <PromptWorkspace {...workspace} />}
-        {planEntries.length > 0 ? (
-          <PromptStatus planEntries={planEntries} running={running} />
-        ) : null}
         <form
           className="relative flex w-full flex-col gap-2.5"
           onSubmit={(e) => {

@@ -23,7 +23,6 @@ import type {
   PendingElicitationRequest,
   PendingPermissionRequest,
   PromptAttachment,
-  PlanEntry,
   AcpSessionInfo,
   LoadedSession,
   SessionModelsState,
@@ -65,7 +64,6 @@ export interface SessionViewModel {
   modes: SessionModesState | null;
   models: SessionModelsState | null;
   availableCommands: AvailableCommandInfo[];
-  planEntries: PlanEntry[];
   timeline: TimelineEntry[];
   terminals: Record<string, TerminalLiveOutput>;
   pendingPermissions: PendingPermissionRequest[];
@@ -356,7 +354,6 @@ function reduceAcpEvent(
       const image = event.imageUrl
         ? { name: attachmentLabel(event.imageUrl), imageUrl: event.imageUrl }
         : undefined;
-      let startedNewUserTurn = false;
       // Some providers omit messageId on adjacent attachment chunks.
       if (
         last?.kind === "user" &&
@@ -372,7 +369,6 @@ function reduceAcpEvent(
             : last.attachments,
         };
       } else {
-        startedNewUserTurn = true;
         timeline.push({
           id,
           kind: "user",
@@ -381,10 +377,7 @@ function reduceAcpEvent(
           attachments: image ? [image] : undefined,
         });
       }
-      return updateSession({
-        timeline,
-        ...(startedNewUserTurn ? { planEntries: [] } : {}),
-      });
+      return updateSession({ timeline });
     }
 
     case "tool_call_updated": {
@@ -425,7 +418,7 @@ function reduceAcpEvent(
           break;
         }
       }
-      return updateSession({ planEntries: event.entries, timeline });
+      return updateSession({ timeline });
     }
 
     case "available_commands_updated":
@@ -700,7 +693,6 @@ function restoreHistory(
     fileChanges: [],
     availableCommands: [],
     contextUsage: null,
-    planEntries: [],
     stopReason: undefined,
     autoApprove: false,
   };
@@ -715,7 +707,6 @@ function restoreHistory(
       ...state.sessions,
       [id]: {
         ...restored,
-        planEntries: [],
         updatedAt: original.updatedAt,
         timeline: stopStreamingBlocks(restored.timeline),
       },
@@ -816,7 +807,6 @@ function reducer(state: WorkbenchState, action: Action): WorkbenchState {
             modes: null,
             models: null,
             availableCommands: [],
-            planEntries: [],
             timeline: [],
             terminals: {},
             pendingPermissions: [],
@@ -957,7 +947,6 @@ function reducer(state: WorkbenchState, action: Action): WorkbenchState {
         modes: action.summary.modes ?? existing?.modes ?? null,
         models: action.summary.models ?? existing?.models ?? null,
         availableCommands: existing?.availableCommands ?? [],
-        planEntries: existing?.planEntries ?? [],
         timeline: existing?.timeline ?? [],
         terminals: existing?.terminals ?? {},
         pendingPermissions: existing?.pendingPermissions ?? [],
@@ -997,7 +986,6 @@ function reducer(state: WorkbenchState, action: Action): WorkbenchState {
             title: autoTitle,
             runningTurn: true,
             stopReason: undefined,
-            planEntries: [],
             timeline: [
               ...s.timeline,
               {
