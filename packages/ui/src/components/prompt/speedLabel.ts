@@ -1,44 +1,43 @@
 import type { SessionSpeedOption } from "@sololab/shared-types";
 
-export interface SpeedOptionDisplay {
-  label: string;
-  menuLabel: string;
-  description: string;
-  accelerated: boolean;
+export interface SpeedToggleState {
+  active: boolean;
+  nextValue: string;
+  ariaLabel: string;
+  tooltipTitle: string;
+  tooltipDescription: string;
 }
 
-export function speedDisplay(option: SessionSpeedOption): SpeedOptionDisplay {
-  const value = option.value.trim().toLowerCase();
-  if (value === "off" || value === "standard") {
-    return {
-      label: "标准",
-      menuLabel: "标准 · 常规用量",
-      description: "默认速度，常规用量",
-      accelerated: false,
-    };
-  }
-  if (value === "fast" || value === "priority") {
-    return {
-      label: "快速 1.5×",
-      menuLabel: "快速 1.5× · 更高额度消耗",
-      description: "1.5 倍速度，更高额度消耗",
-      accelerated: true,
-    };
-  }
-  if (value === "ultrafast") {
-    return {
-      label: "极速",
-      menuLabel: "极速 · 最快响应",
-      description: "最快响应速度，更高额度消耗",
-      accelerated: true,
-    };
-  }
+function isStandardValue(value: string): boolean {
+  const normalized = value.trim().toLowerCase();
+  return normalized === "off" || normalized === "standard";
+}
+
+export function resolveSpeedToggle(
+  options: SessionSpeedOption[],
+  currentValue?: string | null,
+): SpeedToggleState | null {
+  if (options.length < 2) return null;
+  const offOption =
+    options.find((opt) => isStandardValue(opt.value)) ?? options[0];
+  const fastOption =
+    options.find((opt) => {
+      const normalized = opt.value.trim().toLowerCase();
+      return normalized === "fast" || normalized === "priority";
+    }) ?? options.find((opt) => opt.value !== offOption.value);
+  if (!fastOption) return null;
+
+  const activeValue = currentValue ?? offOption.value;
+  const active = !isStandardValue(activeValue);
+  const nextValue = active ? offOption.value : fastOption.value;
+
   return {
-    label: option.name,
-    menuLabel: option.description
-      ? `${option.name} · ${option.description}`
-      : option.name,
-    description: option.description ?? "",
-    accelerated: value !== "off" && value !== "standard",
+    active,
+    nextValue,
+    ariaLabel: active ? "关闭快速模式 (1.5×)" : "开启快速模式 (1.5×)",
+    tooltipTitle: active ? "快速模式 (1.5×) · 已开启" : "快速模式 (1.5×)",
+    tooltipDescription: active
+      ? "1.5 倍响应速度，消耗更多额度 · 点击关闭"
+      : "1.5 倍响应速度，消耗更多额度 · 点击开启",
   };
 }

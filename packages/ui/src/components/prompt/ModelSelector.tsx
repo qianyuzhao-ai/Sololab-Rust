@@ -1,10 +1,11 @@
 import { Zap } from "lucide-react";
 import { cn } from "../../lib/utils";
 import { modeLabel } from "./modeLabel";
-import { speedDisplay } from "./speedLabel";
+import { resolveSpeedToggle } from "./speedLabel";
 import { buildModelMenu } from "./modelMenu";
 import type { PromptComposerProps } from "../PromptComposer";
 import { ActionMenu } from "../../ui/action-menu";
+import { Tooltip, TooltipContent, TooltipTrigger } from "../../ui/tooltip";
 import {
   CliBrandLogo,
   providerDisplayName,
@@ -219,67 +220,39 @@ export function SpeedSelector({
   running,
   disabled,
 }: PromptComposerProps) {
-  if (!speedOptions.length || !onSelectSpeed) return null;
-  const activeOption =
-    speedOptions.find((opt) => opt.value === currentSpeed) ?? speedOptions[0];
-  const activeDisplay = speedDisplay(activeOption);
+  if (!onSelectSpeed) return null;
+  const toggle = resolveSpeedToggle(speedOptions, currentSpeed);
+  if (!toggle) return null;
 
   return (
-    <div className="-mx-1 min-w-0 shrink-0">
-      <ActionMenu
-        align="end"
-        className="w-[232px]"
-        side="top"
-        sideOffset={8}
-        disabled={disabled || running}
-        label="响应速度与额度消耗"
-        items={speedOptions.map((option) => {
-          const display = speedDisplay(option);
-          return {
-            label: display.menuLabel,
-            title: display.description || display.label,
-            checked: option.value === activeOption.value,
-            action: () => {
-              if (option.value !== activeOption.value) {
-                onSelectSpeed(option.value);
-              }
-            },
-            content: (
-              <div className="flex min-w-0 flex-1 flex-col">
-                <span className="truncate">{display.label}</span>
-                {display.description && (
-                  <span className="truncate text-[11.5px] font-normal text-oreo-tertiary">
-                    {display.description}
-                  </span>
-                )}
-              </div>
-            ),
-          };
-        })}
-      >
+    <Tooltip>
+      <TooltipTrigger asChild>
         <button
-          aria-label="选择响应速度模式"
-          title={activeDisplay.description || activeDisplay.label}
+          type="button"
+          aria-label={toggle.ariaLabel}
+          aria-pressed={toggle.active}
+          disabled={disabled || running}
+          onClick={() => onSelectSpeed(toggle.nextValue)}
           className={cn(
-            "flex h-6 max-w-full cursor-pointer items-center gap-1 rounded-md px-1 whitespace-nowrap transition-colors hover:bg-oreo-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20",
-            activeDisplay.accelerated
+            "-mx-1 inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-[6px] transition-colors hover:bg-oreo-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 disabled:pointer-events-none disabled:opacity-40",
+            toggle.active
               ? "text-status-warning"
               : "text-oreo-secondary hover:text-foreground",
           )}
-          type="button"
         >
           <Zap
-            className={cn(
-              "size-3.5 shrink-0",
-              activeDisplay.accelerated
-                ? "fill-current"
-                : "text-oreo-tertiary",
-            )}
+            className={cn("size-[15px]", toggle.active && "fill-current")}
+            strokeWidth={1.75}
             aria-hidden="true"
           />
-          <span className="truncate">{activeDisplay.label}</span>
         </button>
-      </ActionMenu>
-    </div>
+      </TooltipTrigger>
+      <TooltipContent side="top" sideOffset={8} className="text-left">
+        <div className="font-medium">{toggle.tooltipTitle}</div>
+        <div className="text-[11px] opacity-75">
+          {toggle.tooltipDescription}
+        </div>
+      </TooltipContent>
+    </Tooltip>
   );
 }
