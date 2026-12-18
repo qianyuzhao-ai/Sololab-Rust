@@ -71,8 +71,9 @@
     properties = event.data.properties;
     port = event.ports[0];
     port.onmessage = ({ data }) => {
-      if (data.type === "draft") {
-        document.getElementById("sololab-draft").textContent = data.css;
+      if (data.type === "draft" || data.type === "styles") {
+        const id = data.type === "draft" ? "sololab-draft" : "sololab-bundle";
+        document.getElementById(id).textContent = data.css;
         refresh();
         return;
       }

@@ -4,19 +4,22 @@ import { bindCanvas } from "../../bridge/canvas";
 import { isTauriRuntime } from "../../bridge/tauriBridge";
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
-  CodeXmlIcon, ComponentIcon, CopyIcon, FileUpIcon, FrameIcon, ImportIcon, MessageSquarePlusIcon,
+  ArrowLeftIcon, WorkflowIcon, CodeXmlIcon, ComponentIcon, CopyIcon, FileUpIcon, FrameIcon, ImportIcon, MessageSquarePlusIcon,
   MousePointer2Icon, PlayIcon, PlusIcon, Redo2Icon, SquareIcon, Trash2Icon, Undo2Icon, type LucideIcon,
 } from "lucide-react";
 import { Button } from "@sololab/ui";
 import type { TimelineEntry } from "../../stores/workbenchStore";
+import { LibraryControl, useLibrary } from "./CanvasLibrary";
+import { shareChanges } from "./prototype";
 import { CanvasStage } from "./CanvasStage";
 import { PageDialog } from "./PageDialog";
 import {
   type CanvasElement, CanvasTools, appendPages, chatPrompt, defaultPage, needsPreviewChoice,
-  readFrames, replyPages, writeFrames, type Frame, type Page,
+  readFrames, replyPages, shareState, writeFrames, type Connection, type Frame, type Page,
 } from "./model";
 import "./canvas.css";
 
+const PrototypeDialog = lazy(() => import("./PrototypeDialog"));
 const DesignView = lazy(() => import("./DesignView"));
 const ReactDesignView = lazy(() => import("./ReactDesignView"));
 const ReactReview = lazy(() => import("./ReactReview"));
@@ -41,14 +44,23 @@ function load(key: string) {
   }
 }
 
-export default function CanvasPane({ workspaceId, sessionId, timeline, active, onInsertIntoChat }: {
+type PaneProps = {
   sessionId?: string;
   workspaceId: string | null;
   timeline?: TimelineEntry[];
   active: boolean;
   onInsertIntoChat: (payload: { text: string }) => void;
+};
+
+export default function CanvasPane(props: PaneProps) {
+  const library = useLibrary(props.workspaceId);
+  return <BoardPane key={library.storageKey} library={library} {...props} />;
+}
+
+function BoardPane({ library, workspaceId, sessionId, timeline, active, onInsertIntoChat }: PaneProps & {
+  library: ReturnType<typeof useLibrary>;
 }) {
-  const key = `sololab:canvas:v1:${workspaceId === null ? "local" : "project:" + workspaceId}`;
+  const key = library.storageKey;
   const [tools] = useState(() => new CanvasTools());
   const element = useRef<CanvasElement | undefined>(undefined);
   const pane = useRef<HTMLElement>(null);
@@ -57,9 +69,13 @@ export default function CanvasPane({ workspaceId, sessionId, timeline, active, o
   const [past, setPast] = useState<Snapshot[]>([]);
   const [future, setFuture] = useState<Snapshot[]>([]);
   const [selection, setSelection] = useState<string>();
+  const [trail, setTrail] = useState<string[]>([]);
+  const [transition, setTransition] = useState<Connection["transition"]>("instant");
+  const [showFlow, setShowFlow] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [designId, setDesignId] = useState<string>();
-  const [dialog, setDialog] = useState<"create" | "edit" | "react" | "review">();
+  const [dialog, setDialog] = useState<"create" | "edit" | "react" | "review" | "prototype">();
+  const [managing, setManaging] = useState(false);
   const [receipt, setReceipt] = useState<{ undo: string; before: Frame; after: Frame }>();
   const [reverting, setReverting] = useState(false);
   const [fitKey, setFitKey] = useState(0);
@@ -98,16 +114,18 @@ export default function CanvasPane({ workspaceId, sessionId, timeline, active, o
   }
 
   function commit(next: Frame[], id?: string, requireSave = false) {
-    apply(next, id, requireSave);
+    apply(shareChanges(frames, next), id, requireSave);
     setPast([...past.slice(-29), { frames, selection }]);
     setFuture([]);
   }
 
+  useLayoutEffect(() => { tools.changed(); }, [tools, library.current]);
+
   useLayoutEffect(() => {
     if (!active) return;
     return bindCanvas((request) => tools.run(request, {
-      sessionId, workspaceId, frames, selected, element: designing ? element.current : undefined,
-      busy: !!(initial.failed || warning || dialog || reverting || playing ||
+      board: library.current, sessionId, workspaceId, frames, selected, element: designing ? element.current : undefined,
+      busy: !!(initial.failed || warning || dialog || managing || reverting || playing ||
         pane.current?.querySelector("input:focus, textarea:focus, [draggable=true]:active, button:active, :active[aria-label='设计画布']")),
       commit: (next, id) => {
         // Publish the next revision before another call can see the old React snapshot.
@@ -167,12 +185,29 @@ export default function CanvasPane({ workspaceId, sessionId, timeline, active, o
       await invoke("revert_canvas_changes", { workspaceId, token: receipt.undo });
       setReceipt(undefined);
       if (currentFrames.current === frames && frames.includes(receipt.after)) {
-        apply(frames.map((f) => f === receipt.after ? receipt.before : f), receipt.before.id);
+        apply(shareChanges(frames, frames.map((f) => f === receipt.after ? receipt.before : f)), receipt.before.id);
         setPast([]);
         setFuture([]);
       }
     } catch (reason) { setFileError(String(reason)); }
     finally { setReverting(false); }
+  }
+
+  function configure(frame: Frame, action: "save" | "share" | "fork") {
+    if (action === "share") {
+      const all = shareState(frames, frame, { ...frame, name: frame.name.slice(0, 117) + " 状态", links: [] });
+      commit(all, all.at(-1)?.id);
+      setFitKey((n) => n + 1);
+    } else update(action === "fork" ? { ...frame, shareId: undefined } : frame);
+    if (frame.links?.length) setShowFlow(true);
+    setDialog(undefined);
+  }
+
+  function navigate(link: Connection) {
+    if (!playing || !selected || !frames.some((f) => f.id === link.target)) return;
+    setTransition(link.transition);
+    setTrail((prev) => [...prev.slice(-63), selected.id]);
+    setSelection(link.target);
   }
 
   function ask() {
@@ -192,13 +227,14 @@ export default function CanvasPane({ workspaceId, sessionId, timeline, active, o
       ref={pane}
       className="flex min-h-0 flex-1 flex-col text-xs"
       onKeyDown={(event) => {
-        if (dialog || event.target instanceof HTMLInputElement ||
+        if (dialog || managing || event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement ||
           (!event.metaKey && !event.ctrlKey) || event.key.toLowerCase() !== "z") return;
         event.preventDefault();
         history(event.shiftKey);
       }}
     >
       <div className="flex flex-wrap items-center gap-0.5 border-b border-oreo-border-subtle px-2 py-1.5">
+        <LibraryControl library={library} onOpenChange={setManaging} blocked={!!warning || reverting || !!receipt || playing} />
         <Tool label="新建画板" icon={PlusIcon} onClick={() => setDialog("create")} />
         <Tool label="导入 HTML 文件" icon={FileUpIcon} onClick={() => input.current?.click()} />
         <Tool label={canImportReact ? "导入 React 组件" : "在桌面端打开项目后可导入 React 组件"}
@@ -223,9 +259,9 @@ export default function CanvasPane({ workspaceId, sessionId, timeline, active, o
         </div>
       </div>
       {frames.length > 0 && (
-        <div className="flex items-center gap-0.5 border-b border-oreo-border-subtle px-2 py-1">
+        <div className="flex flex-wrap items-center gap-0.5 border-b border-oreo-border-subtle px-2 py-1">
           <select
-            aria-label="选择画板" className="mr-auto min-w-0 flex-1 truncate rounded-md bg-transparent px-1 py-1.5"
+            aria-label="选择画板" className="mr-auto min-w-20 flex-1 truncate rounded-md bg-transparent px-1 py-1.5"
             value={selected?.id ?? ""} onChange={(e) => select(e.target.value)}
           >
             <option value="">全部画板 ({frames.length})</option>
@@ -237,7 +273,8 @@ export default function CanvasPane({ workspaceId, sessionId, timeline, active, o
               <ComponentIcon />Props
             </Button>
           ) : <Tool label="编辑画板" icon={CodeXmlIcon} disabled={!selected} onClick={() => setDialog("edit")} />}
-          <Tool label="复制画板" icon={CopyIcon} disabled={!selected} onClick={() => selected && add([{ ...selected, name: selected.name + " 副本" }])} />
+          {!playing && <Tool label="原型连线与状态" icon={WorkflowIcon} disabled={!selected} onClick={() => setDialog("prototype")} />}
+          <Tool label="复制画板" icon={CopyIcon} disabled={!selected} onClick={() => selected && add([{ ...selected, shareId: undefined, name: selected.name + " 副本" }])} />
           <Tool label="删除画板" icon={Trash2Icon} disabled={!selected} onClick={() => commit(frames.filter((f) => f !== selected))} />
           <Button
             size="sm" variant={designing ? "secondary" : "outline"} className="ml-1 h-7 gap-1 px-2 text-xs"
@@ -249,12 +286,21 @@ export default function CanvasPane({ workspaceId, sessionId, timeline, active, o
           <Button
             size="sm" className="ml-1 h-7 gap-1 px-2 text-xs" disabled={!selected}
             title={playing ? "停止并重置页面" : "聚焦画板并启用交互，仅播放可信内容"}
-            onClick={() => { setDesignId(undefined); setPlaying(!playing); }}
+            onClick={() => { setDesignId(undefined); setTransition("instant"); setTrail([]); setPlaying(!playing); }}
           >
             {playing ? <SquareIcon /> : <PlayIcon />}{playing ? "停止" : "播放"}
           </Button>
         </div>
       )}
+      {library.error && <p className="p-2 text-destructive" role="alert">{library.error}</p>}
+      {playing && !!trail.length && <div className="flex items-center gap-2 border-b border-oreo-border-subtle px-2">
+        <button className="canvas-action gap-1" onClick={() => {
+          setTransition("instant");
+          setSelection(trail.at(-1));
+          setTrail(trail.slice(0, -1));
+        }}><ArrowLeftIcon />返回上一页</button>
+        <span className="truncate text-oreo-secondary">{selected?.name}</span>
+      </div>}
       {!!selected?.react?.edits?.length && !playing && (
         <div className="flex flex-wrap items-center gap-2 border-b border-oreo-border-subtle px-3 py-1.5">
           <span className="mr-auto text-oreo-secondary">{selected.react.edits.length} 处样式草稿</span>
@@ -266,7 +312,7 @@ export default function CanvasPane({ workspaceId, sessionId, timeline, active, o
       {receipt && <div role="status" className="flex flex-wrap items-center gap-2 border-b border-oreo-border-subtle px-3 py-1">
         <span className="mr-auto truncate">已同步「{receipt.after.name}」到项目</span>
         <button className="canvas-action" disabled={reverting} onClick={() => void revert()}>撤回同步</button>
-        <button className="canvas-action" disabled={reverting} onClick={() => setReceipt(undefined)}>完成</button>
+        <button className="canvas-action" disabled={reverting} onClick={() => setReceipt(undefined)}>关闭提示</button>
       </div>}
       {!designing && !playing && pending.length > 0 && (
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-oreo-border-subtle px-3 py-1.5">
@@ -286,12 +332,14 @@ export default function CanvasPane({ workspaceId, sessionId, timeline, active, o
         <Suspense fallback={<p className="p-3">正在解析图层…</p>}>
           {selected.react ? active && (
             <ReactDesignView element={element} key={selected.id} frame={selected} workspaceId={workspaceId}
-              paused={!!dialog || !!warning || initial.failed} onChange={update} onInsertIntoChat={onInsertIntoChat} />
+              themeCss={library.css} paused={managing || !!dialog || !!warning || initial.failed} onChange={update} onInsertIntoChat={onInsertIntoChat} />
           ) : (
-            <DesignView element={element} key={selected.id} frame={selected} onChange={update} onInsertIntoChat={onInsertIntoChat} />
+            <DesignView themeCss={library.css} element={element} key={selected.id} frame={selected} onChange={update} onInsertIntoChat={onInsertIntoChat} />
           )}
         </Suspense>
       ) : <CanvasStage
+        themeCss={library.css} transition={transition} navigate={navigate}
+        showFlow={showFlow} toggleFlow={() => setShowFlow(!showFlow)}
         frames={frames} fitKey={fitKey} selected={selected} visible={active} playing={playing && active}
         onSelect={select} onChange={update} onEdit={() => setDialog("edit")}
       >
@@ -315,13 +363,17 @@ export default function CanvasPane({ workspaceId, sessionId, timeline, active, o
           </div>
         )}
       </CanvasStage>}
-      {dialog === "review" && selected?.react && workspaceId ? (
+      {dialog === "prototype" && selected ? (
+        <Suspense fallback={null}>
+          <PrototypeDialog frames={frames} frame={selected} onClose={() => setDialog(undefined)} onSave={configure} />
+        </Suspense>
+      ) : dialog === "review" && selected?.react && workspaceId ? (
         <Suspense fallback={<p className="p-3">正在准备审查…</p>}>
           <ReactReview workspaceId={workspaceId} preview={selected.react} onClose={() => setDialog(undefined)}
             onApply={({ undo, bundle }) => {
               const after = { ...selected, react: { ...selected.react!, bundle, edits: [] } };
               setReceipt({ undo, before: selected, after });
-              apply(frames.map((f) => f === selected ? after : f), selected.id);
+              apply(shareChanges(frames, frames.map((f) => f === selected ? after : f)), selected.id);
               setPast([]);
               setFuture([]);
               setDialog(undefined);

@@ -159,7 +159,8 @@ function Properties({ layer, pick, onStyle, onQuote, onText, onInsert }: {
   );
 }
 
-export default function DesignView({ element, frame, onChange, onInsertIntoChat }: {
+export default function DesignView({ themeCss, element, frame, onChange, onInsertIntoChat }: {
+  themeCss: string;
   element: React.RefObject<CanvasElement | undefined>;
   frame: Frame;
   onChange: (frame: Frame) => void;
@@ -168,7 +169,7 @@ export default function DesignView({ element, frame, onChange, onInsertIntoChat 
   const [marker] = useState(() => "data-sl-" + crypto.randomUUID());
   const { layers, template } = useMemo(() => designSource(frame.html, marker), [frame.html, marker]);
   const token = useMemo(() => crypto.randomUUID(), [template]);
-  const srcDoc = useMemo(() => designDocument(template, token, marker), [template, token, marker]);
+  const srcDoc = useMemo(() => designDocument(`<style>${themeCss}</style>${template}`, token, marker), [template, token, marker, themeCss]);
   const port = useRef<MessagePort | null>(null);
   const [ready, setReady] = useState<MessagePort>();
   const [bounds, setBounds] = useState<Bounds>(empty);

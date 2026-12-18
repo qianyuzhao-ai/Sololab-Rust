@@ -8,6 +8,7 @@ import {
 } from "./designChannel";
 import { PropertyField } from "./DesignView";
 import { targets } from "./reactPatch";
+import { prototypeScript } from "./prototype";
 import { chatPrompt, draftCss, reactDocument, type CanvasElement, type Frame, type ReactBundle } from "./model";
 import inspector from "./reactInspector.js?raw";
 
@@ -18,8 +19,9 @@ const fields: [Property, string][] = [
   ["border-radius", "圆角"], ["font-size", "字号"], ["color", "文字"], ["background-color", "背景"],
 ];
 
-export default function ReactDesignView({ frame, element, onInsertIntoChat, workspaceId, paused, onChange }: {
+export default function ReactDesignView({ themeCss, frame, element, onInsertIntoChat, workspaceId, paused, onChange }: {
   frame: Frame;
+  themeCss: string;
   workspaceId: string | null;
   paused: boolean;
   onChange: (next: Frame) => void;
@@ -27,10 +29,15 @@ export default function ReactDesignView({ frame, element, onInsertIntoChat, work
   onInsertIntoChat: (payload: { text: string }) => void;
 }) {
   const preview = frame.react!;
-  // Draft CSS travels over the channel so a style edit preserves the live DOM.
-  const doc = useMemo(() => ({ ...preview, edits: undefined }), [preview.bundle, preview.props, preview.theme, preview.centered]);
-  const documentId = useMemo(() => crypto.randomUUID(), [doc]);
-  const srcDoc = useMemo(() => reactDocument(doc, inspector), [doc]);
+  // CSS-only rebuilds and drafts travel over the channel to preserve live state.
+  const doc = useMemo(() => ({ ...preview, edits: undefined }), [preview.bundle.js, preview.props, preview.theme, preview.centered]);
+  const documentId = useMemo(() => crypto.randomUUID(), [doc, frame.route]);
+  const srcDoc = useMemo(() => {
+    const route = frame.route ? prototypeScript({ ...frame, links: [] }) : "";
+    return reactDocument(doc, inspector, route);
+  }, [doc, frame.route]);
+  const styles = preview.bundle.styles + "\n" + themeCss;
+  useLayoutEffect(() => { port.current?.postMessage({ type: "styles", css: styles }); }, [styles]);
   const css = draftCss(preview.edits);
   useLayoutEffect(() => { port.current?.postMessage({ type: "draft", css }); }, [css]);
   const port = useRef<MessagePort | null>(null);
@@ -155,6 +162,7 @@ export default function ReactDesignView({ frame, element, onInsertIntoChat, work
     };
     // No original files or native capabilities enter the iframe.
     target.postMessage({ type: "inspect", properties }, "*", [port2]);
+    port1.postMessage({ type: "styles", css: styles });
     port1.postMessage({ type: "draft", css });
   }
 

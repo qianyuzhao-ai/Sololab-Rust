@@ -207,3 +207,45 @@ test("React inspection is visible to the agent but cannot use HTML source edits"
   }), /read-only/);
   assert.equal(context.writes, 0);
 });
+
+test("MCP exposes current canvas and checks prototype links and revision before writing", () => {
+  const { call, context } = setup();
+  context.board = { id: "main", name: "Product", tokens: { "--brand": "#fff" } };
+  const { frames, revision } = call("frame_create", batch);
+  assert.deepEqual(call("canvas_list").canvas, context.board);
+  const args = { requestId: "connect", frameId: frames[0].id, expectedRevision: revision };
+  const link = { selector: "#done", trigger: "hash", transition: "fade", target: frames[1].id };
+  for (const invalid of [{ target: frames[0].id }, { target: "absent" }, { selector: "/path" },
+    { selector: "" }, { trigger: "run" }, { transition: "invalid" }, { script: "unexpected" }]) {
+    assert.throws(() => call("frame_update", { ...args, links: [{ ...link, ...invalid }] }), /Invalid prototype/);
+  }
+  assert.throws(() => call("frame_update", { ...args, route: "https://example.com" }), /hash route/);
+  assert.equal(context.writes, 1);
+  const result = call("frame_update", { ...args, route: "#start", links: [link] });
+  assert.deepEqual(result.frames[0].links, [link]);
+  assert.equal(call("frame_read", { frameId: args.frameId }).frame.route, "#start");
+  assert.throws(() => call("frame_update", { ...args, requestId: "stale", links: [] }));
+  assert.equal(context.writes, 2);
+});
+
+test("MCP guards bulk creation and can link, duplicate and fork states", () => {
+  const { call, tools, context } = setup();
+  const expectedRevision = tools.revision;
+  tools.changed();
+  assert.throws(() => call("frame_create", { ...batch, expectedRevision }), /conflict/);
+  const { frames } = call("frame_create", { ...batch, expectedRevision: tools.revision });
+  const update = (requestId, frameId, extra) =>
+    call("frame_update", { requestId, frameId, expectedRevision: tools.revision, ...extra }).frames[0];
+  const source = frames[0].id;
+  assert.throws(() => update("bad", source, { state: "share", html: "other" }));
+  assert.throws(() => update("bad", source, { state: "share", duplicate: true }));
+  const state = update("link", source, { state: "share", width: 800, route: "#/details" });
+  assert.ok(state.shareId);
+  assert.equal(context.frames[0].shareId, state.shareId);
+  assert.equal(context.frames[0].route, undefined);
+  assert.equal(context.frames[2].route, "#/details");
+  const copy = update("copy", state.id, { duplicate: true });
+  assert.equal(copy.shareId, undefined);
+  assert.equal(update("fork", state.id, { state: "fork" }).shareId, undefined);
+  assert.equal(context.frames.length, 4);
+});

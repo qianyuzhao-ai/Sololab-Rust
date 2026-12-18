@@ -17,10 +17,10 @@ macOS 桌面宿主在真实 ACP 会话的 `session/new` 与 `session/load` 中�
 
 | 工具 | 参数 | 返回或行为 |
 | --- | --- | --- |
-| `canvas_list` | 空对象 | 当前版本、画板摘要、选中画板 ID 及设计模式选区，含标签、位置、计算样式 |
+| `canvas_list` | 空对象 | 当前版本、画布信息、画板摘要、选中画板 ID 及设计模式选区，含标签、位置、计算样式 |
 | `frame_read` | `frameId` | HTML 画板返回源码，React 画板返回组件引用、Props 和主题。均包含画布版本 |
-| `frame_create` | `requestId`、`pages` 数组 | 每次追加 1–8 个画板，逐项给出 name、html，可选 width、height。默认为 390 × 844 |
-| `frame_update` | `requestId`、`frameId`、`expectedRevision` 和要修改的字段 | 替换指定字段。React 画板另支持 props、theme 和 duplicate，不能传 html |
+| `frame_create` | `requestId`、`pages` 数组 | 可传 expectedRevision。每次追加 1–8 个画板，逐项给出 name、html，可选 width、height。默认为 390 × 844 |
+| `frame_update` | `requestId`、`frameId`、`expectedRevision` 和要修改的字段 | 支持 route、links、duplicate、state。React 画板另支持 props、theme，不能传 html |
 | `element_update` | `requestId`、`frameId`、`expectedRevision`、`elementId`、`styles` | React 图层还需 documentId，共用 JSX 需 shared=true。只修改仍被选中的元素。属性名取自 selectedElement.computed，值是带单位的 CSS 字符串，空字符串清除内联声明 |
 
 ### React 画板
@@ -50,3 +50,27 @@ MCP 不提供本机编译工具，不接受组件路径或构建产物。对 `re
 - 单条 stdio 消息上限 2 MiB，HTML 字符串限制 524288 个 UTF-16 代码单元，画板宽高 100–4096。大批次请拆分。仅使用可信的 Agent 和页面。自动预览与播放使用相同的隔离 iframe，不授予同源权限，不加载外部脚本。
 - 每个会话独立创建私有 Unix socket 目录和临时密钥，适配器从 ACP 配置接收，关闭会话后释放。MCP 不开放项目文件、终端、播放或任意脚本执行工具。模型预览、历史预读和只读回放不提供可写通道。
 - 浏览器开发预览没有原生宿主。若 CLI 未加载会话级 MCP，仍可要求 Agent 回复独立 HTML 代码块，并在右侧手动导入。
+
+### 多画布、状态和原型跳转
+
+`canvas_list` 的 `canvas` 返回当前画布的 id、name 和 tokens。页面可用 `var(--brand)` 等 CSS 变量引用设计值。每次写入前核对画布，尤其是批量创建时，建议把最新 revision 作为 `frame_create.expectedRevision` 传入。省略时会追加到请求到达时可见的画布。
+
+`frame_update` 支持以下互斥操作，名称、尺寸、路由和 React 参数可同时传入。
+
+- `duplicate: true` 生成独立副本。
+- `state: "share"` 生成共享状态。沿用原页面的源码和样式草稿，不能同时传 html。默认没有连线。具有同一 shareId 的画板会一起响应源码和样式修改。
+- `state: "fork"` 将当前状态从共享组中分离，后续修改仅影响该画板。
+
+`route` 指定起始哈希，空字符串清除。传入 `links` 时会替换当前画板的全部连线，空数组清除，最多 48 条。播放中按数组顺序匹配第一条。trigger 可用 click、submit 或 hash，前两者的 selector 是 CSS 选择器，后者是目标哈希。transition 可用 instant、fade 或 slide。目标必须是当前画布的另一个画板。
+
+```json
+{
+  "requestId": "connect-01",
+  "frameId": "source-id",
+  "expectedRevision": "revision-from-canvas-list",
+  "route": "#/start",
+  "links": [
+    { "trigger": "click", "selector": "#next", "target": "target-id", "transition": "slide" }
+  ]
+}
+```

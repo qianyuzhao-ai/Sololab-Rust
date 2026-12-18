@@ -1,10 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
-import { MaximizeIcon, MinusIcon, PlusIcon } from "lucide-react";
+import { MaximizeIcon, MinusIcon, PlusIcon, WorkflowIcon } from "lucide-react";
 import { cn } from "@sololab/ui";
 import {
-  fit, framePreview, initialCamera, maxSize, minSize, zoomAt,
-  type Camera, type Frame, type Point,
+  fit, initialCamera, maxSize, minSize, zoomAt,
+  type Camera, type Connection, type Frame, type Point,
 } from "./model";
+
+import { FrameContent } from "./FrameContent";
 
 type Drag = {
   pointer: number;
@@ -21,8 +23,13 @@ function draggedFrame(frame: Frame, dx: number, dy: number, resize: boolean) {
 }
 
 export function CanvasStage({
-  frames, selected, visible, playing, fitKey, onSelect, onChange, onEdit, children,
+  themeCss, transition, navigate, showFlow, toggleFlow, frames, selected, visible, playing, fitKey, onSelect, onChange, onEdit, children,
 }: {
+  themeCss: string;
+  transition: Connection["transition"];
+  navigate: (link: Connection) => void;
+  showFlow: boolean;
+  toggleFlow: () => void;
   frames: Frame[];
   selected?: Frame;
   visible: boolean;
@@ -54,7 +61,7 @@ export function CanvasStage({
   useLayoutEffect(() => {
     const el = viewport.current!;
     if (playing) {
-      overview.current = camera;
+      overview.current ??= camera;
       fitAll();
     } else if (overview.current) {
       setCamera(overview.current);
@@ -72,7 +79,7 @@ export function CanvasStage({
     });
     observer.observe(el);
     return () => observer.disconnect();
-  }, [fitKey, playing]);
+  }, [fitKey, playing, playing ? selected?.id : undefined]);
 
   useEffect(() => {
     const el = viewport.current!;
@@ -171,11 +178,33 @@ export function CanvasStage({
           if (e.key === "Escape") { cancel(); onSelect(); }
         }}
       >
+        {showFlow && !playing && (
+          <svg aria-hidden="true" className="pointer-events-none absolute inset-0 size-full overflow-visible text-blue-500">
+            <defs>
+              <marker id="canvas-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                <path d="M0 0L10 5L0 10Z" fill="currentColor" />
+              </marker>
+            </defs>
+            {frames.map((from) => from.links?.map((link, i) => {
+              const to = frames.find((item) => item.id === link.target);
+              if (!to) return null;
+              const start = preview?.id === from.id ? preview : from;
+              const end = preview?.id === to.id ? preview : to;
+              const forward = end.x >= start.x;
+              const ax = x + (start.x + (forward ? start.width : 0)) * z;
+              const bx = x + (end.x + (forward ? 0 : end.width)) * z;
+              const ay = y + (start.y + start.height * (i + 1) / (from.links!.length + 1)) * z;
+              const by = y + (end.y + end.height / 2) * z;
+              const mid = (ax + bx) / 2;
+              return <path key={from.id + i} d={`M${ax} ${ay} C${mid} ${ay} ${mid} ${by} ${bx} ${by}`} stroke="currentColor"
+                strokeWidth={1.5} fill="none" markerEnd="url(#canvas-arrow)" />;
+            }))}
+          </svg>
+        )}
         {frames.map((original) => {
           const frame = preview?.id === original.id ? preview : original;
           const active = frame.id === selected?.id;
           const play = active && playing;
-          const documentProps = framePreview(frame, visible, play);
           return (
             <div
               key={frame.id}
@@ -193,14 +222,8 @@ export function CanvasStage({
                 {frame.width * z > 145 && <span className="ml-auto shrink-0 tabular-nums">{frame.width} × {frame.height}</span>}
               </div>
               <div className={cn("h-full w-full overflow-hidden bg-white shadow-sm ring-1", active ? "ring-blue-500" : "ring-black/10")}>
-                <iframe
-                  key={play ? "play" : documentProps.sandbox}
-                  title={frame.name}
-                  referrerPolicy="no-referrer"
-                  {...documentProps}
-                  className={cn("block origin-top-left border-0", documentProps.inert && "pointer-events-none")}
-                  style={{ width: frame.width, height: frame.height, transform: `scale(${z})` }}
-                />
+                <FrameContent frame={frame} visible={visible} play={play} zoom={z} many={frames.length > 8}
+                  themeCss={themeCss} transition={transition} navigate={navigate} />
               </div>
               {active && !play && (
                 <div
@@ -219,6 +242,10 @@ export function CanvasStage({
       {frames.length > 0 && (
         <div className="absolute inset-x-0 bottom-4 flex justify-center pointer-events-none">
           <div className="pointer-events-auto flex items-center rounded-xl border border-oreo-border-subtle bg-oreo-elevated p-1 shadow-md">
+            {!playing && frames.some((frame) => frame.links?.length) && (
+              <button className="canvas-action aria-pressed:bg-blue-500/15" aria-pressed={showFlow} title="显示原型连线"
+                aria-label="显示原型连线" onClick={toggleFlow}><WorkflowIcon /></button>
+            )}
             <button className="canvas-action" title="缩小" aria-label="缩小" onClick={() => zoom(0.8)}><MinusIcon /></button>
             <button className="canvas-action min-w-14 text-xs tabular-nums" title="恢复 100%" onClick={() => zoom()}>{Math.round(z * 100)}%</button>
             <button className="canvas-action" title="放大" aria-label="放大" onClick={() => zoom(1.25)}><PlusIcon /></button>

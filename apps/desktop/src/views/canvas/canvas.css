@@ -68,3 +68,16 @@
     border-left: 1px solid var(--oreo-border-subtle);
   }
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  .canvas-enter-fade { animation: canvas-fade 160ms ease-out; }
+  .canvas-enter-slide { animation: canvas-slide 200ms ease-out; }
+}
+
+@keyframes canvas-fade {
+  from { opacity: 0; }
+}
+
+@keyframes canvas-slide {
+  from { opacity: 0; translate: 24px 0; }
+}

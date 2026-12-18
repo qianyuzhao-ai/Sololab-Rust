@@ -19,16 +19,20 @@ fn tools() -> Value {
          "inputSchema":{"type":"object","properties":{},"additionalProperties":false}},
         {"name":"frame_read","description":"Read a frame's HTML or React source reference, props and theme, plus revision before editing.",
          "inputSchema":{"type":"object","required":["frameId"],"properties":{"frameId":id},"additionalProperties":false}},
-        {"name":"frame_create","description":"Append 1–8 HTML designs side by side in one undo step. Use a new requestId for each operation, reuse it only when retrying the identical call. Default size 390x844.",
+        {"name":"frame_create","description":"Append 1–8 HTML designs side by side in one undo step. Pass expectedRevision from canvas_list to guard against canvas switches. Use a new requestId for each operation, reuse it only when retrying the identical call. Default size 390x844.",
          "inputSchema":{"type":"object","required":["requestId","pages"],"additionalProperties":false,
-            "properties":{"requestId":id,"pages":{"type":"array","items":page,"minItems":1,"maxItems":8}}}},
+            "properties":{"requestId":id,"expectedRevision":id,"pages":{"type":"array","items":page,"minItems":1,"maxItems":8}}}},
         {"name":"element_update","description":"Style a selected HTML element or draft a React JSX style. For React include selectedElement.documentId and shared=true if multiple instances use this JSX. Review and apply to disk in the desktop UI. Use selectedFrameId, selectedElement.id and revision from canvas_list. Keys are CSS property names from selectedElement.computed. Use CSS units, e.g. 12px. An empty string clears a declaration.",
          "inputSchema":{"type":"object","additionalProperties":false,"required":["requestId","frameId","expectedRevision","elementId","styles"],
             "properties":{"requestId":id,"frameId":id,"expectedRevision":id,"elementId":{"type":"integer","minimum":0},"documentId":id,"shared":{"type":"boolean"},
             "styles":{"type":"object","minProperties":1,"additionalProperties":{"type":"string","maxLength":512}}}}},
-        {"name":"frame_update","description":"Update a frame with expectedRevision from frame_read and a unique requestId. Re-read on conflict. HTML frames accept html. React frames accept replacement props (preserve unchanged keys), theme and duplicate=true to create a variant without changing the original.",
+        {"name":"frame_update","description":"Update a frame with expectedRevision from frame_read and a unique requestId. Re-read on conflict. Set route to a starting hash. Set links to the full list of transitions, with selector a CSS selector or a hash route. HTML frames accept html. React frames accept replacement props (preserve unchanged keys) and theme. Use duplicate=true for an independent copy, state=share for a new linked state using the same source and drafts, or state=fork to detach the current frame. Edits to shared source affect all frames with the same shareId.",
          "inputSchema":{"type":"object","additionalProperties":false,"required":["requestId","frameId","expectedRevision"],
             "properties":{"requestId":id,"frameId":id,"expectedRevision":id,"name":name,"html":html,"width":size,"height":size,
+             "state":{"type":"string","enum":["share","fork"]},"route":{"type":"string","maxLength":201},"links":{"type":"array","maxItems":48,"items":{
+               "type":"object","additionalProperties":false,"required":["selector","target","trigger","transition"],
+               "properties":{"selector":{"type":"string","maxLength":256},"target":id,
+               "trigger":{"type":"string","enum":["click","submit","hash"]},"transition":{"type":"string","enum":["instant","fade","slide"]}}}},
              "props":{"type":"object"},"theme":{"type":"string","enum":["light","dark"]},"duplicate":{"type":"boolean"}}}}
     ])
 }

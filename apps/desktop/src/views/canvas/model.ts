@@ -32,7 +32,30 @@ export interface ReactPreview {
   centered: boolean;
   bundle: ReactBundle;
 }
+export interface Connection {
+  trigger: "click" | "submit" | "hash";
+  selector: string;
+  target: string;
+  transition: "instant" | "fade" | "slide";
+}
+
+export function validLinks(links: unknown): links is Connection[] {
+  return Array.isArray(links) && links.length <= 48 && links.every((link) =>
+    link && Object.keys(link).every((key) => ["trigger", "selector", "target", "transition"].includes(key)) &&
+    ["click", "submit", "hash"].includes(link.trigger) && (link.trigger !== "hash" || validRoute(link.selector)) &&
+    typeof link.selector === "string" && link.selector.trim() && link.selector.length <= 256 &&
+    typeof link.target === "string" && link.target && link.target.length <= 128 &&
+    ["instant", "fade", "slide"].includes(link.transition));
+}
+
+export function validRoute(route: unknown): route is string {
+  return typeof route === "string" && (!route || /^#[^\s<>]{1,200}$/.test(route));
+}
+
 export interface Page extends Size {
+  links?: Connection[];
+  shareId?: string;
+  route?: string;
   name: string;
   html: string;
   // Missing on legacy boards and imports until the user chooses a preview mode.
@@ -82,6 +105,12 @@ export function appendPages(frames: Frame[], pages: Page[]): Frame[] {
   return next;
 }
 
+export function shareState(frames: Frame[], source: Frame, state: Page) {
+  const shareId = source.shareId ?? crypto.randomUUID();
+  const linked = frames.map((f) => f.id === source.id ? { ...source, shareId } : f);
+  return appendPages(linked, [{ ...state, shareId }]);
+}
+
 export function validateProps(value: unknown): asserts value is Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value) || JSON.stringify(value).length > 65536) {
     throw new Error("Props 需填写 JSON 对象，最多 65536 个字符");
@@ -105,6 +134,8 @@ export function readFrames(raw: string | null): Frame[] {
   const doc = JSON.parse(raw);
   if (doc?.version !== 1 || !Array.isArray(doc.frames) || !doc.frames.every((f: Frame) =>
     f && typeof f.id === "string" && typeof f.name === "string" && typeof f.html === "string" &&
+    (f.route === undefined || validRoute(f.route)) && (f.links === undefined || validLinks(f.links)) &&
+    (f.shareId === undefined || typeof f.shareId === "string") &&
     (f.previewScripts === undefined || typeof f.previewScripts === "boolean") &&
     Number.isFinite(f.x) && Number.isFinite(f.y) &&
     [f.width, f.height].every((n) => Number.isInteger(n) && n >= minSize && n <= maxSize)
@@ -181,33 +212,35 @@ export function draftCss(edits: StyleEdit[] = []) {
 
 // Keep pan and zoom independent of the size of the component bundle.
 const documents = new WeakMap<ReactPreview, string>();
-export function reactDocument(preview: ReactPreview, inspector?: string) {
-  const cached = !inspector && documents.get(preview);
+export function reactDocument(preview: ReactPreview, inspector?: string, head = "") {
+  const cacheable = !inspector && !head;
+  const cached = cacheable && documents.get(preview);
   if (cached) return cached;
   const { bundle, props, theme } = preview;
   const data = JSON.stringify(props).replaceAll("<", "\\u003c");
   const script = bundle.js.replace(/<\/script/gi, (tag) => "<\\/" + tag.slice(2));
   const css = bundle.styles.replace(/<\/style/gi, (tag) => "<\\/" + tag.slice(2));
-  const html = previewDocument(`<style>body{margin:0;color:var(--foreground);background:var(--background)}
+  const html = previewDocument(`${head}<style>body{margin:0;color:var(--foreground);background:var(--background)}
     #root{min-height:100vh;${preview.centered ? "display:grid;place-items:center" : ""}}
     pre[role=alert]{white-space:pre-wrap;overflow-wrap:anywhere;padding:16px}</style>
-    <style>${css}</style><body><div id="root"></div>
+    <style id="sololab-bundle">${css}</style><body><div id="root"></div>
     ${inspector || preview.edits?.length ? `<style id="sololab-draft">${draftCss(preview.edits)}</style>` : ""}
     ${inspector ? `<script>${inspector}</script>` : preview.edits?.length ? "<script>window.__sololabInspect=true</script>" : ""}
     <script type="application/json" id="preview-props">${data}</script>
     <script>document.documentElement.dataset.theme="${theme}";document.documentElement.classList.add("${theme}");
     window.addEventListener("error",function(e){const el=document.createElement("pre");el.role="alert";el.textContent=e.message;document.body.replaceChildren(el)})</script>
     <script>${script}</script>`, true);
-  if (!inspector) documents.set(preview, html);
+  if (cacheable) documents.set(preview, html);
   return html;
 }
 
-export function framePreview(frame: Frame, active: boolean, play: boolean) {
+export function framePreview(frame: Frame, active: boolean, play: boolean, style = "", runtime = "") {
   const interactive = active && play;
   const scripts = active && (interactive || !!frame.react || frame.previewScripts === true);
+  const head = (style ? `<style>${style}</style>` : "") + (scripts ? runtime : "");
   return {
     sandbox: scripts ? "allow-scripts" : "",
-    srcDoc: active && frame.react ? reactDocument(frame.react) : previewDocument(frame.html, scripts),
+    srcDoc: active && frame.react ? reactDocument(frame.react, undefined, head) : previewDocument(head + frame.html, scripts),
     inert: !interactive,
     tabIndex: interactive ? 0 : -1,
   };
@@ -232,6 +265,7 @@ export type CanvasElement = {
 };
 
 type ToolContext = {
+  board?: { id: string; name: string; tokens: Record<string, string> };
   element?: CanvasElement;
   sessionId?: string;
   workspaceId: string | null;
@@ -251,7 +285,7 @@ function identifier(value: unknown): asserts value is string {
 }
 
 const pageKeys = ["name", "html", "width", "height"];
-const updateKeys = ["requestId", "frameId", "expectedRevision", ...pageKeys, "props", "theme", "duplicate"];
+const updateKeys = ["requestId", "frameId", "expectedRevision", ...pageKeys, "props", "theme", "duplicate", "state", "route", "links"];
 function pageFromArgs(args: unknown, base?: Frame): Page {
   object(args, base ? updateKeys : pageKeys);
   const { name, html, width, height } = { ...(base ?? defaultPage), ...args };
@@ -268,12 +302,15 @@ function pageFromArgs(args: unknown, base?: Frame): Page {
     if (theme !== "light" && theme !== "dark") throw new Error("Expected light or dark");
     return { ...page, react: { ...base.react, props, theme } };
   }
-  if ("theme" in args || "props" in args || "duplicate" in args) throw new Error("Expected a React frame");
+  if ("theme" in args || "props" in args) throw new Error("Expected a React frame");
   return page;
 }
 
-function summary({ id, name, x, y, width, height, react }: Frame) {
-  return { id, name, x, y, width, height, ...(react && { kind: "react", component: react.source.exportName }) };
+function summary({ id, name, x, y, width, height, react, route, links, shareId }: Frame) {
+  return {
+    id, name, x, y, width, height, ...(links && { links }), ...(route && { route }), ...(shareId && { shareId }),
+    ...(react && { kind: "react", component: react.source.exportName }),
+  };
 }
 
 // A revision covers the entire visible canvas. Undo, redo and a remount also
@@ -296,7 +333,7 @@ export class CanvasTools {
     if (name === "canvas_list") {
       object(args, []);
       return {
-        revision: this.revision, selectedFrameId: selected?.id ?? null,
+        revision: this.revision, canvas: context.board, selectedFrameId: selected?.id ?? null,
         selectedElement: context.element?.info ?? null, frames: frames.map(summary),
       };
     }
@@ -311,7 +348,7 @@ export class CanvasTools {
       }
       return { revision: this.revision, frame };
     }
-    if (name === "frame_create") object(args, ["requestId", "pages"]);
+    if (name === "frame_create") object(args, ["requestId", "pages", "expectedRevision"]);
     else if (name === "frame_update") object(args, updateKeys);
     else if (name === "element_update") object(args, ["requestId", "frameId", "expectedRevision", "elementId", "styles", "documentId", "shared"]);
     else throw new Error("Unknown canvas tool");
@@ -327,6 +364,9 @@ export class CanvasTools {
     let next: Frame[];
     let changed: Frame[];
     if (name === "frame_create") {
+      if ("expectedRevision" in args && args.expectedRevision !== this.revision) {
+        throw new Error("Revision conflict. Check the active canvas before creating frames");
+      }
       if (!Array.isArray(args.pages) || !args.pages.length || args.pages.length > 8) throw new Error("Expected 1–8 pages");
       next = appendPages(frames, args.pages.map((page) => ({
         ...pageFromArgs(page), previewScripts: true,
@@ -359,11 +399,43 @@ export class CanvasTools {
         }
       } else {
         if ("duplicate" in args && typeof args.duplicate !== "boolean") throw new Error("Invalid duplicate flag");
-        if (![...pageKeys, "props", "theme"].some((key) => key in args) && !args.duplicate) throw new Error("Missing frame changes");
+        if ("state" in args && (args.duplicate || (args.state !== "share" && args.state !== "fork"))) {
+          throw new Error("Choose state=share, state=fork or duplicate");
+        }
+        if (args.state === "share" && "html" in args) throw new Error("A shared state must use the original HTML");
+        if (![...pageKeys, "props", "theme", "links", "route", "state"].some((key) => key in args) && !args.duplicate) throw new Error("Missing frame changes");
         updated = { ...frame, ...pageFromArgs(args, frame) };
+        if ("route" in args) {
+          if (!validRoute(args.route)) throw new Error("Expected an empty string or hash route");
+          updated.route = args.route;
+        }
+        if ("links" in args) {
+          if (!validLinks(args.links) || args.links.some((link) => link.target === frame.id ||
+            !frames.some((other) => other.id === link.target))) {
+            throw new Error("Invalid prototype connection or target");
+          }
+          if (typeof document !== "undefined") {
+            const fragment = document.createDocumentFragment();
+            for (const link of args.links) {
+              if (link.trigger !== "hash") fragment.querySelector(link.selector);
+            }
+          }
+          updated.links = args.links;
+        }
       }
-      next = args.duplicate ? appendPages(frames, [updated]) : frames.map((item) => item === frame ? updated : item);
-      changed = [args.duplicate ? next[next.length - 1] : updated];
+      if (args.state === "share") {
+        if (!("name" in args)) updated.name = (frame.name.slice(0, 117) + " 状态");
+        if (!("links" in args)) updated.links = [];
+        next = shareState(frames, frame, updated);
+        changed = [next[next.length - 1]];
+      } else if (args.duplicate) {
+        next = appendPages(frames, [{ ...updated, shareId: undefined }]);
+        changed = [next[next.length - 1]];
+      } else {
+        if (args.state === "fork") updated.shareId = undefined;
+        next = frames.map((item) => item === frame ? updated : item);
+        changed = [updated];
+      }
     }
     context.commit(next, changed[changed.length - 1].id);
     const result = { revision: this.revision, frames: changed.map(summary) };
