@@ -244,7 +244,7 @@ private struct Target {
 }
 
 // USB physical key names from KeyboardEvent.code mapped to macOS virtual keys.
-private struct HotKey: Equatable {
+struct HotKey: Equatable {
     let code: UInt32
     let modifiers: UInt32
     static let codes: [String: UInt32] = [
@@ -283,9 +283,9 @@ private struct HotKey: Equatable {
         modifiers = UInt32(mask)
     }
 
-    func register(_ id: UInt32) -> EventHotKeyRef? {
+    func register(_ id: UInt32, signature: OSType = Voice.signature) -> EventHotKeyRef? {
         var ref: EventHotKeyRef?
-        RegisterEventHotKey(code, modifiers, EventHotKeyID(signature: Voice.signature, id: id),
+        RegisterEventHotKey(code, modifiers, EventHotKeyID(signature: signature, id: id),
                             GetApplicationEventTarget(), 0, &ref)
         return ref
     }

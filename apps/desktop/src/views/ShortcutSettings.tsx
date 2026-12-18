@@ -6,6 +6,7 @@ import {
   shortcutIds, shortcuts, subscribeKeys, type Bindings, type Shortcut,
 } from "@sololab/ui";
 import { applyShortcuts } from "../bridge/shortcuts";
+import { screenshotAction, supportsScreenshot } from "../bridge/screenshot";
 import { supportsVoice, voiceAction } from "../bridge/voice";
 
 export function ShortcutSettings() {
@@ -17,6 +18,7 @@ export function ShortcutSettings() {
   const [confirm, ask] = useState(false);
   const visible = shortcutIds.filter(id => {
     if (!supportsVoice && shortcuts[id][0] === "语音输入") return false;
+    if (!supportsScreenshot && shortcuts[id][0] === "截屏") return false;
     const names = binding(id).replace("Mod", "Command Ctrl").replace("Control", "Ctrl Control")
       .replace("Meta", "Command").replace("Alt", "Option Alt");
     return [shortcuts[id][0], shortcuts[id][1], names, binding(id), formatKeys(binding(id))]
@@ -63,18 +65,26 @@ export function ShortcutSettings() {
     }
     // Carbon consumes the active global combination before it reaches the WebView.
     let active = true;
-    const subscription = supportsVoice ? listen<{ phase: string }>("sololab://voice", event => {
+    const voiceSub = supportsVoice ? listen<{ phase: string }>("sololab://voice", event => {
       if (active && event.payload.phase === "shortcut") change(recording, binding("dictate"));
     }) : undefined;
-    void subscription?.then(() => {
+    const screenshotSub = supportsScreenshot ? listen<{ phase: string }>("sololab://screenshot", event => {
+      if (active && event.payload.phase === "shortcut") change(recording, binding("screenshot"));
+    }) : undefined;
+    void voiceSub?.then(() => {
       if (active) return voiceAction("recordShortcut", "on");
     }).catch(() => report("无法暂停全局听写"));
+    void screenshotSub?.then(() => {
+      if (active) return screenshotAction("recordShortcut", "on");
+    }).catch(() => report("无法暂停全局截屏"));
     window.addEventListener("keydown", capture, true);
     return () => {
       active = false;
       window.removeEventListener("keydown", capture, true);
-      void subscription?.then(off => off()).catch(() => {});
+      void voiceSub?.then(off => off()).catch(() => {});
+      void screenshotSub?.then(off => off()).catch(() => {});
       if (supportsVoice) void voiceAction("recordShortcut", "off").catch(() => {});
+      if (supportsScreenshot) void screenshotAction("recordShortcut", "off").catch(() => {});
     };
   }, [recording, keys]);
 

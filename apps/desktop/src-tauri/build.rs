@@ -9,6 +9,7 @@ fn build_macos() {
     use std::{env, path::Path, process::Command};
     println!("cargo:rerun-if-changed=voice");
     println!("cargo:rerun-if-changed=macos");
+    println!("cargo:rerun-if-changed=screenshot");
     let out = env::var("OUT_DIR").unwrap();
     let arch = match env::var("CARGO_CFG_TARGET_ARCH").unwrap().as_str() {
         "aarch64" => "arm64",
@@ -37,6 +38,10 @@ fn build_macos() {
             "voice/Voice.swift",
             "voice/VoiceHud.swift",
             "voice/Stream.swift",
+            "screenshot/Screenshot.swift",
+            "screenshot/ScreenshotOverlay.swift",
+            "screenshot/ScreenshotAnnotations.swift",
+            "screenshot/ScreenshotPin.swift",
             "-o",
             &format!("{out}/libSoloVoice.a")
         ])
@@ -47,5 +52,6 @@ fn build_macos() {
     println!("cargo:rustc-link-search=native={}", libs.display());
     println!("cargo:rustc-link-search=native=/usr/lib/swift");
     println!("cargo:rustc-link-arg=-Wl,-rpath,/usr/lib/swift");
+    println!("cargo:rustc-link-arg=-Wl,-weak_framework,ScreenCaptureKit");
     println!("cargo:rustc-link-lib=static=SoloVoice");
 }

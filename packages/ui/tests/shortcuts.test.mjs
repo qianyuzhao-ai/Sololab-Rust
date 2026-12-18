@@ -19,6 +19,8 @@ test("physical keys match Option characters and both primary modifier defaults",
 test("global conflicts include aliases and previously customized actions", () => {
   assert.match(bindingProblem("dictate", "Control+KeyF"), /查找消息/);
   assert.match(bindingProblem("dictate", "Meta+KeyF"), /查找消息/);
+  assert.match(bindingProblem("screenshot", "Control+Alt+KeyD"), /全局听写/);
+  assert.match(bindingProblem("dictate", "Control+Alt+KeyA"), /开始截屏/);
   assert.match(bindingProblem("send", "Control+KeyJ", { dictate: "Control+KeyJ" }), /全局听写/);
   assert.match(bindingProblem("newline", "KeyA"), /搭配/);
   assert.match(bindingProblem("send", "Meta+KeyV"), /系统/);

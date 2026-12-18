@@ -11,6 +11,11 @@ import { RenameSessionDialog } from "./views/RenameSessionDialog";
 import { ProjectActionDialog } from "./views/ProjectActionDialog";
 import { useWorkbenchController, type SessionViewModel } from "./stores/workbenchStore";
 import { readMenuStyle, saveMenuStyle, showNativeMenu } from "./bridge/menu";
+import {
+  startScreenshot,
+  supportsScreenshot,
+  type ScreenshotEvent,
+} from "./bridge/screenshot";
 import { Startup } from "./views/Startup";
 import { Sidebar } from "./views/Sidebar";
 import { SessionStage } from "./views/SessionStage";
@@ -42,6 +47,20 @@ export function App() {
     const off = listen("usage-settings", () => openSettings("usage"));
     return () => { void off.then((dispose) => dispose()); };
   }, []);
+  useEffect(() => {
+    if (!supportsScreenshot) return;
+    const off = listen<ScreenshotEvent>("sololab://screenshot", ({ payload }) => {
+      if ((payload.phase === "error" || payload.phase === "permission") && payload.message) {
+        setNotice({ text: payload.message, undo: [], error: true });
+      }
+    });
+    return () => { void off.then((dispose) => dispose()); };
+  }, []);
+  function handleScreenshot() {
+    void startScreenshot().catch((error) => {
+      setNotice({ text: String(error), undo: [], error: true });
+    });
+  }
   const [notice, setNotice] = useState<{
     text: string;
     undo: string[];
@@ -101,6 +120,7 @@ export function App() {
           syncing={wb.syncing}
           syncError={wb.syncError}
           onSettings={() => openSettings("appearance")}
+          onScreenshot={supportsScreenshot ? handleScreenshot : undefined}
           settingsNav={
             settings ? (
               <SettingsSidebar

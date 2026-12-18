@@ -4,6 +4,7 @@ import {
   useEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type CSSProperties,
   type FormEvent,
   type ReactNode,
@@ -11,6 +12,7 @@ import {
 import {
   ArchiveIcon,
   ChevronRightIcon,
+  ScissorsIcon,
   SettingsIcon,
   FolderIcon,
   FolderOpenIcon,
@@ -33,13 +35,17 @@ import {
   Trash2Icon,
 } from "lucide-react";
 import {
+  binding,
   Button,
   CliBrandLogo,
   DropdownMenu,
   DropdownMenuContent,
   ActionMenu,
+  formatKeys,
+  getKeys,
   MenuItems,
   NativeMenuContext,
+  subscribeKeys,
   type MenuEntry,
   DropdownMenuTrigger,
   Input,
@@ -72,6 +78,7 @@ export interface SidebarProps {
   syncing: boolean;
   syncError: string;
   onSettings: () => void;
+  onScreenshot?: () => void;
   settingsNav?: ReactNode;
 }
 
@@ -154,8 +161,10 @@ export function Sidebar({
   syncing,
   syncError,
   onSettings,
+  onScreenshot,
   settingsNav,
 }: SidebarProps) {
+  const shortcutKeys = useSyncExternalStore(subscribeKeys, getKeys);
   const [showPathInput, setShowPathInput] = useState(false);
   const [manualPath, setManualPath] = useState("");
 
@@ -696,16 +705,35 @@ export function Sidebar({
           </ScrollShadow>
         </div>
         {!inSettings && (
-          <button
-            onClick={onSettings}
-            className="mt-3 flex h-[34px] shrink-0 cursor-pointer items-center gap-[9px] rounded-lg px-2.5 text-[13px] font-medium hover:bg-oreo-subtle"
-          >
-            <SettingsIcon
-              className="size-4 text-oreo-secondary"
-              strokeWidth={1.75}
-            />
-            设置
-          </button>
+          <div className="mt-3 flex shrink-0 items-center gap-1">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              className="size-8 rounded-lg text-oreo-secondary hover:bg-oreo-subtle hover:text-foreground"
+              aria-label="设置"
+              title="设置"
+              onClick={onSettings}
+            >
+              <SettingsIcon className="size-4" strokeWidth={1.75} />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              className="size-8 rounded-lg text-oreo-secondary hover:bg-oreo-subtle hover:text-foreground"
+              aria-label="截屏"
+              title={
+                onScreenshot
+                  ? `截屏 (${formatKeys(binding("screenshot", shortcutKeys))})`
+                  : "当前平台暂不支持截屏"
+              }
+              disabled={!onScreenshot}
+              onClick={onScreenshot}
+            >
+              <ScissorsIcon className="size-4" strokeWidth={1.75} />
+            </Button>
+          </div>
         )}
         {handle}
       </aside>

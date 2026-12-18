@@ -4,6 +4,8 @@ pub mod commands;
 mod fullscreen;
 mod message_image;
 mod project_context;
+#[cfg(target_os = "macos")]
+mod screenshot;
 mod terminal;
 mod usage;
 #[cfg(target_os = "macos")]
@@ -61,7 +63,10 @@ pub fn run() {
         .on_window_event(|window, event| {
             if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
                 #[cfg(target_os = "macos")]
-                let _ = window.run_on_main_thread(voice::reset_composer);
+                let _ = window.run_on_main_thread(|| {
+                    voice::reset_composer();
+                    screenshot::reset();
+                });
                 if let Some(panel) = window.get_webview_window("usage") {
                     let _ = panel.destroy();
                 }
@@ -73,7 +78,10 @@ pub fn run() {
             {
                 webview.state::<terminal::Terminals>().close_all();
                 #[cfg(target_os = "macos")]
-                let _ = webview.run_on_main_thread(voice::reset_composer);
+                let _ = webview.run_on_main_thread(|| {
+                    voice::reset_composer();
+                    screenshot::reset();
+                });
                 let _ = webview.run_on_main_thread(browser::close_all);
             }
         })
@@ -94,6 +102,8 @@ pub fn run() {
             }
             #[cfg(target_os = "macos")]
             voice::install(app.handle());
+            #[cfg(target_os = "macos")]
+            screenshot::install(app.handle());
             #[cfg(target_os = "macos")]
             if let Err(error) = usage_tray::setup(app) {
                 tracing::warn!(%error, "Could not create usage tray");
@@ -123,6 +133,8 @@ pub fn run() {
             commands::title_bar_double_click,
             #[cfg(target_os = "macos")]
             voice::voice,
+            #[cfg(target_os = "macos")]
+            screenshot::screenshot,
             usage::read_usage,
             usage::open_usage_settings,
             usage::hide_usage_panel,
@@ -167,6 +179,8 @@ pub fn run() {
         .expect("error while building Sololab desktop application")
         .run(move |app_handle, event| {
             if let tauri::RunEvent::Exit = event {
+                #[cfg(target_os = "macos")]
+                screenshot::close_pins();
                 browser::close_all();
                 app_handle.state::<terminal::Terminals>().close_all();
                 let mgr = Arc::clone(&session_mgr_for_exit);

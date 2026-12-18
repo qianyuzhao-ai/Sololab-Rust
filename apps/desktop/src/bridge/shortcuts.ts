@@ -1,6 +1,12 @@
 import { listen } from "@tauri-apps/api/event";
 import { binding, formatKeys, getKeys, saveKeys, type Bindings } from "@sololab/ui";
+import { screenshotAction, supportsScreenshot } from "./screenshot";
 import { supportsVoice, voiceAction } from "./voice";
+
+async function syncScreenshot(keys: Bindings) {
+  const result = await screenshotAction("binding", binding("screenshot", keys));
+  if (result < 0) throw new Error("截屏快捷键不可用，请检查系统快捷键或其他应用");
+}
 
 async function syncVoice(keys: Bindings) {
   const cancel = binding("cancelVoice", keys);
@@ -54,6 +60,9 @@ function resolveShortcutTarget(): ShortcutTarget | null {
 let activeShortcutSession: { id: string; target: ShortcutTarget } | null = null;
 
 export function initializeShortcuts() {
+  if (supportsScreenshot) {
+    void syncScreenshot(getKeys()).catch(error => console.warn(error.message));
+  }
   if (!supportsVoice) return;
   const ready = listen<{ id: string; phase: string; text: string }>("sololab://voice", ({ payload }) => {
     if (payload.phase === "composerShortcut") {
@@ -100,13 +109,24 @@ export function initializeShortcuts() {
 
 export async function applyShortcuts(keys: Bindings) {
   const previous = getKeys();
-  const changed = supportsVoice && (binding("dictate", keys) !== binding("dictate") ||
+  const voiceChanged = supportsVoice && (binding("dictate", keys) !== binding("dictate") ||
     binding("cancelVoice", keys) !== binding("cancelVoice"));
-  if (changed) await syncVoice(keys);
+  const screenshotChanged = supportsScreenshot &&
+    binding("screenshot", keys) !== binding("screenshot");
+  if (voiceChanged) await syncVoice(keys);
+  if (screenshotChanged) {
+    try {
+      await syncScreenshot(keys);
+    } catch (error) {
+      if (voiceChanged) await syncVoice(previous).catch(() => {});
+      throw error;
+    }
+  }
   try {
     saveKeys(keys);
   } catch {
-    if (changed) await syncVoice(previous);
+    if (voiceChanged) await syncVoice(previous).catch(() => {});
+    if (screenshotChanged) await syncScreenshot(previous).catch(() => {});
     throw new Error("无法保存快捷键，请检查本地存储");
   }
 }
