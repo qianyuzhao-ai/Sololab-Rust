@@ -60,6 +60,7 @@ pub fn run() {
         .manage(host_state)
         .manage(usage::Cache::default())
         .manage(terminal::Terminals::default())
+        .manage(browser::AgentBrowserManager::default())
         .on_window_event(|window, event| {
             if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
                 #[cfg(target_os = "macos")]
@@ -82,7 +83,9 @@ pub fn run() {
                     voice::reset_composer();
                     screenshot::reset();
                 });
-                let _ = webview.run_on_main_thread(browser::close_all);
+                webview
+                    .state::<browser::AgentBrowserManager>()
+                    .detach_all_streams();
             }
         })
         .setup(move |app| {
@@ -140,7 +143,13 @@ pub fn run() {
             usage::read_usage,
             usage::open_usage_settings,
             usage::hide_usage_panel,
-            browser::browser_action,
+            browser::browser_env_status,
+            browser::browser_install,
+            browser::browser_resolve_session,
+            browser::browser_attach,
+            browser::browser_detach,
+            browser::browser_input,
+            browser::browser_command,
             terminal::open_terminal,
             terminal::read_terminal,
             terminal::write_terminal,
@@ -183,10 +192,11 @@ pub fn run() {
             if let tauri::RunEvent::Exit = event {
                 #[cfg(target_os = "macos")]
                 screenshot::close_pins();
-                browser::close_all();
                 app_handle.state::<terminal::Terminals>().close_all();
+                let browser_mgr = app_handle.state::<browser::AgentBrowserManager>();
                 let mgr = Arc::clone(&session_mgr_for_exit);
                 tauri::async_runtime::block_on(async move {
+                    browser_mgr.close_all_sessions().await;
                     mgr.shutdown_all().await;
                 });
             }

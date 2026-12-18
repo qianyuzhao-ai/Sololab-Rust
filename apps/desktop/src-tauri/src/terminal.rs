@@ -124,9 +124,9 @@ pub fn open_terminal(
     cols: u16,
     rows: u16,
 ) -> Result<String, String> {
-    let cwd = match workspace_id {
-        Some(id) => PathBuf::from(
-            state
+    let (cwd, workspace_root) = match workspace_id {
+        Some(id) => {
+            let root = state
                 .store
                 .lock()
                 .map_err(|_| "无法读取项目")?
@@ -134,9 +134,10 @@ pub fn open_terminal(
                 .into_iter()
                 .find(|w| w.id == id)
                 .ok_or("项目已被移除")?
-                .root_path,
-        ),
-        None => dirs::home_dir().ok_or("无法找到主目录")?,
+                .root_path;
+            (PathBuf::from(&root), Some(root))
+        }
+        None => (dirs::home_dir().ok_or("无法找到主目录")?, None),
     };
     if !cwd.is_dir() {
         return Err("终端工作目录不存在".into());
@@ -146,6 +147,10 @@ pub fn open_terminal(
     command.env("PWD", &cwd);
     command.env("TERM", "xterm-256color");
     command.env("COLORTERM", "truecolor");
+    command.env(
+        sololab_env::browser::AGENT_BROWSER_SESSION_ENV,
+        sololab_env::browser::workspace_browser_session(workspace_root.as_deref()),
+    );
     let session = Session::spawn(command, size(cols, rows))?;
     let id = uuid::Uuid::new_v4().to_string();
     terminals.0.lock().unwrap().insert(id.clone(), session);

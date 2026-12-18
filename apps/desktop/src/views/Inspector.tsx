@@ -31,9 +31,9 @@ import { usePaneWidth } from "./usePaneWidth";
 const TerminalPane = lazy(() => import("./TerminalPane"));
 
 interface ContentProps {
-  browserObscured: boolean;
+  activeWorkspaceId: string | null;
+  activeWorkspaceName: string | null;
   onBrowserTitle: (id: number, title: string) => void;
-  onOpenBrowser: (url: string) => void;
   onSelectView: (view: InspectorView) => void;
   pendingPermissions: PendingPermissionRequest[];
   fileChanges: FileChangeRecord[];
@@ -202,9 +202,9 @@ export function Inspector({
 function InspectorContent({
   active,
   item,
-  browserObscured,
+  activeWorkspaceId,
+  activeWorkspaceName,
   onBrowserTitle,
-  onOpenBrowser,
   onSelectView,
   pendingPermissions,
   fileChanges,
@@ -424,10 +424,11 @@ function InspectorContent({
       ) : tab === "browser" ? (
         <BrowserPane
           id={item.id}
-          active={active && !browserObscured}
+          active={active}
           initialUrl={item.browserUrl ?? submittedUrl}
+          workspaceId={activeWorkspaceId}
+          workspaceName={activeWorkspaceName}
           onTitle={onBrowserTitle}
-          onOpenTab={onOpenBrowser}
         />
       ) : (
         <div className="flex flex-col gap-3 p-4">

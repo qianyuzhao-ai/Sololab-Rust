@@ -1,3 +1,4 @@
+pub mod browser;
 pub mod detector;
 pub mod installer;
 pub mod shell_path;
@@ -16,8 +17,11 @@ mod tests {
     #[test]
     fn extracts_login_shell_path_ignoring_banner_noise() {
         let noisy_output = "Welcome to zsh!\n[mise] activated\n__SOLOLAB_PATH_START__/Users/test/.local/bin:/opt/homebrew/bin:/usr/bin__SOLOLAB_PATH_END__\nbye";
-        let extracted =
-            extract_between_markers(noisy_output, "__SOLOLAB_PATH_START__", "__SOLOLAB_PATH_END__");
+        let extracted = extract_between_markers(
+            noisy_output,
+            "__SOLOLAB_PATH_START__",
+            "__SOLOLAB_PATH_END__",
+        );
         assert_eq!(
             extracted,
             Some("/Users/test/.local/bin:/opt/homebrew/bin:/usr/bin")
@@ -35,6 +39,7 @@ mod tests {
     fn enforces_adapter_package_allowlist() {
         assert!(is_allowed_adapter_package("@agentclientprotocol/codex-acp"));
         assert!(is_allowed_adapter_package("pi-acp"));
+        assert!(is_allowed_adapter_package("agent-browser"));
         assert!(!is_allowed_adapter_package("malicious-pkg; rm -rf /"));
     }
 
@@ -74,16 +79,16 @@ mod tests {
     #[tokio::test]
     async fn e2e_real_acp_initialize_and_session_new_lifecycle() {
         let agents = detect_all_agents(&[]).await;
-        let temp_ws = std::env::temp_dir().join(format!(
-            "sololab-e2e-ws-{}",
-            std::process::id()
-        ));
+        let temp_ws = std::env::temp_dir().join(format!("sololab-e2e-ws-{}", std::process::id()));
         tokio::fs::create_dir_all(&temp_ws).await.unwrap();
 
         let mgr = AcpSessionManager::new(build_acp_child_env());
 
         for provider in [AgentProviderId::Agy, AgentProviderId::Grok] {
-            let Some(agent) = agents.iter().find(|a| a.provider == provider && a.acp_ready) else {
+            let Some(agent) = agents
+                .iter()
+                .find(|a| a.provider == provider && a.acp_ready)
+            else {
                 continue;
             };
 

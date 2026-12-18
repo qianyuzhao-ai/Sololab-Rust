@@ -199,9 +199,9 @@ export function App() {
           />
 
           <Inspector
-            browserObscured={!!settings || doctorOpen || !!renaming || !!dialogProject}
+            activeWorkspaceId={wb.activeWorkspaceId}
+            activeWorkspaceName={wb.activeWorkspace?.name ?? null}
             onBrowserTitle={wb.setBrowserTitle}
-            onOpenBrowser={wb.openBrowserTab}
             fileChanges={wb.activeSession?.fileChanges ?? []}
             activeTabId={wb.activeInspectorTabId}
             tabs={wb.inspectorTabs}

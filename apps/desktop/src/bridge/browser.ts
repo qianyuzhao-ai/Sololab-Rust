@@ -1,33 +1,162 @@
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 
-export interface BrowserStatus {
-  url: string;
-  title: string;
-  back: boolean;
-  forward: boolean;
-  loading: boolean;
-  popup: string | null;
-  notice: string | null;
+export interface AgentBrowserEnvStatus {
+  installed: boolean;
+  binaryPath: string | null;
+  version: string | null;
+  installSource: "isolated" | "global" | null;
+  chromeReady: boolean;
+  ffmpegAvailable: boolean;
+  diagnosticMessage: string | null;
 }
 
-type BrowserAction =
+export interface BrowserTabInfo {
+  id: string;
+  label: string | null;
+  url: string;
+  title: string;
+  active: boolean;
+}
+
+export interface FrameMetadata {
+  deviceWidth: number;
+  deviceHeight: number;
+  pageScaleFactor: number;
+  offsetTop: number;
+  scrollOffsetX: number;
+  scrollOffsetY: number;
+  timestamp: number;
+}
+
+export interface ViewportSpec {
+  width: number;
+  height: number;
+  scale?: number;
+}
+
+export interface BrowserAttachResult {
+  sessionName: string;
+  streamPort: number;
+  url: string;
+  title: string;
+  tabs: BrowserTabInfo[];
+}
+
+export interface BrowserCommandResult {
+  url: string | null;
+  title: string | null;
+  tabs: BrowserTabInfo[] | null;
+  notice: string | null;
+  matched: boolean | null;
+}
+
+export type BrowserStreamEvent =
+  | { type: "frame"; seq: number; data: string; metadata: FrameMetadata }
+  | { type: "url"; url: string; timestamp: number }
+  | {
+      type: "status";
+      connected: boolean;
+      screencasting: boolean;
+      viewportWidth: number;
+      viewportHeight: number;
+    }
+  | { type: "command"; id: string; action: string; params: unknown; timestamp: number }
+  | {
+      type: "result";
+      id: string;
+      action: string;
+      success: boolean;
+      durationMs: number;
+      timestamp: number;
+    }
+  | { type: "console"; level: string; text: string; timestamp: number }
+  | { type: "error"; message: string }
+  | { type: "disconnected"; reason: string };
+
+export type BrowserInput =
+  | {
+      type: "mouse";
+      eventType: "mousePressed" | "mouseReleased" | "mouseMoved" | "mouseWheel";
+      x: number;
+      y: number;
+      button?: "left" | "middle" | "right";
+      clickCount?: number;
+      deltaX?: number;
+      deltaY?: number;
+      modifiers?: number;
+    }
+  | {
+      type: "keyboard";
+      eventType: "keyDown" | "keyUp" | "char";
+      key?: string;
+      code?: string;
+      text?: string;
+      modifiers?: number;
+    }
+  | { type: "ack"; seq: number }
+  | { type: "config"; maxFps?: number; pacing?: "ack" | "push" };
+
+export type BrowserCommand =
   | { type: "navigate"; url: string }
-  | { type: "show"; bounds: { x: number; y: number; width: number; height: number } }
+  | { type: "back" }
+  | { type: "forward" }
+  | { type: "reload" }
+  | { type: "setViewport"; width: number; height: number; scale?: number }
+  | { type: "listTabs" }
+  | { type: "newTab"; url?: string }
+  | { type: "switchTab"; target: string }
+  | { type: "closeTab"; target?: string }
+  | { type: "getInfo" }
   | { type: "find"; text: string; backwards: boolean }
   | { type: "zoom"; factor: number }
-  | { type: "hide" | "close" | "status" | "back" | "forward" | "reload" | "stop" | "print" };
+  | { type: "exportPdf" }
+  | { type: "closeSession" };
 
-// Keep layout, navigation and disposal in order, including React's development remount.
-export function createBrowserClient(id: number) {
-  let queue = Promise.resolve();
-  return (action: BrowserAction) => {
-    const result = queue.then(() => invoke<BrowserStatus | null>("browser_action", { id, action }));
-    queue = result.then(
-      () => {},
-      () => {},
-    );
-    return result;
-  };
+export function getBrowserEnvStatus(): Promise<AgentBrowserEnvStatus> {
+  return invoke<AgentBrowserEnvStatus>("browser_env_status");
+}
+
+export function installAgentBrowser(installChrome: boolean): Promise<AgentBrowserEnvStatus> {
+  return invoke<AgentBrowserEnvStatus>("browser_install", { installChrome });
+}
+
+export function resolveWorkspaceBrowserSession(
+  workspaceId: string | null,
+): Promise<string> {
+  return invoke<string>("browser_resolve_session", { workspaceId });
+}
+
+export function attachBrowserStream(
+  tabId: number,
+  sessionName: string,
+  initialUrl: string | null,
+  viewport: ViewportSpec | null,
+  onEvent: (event: BrowserStreamEvent) => void,
+): Promise<BrowserAttachResult> {
+  const channel = new Channel<BrowserStreamEvent>();
+  channel.onmessage = onEvent;
+  return invoke<BrowserAttachResult>("browser_attach", {
+    tabId,
+    sessionName,
+    initialUrl,
+    viewport,
+    onEvent: channel,
+  });
+}
+
+export function detachBrowserStream(tabId: number): Promise<void> {
+  return invoke<void>("browser_detach", { tabId });
+}
+
+export function sendBrowserInput(tabId: number, input: BrowserInput): Promise<void> {
+  return invoke<void>("browser_input", { tabId, input });
+}
+
+export function runBrowserCommand(
+  sessionName: string,
+  command: BrowserCommand,
+): Promise<BrowserCommandResult> {
+  return invoke<BrowserCommandResult>("browser_command", { sessionName, command });
 }
 
 export function browserAddress(input: string): string {

@@ -25,7 +25,8 @@ tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 tauri = { version = "2", features = ["macos-private-api", "tray-icon"] }
-wry = "0.58"
+futures-util = "0.3"
+tokio-tungstenite = "0.26"
 portable-pty = "0.9"
 dirs.workspace = true
 
@@ -35,6 +36,5 @@ nix = { version = "0.28", features = ["signal"] }
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6"
 objc2 = "0.6"
-objc2-web-kit = { version = "0.3", default-features = false, features = ["WKFindConfiguration", "WKFindResult", "WKWebView", "block2", "objc2-app-kit"] }
 objc2-app-kit = { version = "0.3", default-features = false, features = ["NSAppearance", "NSResponder", "NSWindow", "NSPanel", "NSColor", "NSSavePanel", "NSScreen", "NSStatusItem", "NSStatusBarButton", "NSButton", "NSControl", "NSView", "NSEvent"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["NSUserDefaults", "NSNotification", "NSOperation", "NSString", "block2"] }

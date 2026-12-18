@@ -210,8 +210,21 @@ pub async fn load_acp_session(
     if !workspace_root.is_absolute() || !workspace_root.is_dir() {
         return Err(format!("原会话工作目录不可用：{cwd}"));
     }
+    let normalized_cwd = cwd.trim_end_matches('/');
+    let matched_workspace_root = state.store.lock().ok().and_then(|store| {
+        store
+            .list_workspaces()
+            .into_iter()
+            .find(|w| w.root_path.trim_end_matches('/') == normalized_cwd)
+            .map(|w| w.root_path)
+    });
+    let mut extra_env = HashMap::new();
+    extra_env.insert(
+        sololab_env::browser::AGENT_BROWSER_SESSION_ENV.to_string(),
+        sololab_env::browser::workspace_browser_session(matched_workspace_root.as_deref()),
+    );
     let agent = builtin_agent(&provider)?;
-    let transport = build_transport_for_agent(&agent, Some(cwd), HashMap::new())?;
+    let transport = build_transport_for_agent(&agent, Some(cwd), extra_env)?;
     let request = StartSessionRequest {
         workbench_session_id: Some(session_id),
         provider,
@@ -393,7 +406,7 @@ pub async fn start_acp_session(
         builtin_agent(&provider)?
     };
 
-    let extra_env = match &provider {
+    let mut extra_env = match &provider {
         AgentProviderId::Custom(id) => custom_agents
             .into_iter()
             .find(|c| &c.id == id)
@@ -401,6 +414,12 @@ pub async fn start_acp_session(
             .unwrap_or_default(),
         _ => HashMap::new(),
     };
+    let browser_session = sololab_env::browser::workspace_browser_session(
+        workspace_id.as_ref().map(|_| workspace_root.as_str()),
+    );
+    extra_env
+        .entry(sololab_env::browser::AGENT_BROWSER_SESSION_ENV.to_string())
+        .or_insert(browser_session);
 
     let transport =
         build_transport_for_agent(&agent_status, Some(workspace_root.clone()), extra_env)?;
