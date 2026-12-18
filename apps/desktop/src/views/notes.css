@@ -1,0 +1,32 @@
+.sl-note > input {
+  padding-inline: 54px;
+}
+
+.sl-note .bn-container {
+  --bn-editor-font-family: inherit;
+  --bn-editor-background: var(--oreo-bg-base);
+  --bn-editor-color: var(--foreground);
+  --bn-side-menu-icon-color: var(--oreo-text-tertiary);
+}
+
+.sl-note .bn-editor {
+  background: transparent;
+  color: var(--foreground);
+  padding-inline: 54px;
+  font-size: 16px;
+  line-height: 1.75;
+}
+
+.sl-note .bn-editor [data-content-type="heading"] {
+  --level: 1.8em;
+  line-height: 1.35;
+  padding-top: 20px;
+}
+
+.sl-note .bn-editor [data-content-type="heading"][data-level="2"] {
+  --level: 1.5em;
+}
+
+.sl-note .bn-editor [data-content-type="heading"][data-level="3"] {
+  --level: 1.25em;
+}

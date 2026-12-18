@@ -67,6 +67,8 @@ export interface SidebarProps {
   onArchive: (ids: string[]) => void;
   activeSessionId: string | null;
   onStartNewChat: () => void;
+  notesNav?: ReactNode;
+  onOpenNotes: () => void;
   onOpenBrowser: () => void;
   onPickWorkspace: () => void;
   onAddWorkspacePath: (path: string) => Promise<unknown>;
@@ -151,6 +153,8 @@ export function Sidebar({
   onArchive,
   activeSessionId,
   onStartNewChat,
+  notesNav,
+  onOpenNotes,
   onOpenBrowser,
   onPickWorkspace,
   onAddWorkspacePath,
@@ -549,24 +553,26 @@ export function Sidebar({
                 <span>新聊天</span>
               </span>
             </button>
-            {[
-              { label: "笔记", Icon: NotebookPenIcon },
-              { label: "画布", Icon: ShapesIcon },
-            ].map(({ label, Icon }) => (
-              <button
-                key={label}
-                type="button"
-                disabled
-                className="flex h-[34px] w-full cursor-default items-center gap-[9px] px-2.5 text-[13px] font-medium text-oreo-tertiary"
-              >
-                <Icon
-                  className="size-[15px]"
-                  strokeWidth={1.75}
-                  aria-hidden="true"
-                />
-                {label}
-              </button>
-            ))}
+            <button
+              type="button"
+              aria-current={notesNav ? "page" : undefined}
+              onClick={onOpenNotes}
+              className={cn(
+                "flex h-[34px] w-full cursor-pointer items-center gap-[9px] rounded-oreo-control px-2.5 text-[13px] font-medium hover:bg-oreo-hover focus-visible:bg-oreo-hover",
+                notesNav && "bg-oreo-subtle",
+              )}
+            >
+              <NotebookPenIcon className="size-[15px]" strokeWidth={1.75} />
+              笔记
+            </button>
+            <button
+              type="button"
+              disabled
+              className="flex h-[34px] w-full cursor-default items-center gap-[9px] px-2.5 text-[13px] font-medium text-oreo-tertiary"
+            >
+              <ShapesIcon className="size-[15px]" strokeWidth={1.75} />
+              画布
+            </button>
             <button
               className="flex h-[34px] w-full cursor-pointer items-center justify-between rounded-oreo-control px-2.5 text-[13px] font-medium text-foreground transition-colors hover:bg-oreo-hover focus-visible:bg-oreo-hover"
               onClick={onOpenBrowser}
@@ -579,7 +585,7 @@ export function Sidebar({
             </button>
           </nav>
 
-          <ScrollShadow
+          {notesNav ?? <ScrollShadow
             className="sl-code-scroll flex-1 pr-3"
             contentClassName="flex flex-col gap-4"
           >
@@ -713,7 +719,7 @@ export function Sidebar({
                   </span>
                 ))}
             </section>
-          </ScrollShadow>
+          </ScrollShadow>}
         </div>
         {!inSettings && (
           <div className="mt-3 flex shrink-0 items-center gap-1">

@@ -404,3 +404,14 @@ export type WorkbenchEvent =
       type: "session_closed";
       sessionId: string;
     };
+
+export interface NotePage<Block = unknown> {
+  id: string;
+  title: string;
+  parentId: string | null;
+  createdAt: number;
+  updatedAt: number;
+  deletedAt: number | null;
+  favorite: boolean;
+  blocks: Block[];
+}

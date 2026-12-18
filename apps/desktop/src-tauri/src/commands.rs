@@ -671,3 +671,28 @@ pub fn title_bar_double_click(window: tauri::WebviewWindow) -> tauri::Result<()>
     }
     Ok(())
 }
+
+#[tauri::command]
+pub async fn list_notes(
+    state: State<'_, DesktopHostState>,
+) -> Result<Vec<sololab_storage::notes::Note>, String> {
+    state
+        .store
+        .lock()
+        .map_err(|e| e.to_string())?
+        .list_notes()
+        .map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+pub async fn save_note(
+    state: State<'_, DesktopHostState>,
+    note: sololab_storage::notes::Note,
+) -> Result<(), String> {
+    state
+        .store
+        .lock()
+        .map_err(|e| e.to_string())?
+        .save_note(&note)
+        .map_err(|e| format!("{e:#}"))
+}
