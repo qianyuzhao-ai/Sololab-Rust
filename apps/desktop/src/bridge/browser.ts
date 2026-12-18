@@ -34,12 +34,49 @@ export interface ViewportSpec {
   scale?: number;
 }
 
+export interface BrowserScreenshotPayload {
+  data: string;
+  mimeType: string;
+  size: number;
+  fileName: string;
+}
+
+export interface BrowserRecordingState {
+  active: boolean;
+  path: string | null;
+}
+
+export interface A11yViolationItem {
+  id: string;
+  impact: string;
+  help: string;
+  description: string;
+  nodesCount: number;
+  targets: string[];
+}
+
+export interface BrowserA11yReport {
+  violations: A11yViolationItem[];
+  incompleteCount: number;
+  raw: string | null;
+}
+
+export interface BrowserVitalsReport {
+  lcpMs: number | null;
+  cls: number | null;
+  ttfbMs: number | null;
+  fcpMs: number | null;
+  inpMs: number | null;
+  raw: string | null;
+}
+
 export interface BrowserAttachResult {
   sessionName: string;
   streamPort: number;
   url: string;
   title: string;
   tabs: BrowserTabInfo[];
+  recording: BrowserRecordingState;
 }
 
 export interface BrowserCommandResult {
@@ -48,6 +85,12 @@ export interface BrowserCommandResult {
   tabs: BrowserTabInfo[] | null;
   notice: string | null;
   matched: boolean | null;
+  snapshot: string | null;
+  errors: string[] | null;
+  screenshot: BrowserScreenshotPayload | null;
+  recording: BrowserRecordingState | null;
+  a11y: BrowserA11yReport | null;
+  vitals: BrowserVitalsReport | null;
 }
 
 export type BrowserStreamEvent =
@@ -110,7 +153,16 @@ export type BrowserCommand =
   | { type: "find"; text: string; backwards: boolean }
   | { type: "zoom"; factor: number }
   | { type: "exportPdf" }
-  | { type: "closeSession" };
+  | { type: "closeSession" }
+  | { type: "snapshot"; interactive: boolean; compact: boolean }
+  | { type: "highlight"; selector: string }
+  | { type: "getErrors"; clear: boolean }
+  | { type: "clearConsole" }
+  | { type: "screenshot"; fullPage: boolean }
+  | { type: "recordStart" }
+  | { type: "recordStop" }
+  | { type: "auditA11y" }
+  | { type: "inspectVitals" };
 
 export function getBrowserEnvStatus(): Promise<AgentBrowserEnvStatus> {
   return invoke<AgentBrowserEnvStatus>("browser_env_status");

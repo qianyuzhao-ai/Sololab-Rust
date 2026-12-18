@@ -1,5 +1,5 @@
 import { startVoice, supportsVoice } from "../bridge/voice";
-import { useCallback } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { isTauriRuntime, readMessageImage } from "../bridge/tauriBridge";
 import { useComposer } from "./useComposer";
 import {
@@ -68,6 +68,11 @@ export interface SessionStageProps {
   onJumpToDiff: (filePath: string, changeId?: string | null) => void;
   onOpenTerminalInInspector: (terminalId: string) => void;
   onToggleInspector: () => void;
+  composerInsert?: {
+    seq: number;
+    text?: string;
+    attachments?: PromptAttachment[];
+  } | null;
 }
 
 export function SessionStage({
@@ -99,6 +104,7 @@ export function SessionStage({
   onJumpToDiff,
   onOpenTerminalInInspector,
   onToggleInspector,
+  composerInsert,
 }: SessionStageProps) {
   const sessionId = activeSession?.id ?? "";
   const loadImage = useCallback(
@@ -111,6 +117,13 @@ export function SessionStage({
     (d, onTarget) => onSendPrompt(d.text, d.files, onTarget),
     onCancelTurn,
   );
+
+  const lastInsertSeq = useRef(0);
+  useEffect(() => {
+    if (!composerInsert || composerInsert.seq === lastInsertSeq.current) return;
+    lastInsertSeq.current = composerInsert.seq;
+    composer.insert(composerInsert);
+  }, [composer, composerInsert]);
 
   const effectiveProvider = activeSession?.provider ?? options.provider;
   const effectiveEffort =

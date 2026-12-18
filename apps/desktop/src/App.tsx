@@ -1,5 +1,6 @@
 import { listen } from "@tauri-apps/api/event";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import type { PromptAttachment } from "@sololab/shared-types";
 import { NativeMenuContext } from "@sololab/ui";
 import {
   SettingsContent,
@@ -32,6 +33,17 @@ export function App() {
     workspaceId: string;
   }>();
   const [doctorOpen, setDoctorOpen] = useState(false);
+  const [composerInsert, setComposerInsert] = useState<{
+    seq: number;
+    text?: string;
+    attachments?: PromptAttachment[];
+  } | null>(null);
+  const handleInsertIntoChat = useCallback(
+    (payload: { text?: string; attachments?: PromptAttachment[] }) => {
+      setComposerInsert((prev) => ({ seq: (prev?.seq ?? 0) + 1, ...payload }));
+    },
+    [],
+  );
   const dialogProject = projectDialog
     ? wb.workspaces.find((ws) => ws.id === projectDialog.workspaceId)
     : undefined;
@@ -196,12 +208,14 @@ export function App() {
             onToggleInspector={() => wb.setInspectorOpen(!wb.inspectorOpen)}
             options={wb.options}
             totalPendingPermissions={wb.allPendingPermissions.length}
+            composerInsert={composerInsert}
           />
 
           <Inspector
             activeWorkspaceId={wb.activeWorkspaceId}
             activeWorkspaceName={wb.activeWorkspace?.name ?? null}
             onBrowserTitle={wb.setBrowserTitle}
+            onInsertIntoChat={handleInsertIntoChat}
             fileChanges={wb.activeSession?.fileChanges ?? []}
             activeTabId={wb.activeInspectorTabId}
             tabs={wb.inspectorTabs}

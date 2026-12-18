@@ -7,6 +7,7 @@ import {
   ArrowUpIcon,
   BookMarkedIcon,
   BotIcon,
+  CameraIcon,
   CopyIcon,
   DownloadIcon,
   FileDownIcon,
@@ -16,17 +17,23 @@ import {
   Loader2Icon,
   MinusIcon,
   MoreHorizontalIcon,
+  PanelBottomCloseIcon,
+  PanelBottomOpenIcon,
   PlusIcon,
   PowerOffIcon,
   RefreshCwIcon,
+  ScanTextIcon,
   SearchIcon,
+  SquareIcon,
   StarIcon,
+  VideoIcon,
   WifiOffIcon,
   XIcon,
   type LucideIcon,
 } from "lucide-react";
 import { Button, cn } from "@sololab/ui";
 import { isTauriRuntime } from "../bridge/tauriBridge";
+import { BrowserDevDrawer, type DevDrawerTab } from "./BrowserDevDrawer";
 import { useBrowser, type BrowserProps } from "./useBrowser";
 
 interface Bookmark {
@@ -97,6 +104,8 @@ export function BrowserPane(props: BrowserProps) {
   const [bookmarks, setBookmarks] = useState(readBookmarks);
   const [finding, setFinding] = useState(false);
   const [query, setQuery] = useState("");
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerTab, setDrawerTab] = useState<DevDrawerTab>("activity");
   const address = useRef<HTMLInputElement>(null);
   const browser = useBrowser(props, menu);
   const { url, title, connected, connecting, env, envLoading, envReady, zoom, changeZoom } = browser;
@@ -104,6 +113,9 @@ export function BrowserPane(props: BrowserProps) {
   const saved = !!displayUrl && bookmarks.some((item) => item.url === displayUrl);
   const entries = list === "bookmarks" ? bookmarks : browser.history;
   const ready = !!displayUrl && connected && !browser.error;
+  const issueCount =
+    browser.pageErrors.length +
+    browser.consoleLogs.filter((l) => l.level === "error" || l.level === "warning").length;
 
   useEffect(() => {
     if (!props.active) return;
@@ -295,20 +307,25 @@ export function BrowserPane(props: BrowserProps) {
             </button>
           </div>
 
-          <div className="flex shrink-0 items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-1">
             {browser.activeAgentAction ? (
-              <span
-                className="inline-flex items-center gap-1 rounded-full bg-oreo-elevated px-2 py-0.5 font-mono text-[10.5px] text-foreground"
-                title={`Agent 正在执行 ${browser.activeAgentAction}`}
+              <button
+                type="button"
+                className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-oreo-elevated px-2 py-0.5 font-mono text-[10.5px] text-foreground"
+                title={`Agent 正在执行 ${browser.activeAgentAction}（点击查看操作流）`}
+                onClick={() => {
+                  setDrawerTab("activity");
+                  setDrawerOpen(true);
+                }}
               >
                 <BotIcon className="size-3 animate-pulse text-status-info" />
                 {browser.activeAgentAction}
-              </span>
+              </button>
             ) : (
               <button
                 type="button"
                 title={`AGENT_BROWSER_SESSION=${browser.sessionName}（点击复制）`}
-                className="inline-flex items-center gap-1.5 rounded-full px-1.5 py-0.5 text-[11px] text-oreo-secondary transition-colors hover:bg-oreo-hover hover:text-foreground"
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-1.5 py-0.5 text-[11px] text-oreo-secondary transition-colors hover:bg-oreo-hover hover:text-foreground"
                 onClick={async () => {
                   if (!browser.sessionName) return;
                   try {
@@ -329,9 +346,84 @@ export function BrowserPane(props: BrowserProps) {
                         : "bg-oreo-tertiary",
                   )}
                 />
-                <span className="max-w-28 truncate">{sessionScopeLabel}</span>
+                <span className="max-w-24 truncate">{sessionScopeLabel}</span>
               </button>
             )}
+
+            <button
+              type="button"
+              aria-label="截图插入对话"
+              title="截图插入对话（按住 Shift 截取整页）"
+              disabled={!connected || browser.capturingScreenshot}
+              className="inline-flex size-6 cursor-pointer items-center justify-center rounded text-oreo-secondary hover:bg-oreo-hover hover:text-foreground disabled:opacity-40"
+              onClick={(event) => void browser.captureScreenshotToChat(event.shiftKey)}
+            >
+              {browser.capturingScreenshot ? (
+                <Loader2Icon className="size-3.5 animate-spin" />
+              ) : (
+                <CameraIcon className="size-3.5" strokeWidth={1.8} />
+              )}
+            </button>
+
+            <button
+              type="button"
+              aria-label="页面快照插入对话"
+              title="抓取页面快照 (@ref) 插入对话"
+              disabled={!connected || browser.snapshotLoading}
+              className="inline-flex size-6 cursor-pointer items-center justify-center rounded text-oreo-secondary hover:bg-oreo-hover hover:text-foreground disabled:opacity-40"
+              onClick={() => void browser.sendSnapshotToChat()}
+            >
+              <ScanTextIcon className="size-3.5" strokeWidth={1.8} />
+            </button>
+
+            <button
+              type="button"
+              aria-label={browser.recording.active ? "停止录屏" : "开始录屏"}
+              title={
+                browser.recording.active
+                  ? "停止录屏并保存"
+                  : env?.ffmpegAvailable === false
+                    ? "开始录屏（需先安装 ffmpeg）"
+                    : "开始录制浏览器视频 (.webm)"
+              }
+              disabled={!connected || browser.recordingBusy}
+              className={cn(
+                "inline-flex size-6 cursor-pointer items-center justify-center rounded transition-colors disabled:opacity-40",
+                browser.recording.active
+                  ? "bg-status-error/15 text-status-error hover:bg-status-error/25"
+                  : "text-oreo-secondary hover:bg-oreo-hover hover:text-foreground",
+              )}
+              onClick={() => void browser.toggleRecording()}
+            >
+              {browser.recording.active ? (
+                <SquareIcon className="size-3 fill-current" />
+              ) : (
+                <VideoIcon className="size-3.5" strokeWidth={1.8} />
+              )}
+            </button>
+
+            <button
+              type="button"
+              aria-label={drawerOpen ? "收起调试抽屉" : "展开调试抽屉"}
+              title={drawerOpen ? "收起调试抽屉" : "展开操作流 / 控制台 / 快照 / 诊断"}
+              disabled={!connected}
+              className={cn(
+                "relative inline-flex size-6 cursor-pointer items-center justify-center rounded transition-colors disabled:opacity-40",
+                drawerOpen
+                  ? "bg-oreo-elevated text-foreground"
+                  : "text-oreo-secondary hover:bg-oreo-hover hover:text-foreground",
+              )}
+              onClick={() => setDrawerOpen((v) => !v)}
+            >
+              {drawerOpen ? (
+                <PanelBottomCloseIcon className="size-3.5" strokeWidth={1.8} />
+              ) : (
+                <PanelBottomOpenIcon className="size-3.5" strokeWidth={1.8} />
+              )}
+              {!drawerOpen && issueCount > 0 && (
+                <span className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-status-error" />
+              )}
+            </button>
           </div>
         </div>
       )}
@@ -650,6 +742,41 @@ export function BrowserPane(props: BrowserProps) {
             </div>
           ) : null}
         </div>
+      )}
+
+      {envReady && !menu && !browser.error && drawerOpen && (
+        <BrowserDevDrawer
+          tab={drawerTab}
+          onSelectTab={setDrawerTab}
+          onClose={() => setDrawerOpen(false)}
+          connected={connected}
+          activities={browser.activities}
+          consoleLogs={browser.consoleLogs}
+          pageErrors={browser.pageErrors}
+          snapshotText={browser.snapshotText}
+          snapshotInteractive={browser.snapshotInteractive}
+          snapshotLoading={browser.snapshotLoading}
+          a11yReport={browser.a11yReport}
+          vitalsReport={browser.vitalsReport}
+          auditLoading={browser.auditLoading}
+          onToggleSnapshotInteractive={browser.setSnapshotInteractive}
+          onRefreshSnapshot={browser.captureSnapshot}
+          onHighlightRef={browser.highlightRef}
+          onCopyText={(text, label) => {
+            void navigator.clipboard
+              .writeText(text)
+              .then(() => browser.setNotice(label))
+              .catch(() => browser.setNotice("复制失败"));
+          }}
+          onRefreshErrors={browser.refreshPageErrors}
+          onClearLogs={browser.clearLogs}
+          onClearActivities={browser.clearActivities}
+          onSendSnapshotToChat={browser.sendSnapshotToChat}
+          onSendErrorsToChat={browser.sendErrorsToChat}
+          onRunA11y={browser.runA11yAudit}
+          onRunVitals={browser.runVitalsCheck}
+          onSendDiagnosticsToChat={browser.sendDiagnosticsToChat}
+        />
       )}
     </div>
   );

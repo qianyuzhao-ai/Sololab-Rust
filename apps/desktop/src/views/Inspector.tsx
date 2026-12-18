@@ -23,6 +23,7 @@ import {
 import type {
   FileChangeRecord,
   PendingPermissionRequest,
+  PromptAttachment,
 } from "@sololab/shared-types";
 import type { InspectorTab, InspectorView } from "../stores/workbenchStore";
 import { BrowserPane } from "./BrowserPane";
@@ -34,6 +35,7 @@ interface ContentProps {
   activeWorkspaceId: string | null;
   activeWorkspaceName: string | null;
   onBrowserTitle: (id: number, title: string) => void;
+  onInsertIntoChat: (payload: { text?: string; attachments?: PromptAttachment[] }) => void;
   onSelectView: (view: InspectorView) => void;
   pendingPermissions: PendingPermissionRequest[];
   fileChanges: FileChangeRecord[];
@@ -205,6 +207,7 @@ function InspectorContent({
   activeWorkspaceId,
   activeWorkspaceName,
   onBrowserTitle,
+  onInsertIntoChat,
   onSelectView,
   pendingPermissions,
   fileChanges,
@@ -429,6 +432,7 @@ function InspectorContent({
           workspaceId={activeWorkspaceId}
           workspaceName={activeWorkspaceName}
           onTitle={onBrowserTitle}
+          onInsertIntoChat={onInsertIntoChat}
         />
       ) : (
         <div className="flex flex-col gap-3 p-4">

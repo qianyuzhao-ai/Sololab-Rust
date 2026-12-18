@@ -33,6 +33,7 @@ const CLI_TIMEOUT: Duration = Duration::from_secs(25);
 pub struct AgentBrowserManager {
     streams: Mutex<HashMap<u32, StreamHandle>>,
     managed_sessions: Mutex<HashSet<String>>,
+    recordings: Mutex<HashMap<String, PathBuf>>,
 }
 
 struct StreamHandle {
@@ -62,6 +63,10 @@ impl AgentBrowserManager {
     /// Detaches all streams and closes any `agent-browser` sessions launched by Sololab.
     pub async fn close_all_sessions(&self) {
         self.detach_all_streams();
+        let active_recordings: Vec<String> = {
+            let mut guard = self.recordings.lock().unwrap();
+            guard.drain().map(|(k, _)| k).collect()
+        };
         let sessions: Vec<String> = {
             let mut guard = self.managed_sessions.lock().unwrap();
             guard.drain().collect()
@@ -70,6 +75,19 @@ impl AgentBrowserManager {
             return;
         };
         let path_env = resolve_login_shell_path();
+        for session in active_recordings {
+            let _ = tokio::time::timeout(
+                Duration::from_secs(3),
+                Command::new(&binary)
+                    .args(["--session", &session, "record", "stop"])
+                    .env("PATH", &path_env)
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status(),
+            )
+            .await;
+        }
         for session in sessions {
             let _ = tokio::time::timeout(
                 Duration::from_secs(3),
@@ -129,6 +147,52 @@ pub struct BrowserTabInfo {
     pub active: bool,
 }
 
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserScreenshotPayload {
+    pub data: String,
+    pub mime_type: String,
+    pub size: usize,
+    pub file_name: String,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserRecordingState {
+    pub active: bool,
+    pub path: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct A11yViolationItem {
+    pub id: String,
+    pub impact: String,
+    pub help: String,
+    pub description: String,
+    pub nodes_count: usize,
+    pub targets: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserA11yReport {
+    pub violations: Vec<A11yViolationItem>,
+    pub incomplete_count: usize,
+    pub raw: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserVitalsReport {
+    pub lcp_ms: Option<f64>,
+    pub cls: Option<f64>,
+    pub ttfb_ms: Option<f64>,
+    pub fcp_ms: Option<f64>,
+    pub inp_ms: Option<f64>,
+    pub raw: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BrowserAttachResult {
@@ -137,9 +201,10 @@ pub struct BrowserAttachResult {
     pub url: String,
     pub title: String,
     pub tabs: Vec<BrowserTabInfo>,
+    pub recording: BrowserRecordingState,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BrowserCommandResult {
     pub url: Option<String>,
@@ -147,6 +212,12 @@ pub struct BrowserCommandResult {
     pub tabs: Option<Vec<BrowserTabInfo>>,
     pub notice: Option<String>,
     pub matched: Option<bool>,
+    pub snapshot: Option<String>,
+    pub errors: Option<Vec<String>>,
+    pub screenshot: Option<BrowserScreenshotPayload>,
+    pub recording: Option<BrowserRecordingState>,
+    pub a11y: Option<BrowserA11yReport>,
+    pub vitals: Option<BrowserVitalsReport>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -363,6 +434,24 @@ pub enum BrowserCommand {
     },
     ExportPdf,
     CloseSession,
+    Snapshot {
+        interactive: bool,
+        compact: bool,
+    },
+    Highlight {
+        selector: String,
+    },
+    GetErrors {
+        clear: bool,
+    },
+    ClearConsole,
+    Screenshot {
+        full_page: bool,
+    },
+    RecordStart,
+    RecordStop,
+    AuditA11y,
+    InspectVitals,
 }
 
 fn allowed(url: &str) -> bool {
@@ -862,12 +951,22 @@ pub async fn browser_attach(
     }
 
     let (url, title, tabs) = fetch_session_info(&session_name).await;
+    let recording_path = manager
+        .recordings
+        .lock()
+        .unwrap()
+        .get(&session_name)
+        .map(|p| p.to_string_lossy().into_owned());
     Ok(BrowserAttachResult {
         session_name,
         stream_port: port,
         url,
         title,
         tabs,
+        recording: BrowserRecordingState {
+            active: recording_path.is_some(),
+            path: recording_path,
+        },
     })
 }
 
@@ -936,6 +1035,252 @@ fn pick_pdf_path(_window: &tauri::Window) -> Result<Option<PathBuf>, String> {
     ))))
 }
 
+fn default_recording_path() -> PathBuf {
+    let base = dirs::download_dir()
+        .or_else(dirs::home_dir)
+        .unwrap_or_else(std::env::temp_dir);
+    base.join(format!(
+        "sololab-recording-{}.webm",
+        chrono::Local::now().format("%Y%m%d-%H%M%S")
+    ))
+}
+
+fn encode_base64(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = chunk[0];
+        let b1 = *chunk.get(1).unwrap_or(&0);
+        let b2 = *chunk.get(2).unwrap_or(&0);
+        out.push(TABLE[(b0 >> 2) as usize] as char);
+        out.push(TABLE[(((b0 & 0x03) << 4) | (b1 >> 4)) as usize] as char);
+        if chunk.len() > 1 {
+            out.push(TABLE[(((b1 & 0x0f) << 2) | (b2 >> 6)) as usize] as char);
+        } else {
+            out.push('=');
+        }
+        if chunk.len() > 2 {
+            out.push(TABLE[(b2 & 0x3f) as usize] as char);
+        } else {
+            out.push('=');
+        }
+    }
+    out
+}
+
+fn parse_snapshot_text(value: &Value) -> String {
+    if let Some(s) = value.as_str() {
+        return s.to_string();
+    }
+    let root = value.get("data").unwrap_or(value);
+    for key in ["snapshot", "tree", "text", "output", "content"] {
+        if let Some(s) = root.get(key).and_then(Value::as_str) {
+            return s.to_string();
+        }
+    }
+    serde_json::to_string_pretty(root).unwrap_or_default()
+}
+
+fn parse_errors_list(value: &Value) -> Vec<String> {
+    if let Some(s) = value.as_str() {
+        return s
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && !l.eq_ignore_ascii_case("no errors"))
+            .map(str::to_string)
+            .collect();
+    }
+    let root = value.get("data").unwrap_or(value);
+    let arr = root
+        .as_array()
+        .or_else(|| root.get("errors").and_then(Value::as_array));
+    let Some(items) = arr else {
+        return Vec::new();
+    };
+    items
+        .iter()
+        .filter_map(|item| {
+            if let Some(s) = item.as_str() {
+                let t = s.trim();
+                return (!t.is_empty()).then(|| t.to_string());
+            }
+            let msg = item
+                .get("message")
+                .or_else(|| item.get("text"))
+                .or_else(|| item.get("error"))
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())?;
+            let loc = item
+                .get("url")
+                .or_else(|| item.get("source"))
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty());
+            Some(match loc {
+                Some(src) => format!("{msg} ({src})"),
+                None => msg.to_string(),
+            })
+        })
+        .collect()
+}
+
+fn parse_a11y_report(value: &Value) -> BrowserA11yReport {
+    if let Some(s) = value.as_str() {
+        return BrowserA11yReport {
+            violations: Vec::new(),
+            incomplete_count: 0,
+            raw: Some(s.to_string()),
+        };
+    }
+    let root = value.get("data").unwrap_or(value);
+    let violations = root
+        .get("violations")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .map(|v| {
+                    let id = v
+                        .get("id")
+                        .and_then(Value::as_str)
+                        .unwrap_or("unknown")
+                        .to_string();
+                    let impact = v
+                        .get("impact")
+                        .and_then(Value::as_str)
+                        .unwrap_or("minor")
+                        .to_string();
+                    let help = v
+                        .get("help")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string();
+                    let description = v
+                        .get("description")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string();
+                    let nodes = v.get("nodes").and_then(Value::as_array);
+                    let nodes_count = nodes.map(Vec::len).unwrap_or(0);
+                    let targets = nodes
+                        .map(|list| {
+                            list.iter()
+                                .take(5)
+                                .filter_map(|node| {
+                                    node.get("target").map(|t| match t {
+                                        Value::Array(parts) => parts
+                                            .iter()
+                                            .map(|p| match p {
+                                                Value::String(s) => s.clone(),
+                                                other => other.to_string(),
+                                            })
+                                            .collect::<Vec<_>>()
+                                            .join(" >> "),
+                                        Value::String(s) => s.clone(),
+                                        other => other.to_string(),
+                                    })
+                                })
+                                .collect::<Vec<_>>()
+                        })
+                        .unwrap_or_default();
+                    A11yViolationItem {
+                        id,
+                        impact,
+                        help,
+                        description,
+                        nodes_count,
+                        targets,
+                    }
+                })
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+
+    let incomplete_count = root
+        .get("incomplete")
+        .and_then(Value::as_array)
+        .map(Vec::len)
+        .or_else(|| {
+            root.get("incompleteCount")
+                .and_then(Value::as_u64)
+                .map(|n| n as usize)
+        })
+        .unwrap_or(0);
+
+    let has_structured = root.get("violations").is_some() || root.get("incomplete").is_some();
+    BrowserA11yReport {
+        violations,
+        incomplete_count,
+        raw: if has_structured {
+            None
+        } else {
+            serde_json::to_string_pretty(root).ok()
+        },
+    }
+}
+
+fn extract_metric_f64(root: &Value, keys: &[&str]) -> Option<f64> {
+    let sources = [
+        Some(root),
+        root.get("metrics"),
+        root.get("vitals"),
+        root.get("webVitals"),
+    ];
+    for source in sources.into_iter().flatten() {
+        for key in keys {
+            let Some(val) = source.get(*key) else {
+                continue;
+            };
+            if let Some(n) = val.as_f64() {
+                return Some(n);
+            }
+            if let Some(n) = val
+                .get("value")
+                .or_else(|| val.get("ms"))
+                .and_then(Value::as_f64)
+            {
+                return Some(n);
+            }
+        }
+    }
+    None
+}
+
+fn parse_vitals_report(value: &Value) -> BrowserVitalsReport {
+    if let Some(s) = value.as_str() {
+        return BrowserVitalsReport {
+            lcp_ms: None,
+            cls: None,
+            ttfb_ms: None,
+            fcp_ms: None,
+            inp_ms: None,
+            raw: Some(s.to_string()),
+        };
+    }
+    let root = value.get("data").unwrap_or(value);
+    let lcp_ms = extract_metric_f64(root, &["lcp", "LCP", "lcpMs", "lcp_ms"]);
+    let cls = extract_metric_f64(root, &["cls", "CLS"]);
+    let ttfb_ms = extract_metric_f64(root, &["ttfb", "TTFB", "ttfbMs", "ttfb_ms"]);
+    let fcp_ms = extract_metric_f64(root, &["fcp", "FCP", "fcpMs", "fcp_ms"]);
+    let inp_ms = extract_metric_f64(root, &["inp", "INP", "inpMs", "inp_ms"]);
+    let any = lcp_ms.is_some()
+        || cls.is_some()
+        || ttfb_ms.is_some()
+        || fcp_ms.is_some()
+        || inp_ms.is_some();
+    BrowserVitalsReport {
+        lcp_ms,
+        cls,
+        ttfb_ms,
+        fcp_ms,
+        inp_ms,
+        raw: if any {
+            None
+        } else {
+            serde_json::to_string_pretty(root).ok()
+        },
+    }
+}
+
 #[tauri::command]
 pub async fn browser_command(
     window: tauri::Window,
@@ -956,8 +1301,7 @@ pub async fn browser_command(
                 url: Some(if cur_url.is_empty() { url } else { cur_url }),
                 title: Some(title),
                 tabs: Some(tabs),
-                notice: None,
-                matched: None,
+                ..Default::default()
             })
         }
         BrowserCommand::Back => {
@@ -967,8 +1311,7 @@ pub async fn browser_command(
                 url: Some(url),
                 title: Some(title),
                 tabs: Some(tabs),
-                notice: None,
-                matched: None,
+                ..Default::default()
             })
         }
         BrowserCommand::Forward => {
@@ -978,8 +1321,7 @@ pub async fn browser_command(
                 url: Some(url),
                 title: Some(title),
                 tabs: Some(tabs),
-                notice: None,
-                matched: None,
+                ..Default::default()
             })
         }
         BrowserCommand::Reload => {
@@ -989,8 +1331,7 @@ pub async fn browser_command(
                 url: Some(url),
                 title: Some(title),
                 tabs: Some(tabs),
-                notice: None,
-                matched: None,
+                ..Default::default()
             })
         }
         BrowserCommand::SetViewport {
@@ -1007,22 +1348,13 @@ pub async fn browser_command(
                 },
             )
             .await?;
-            Ok(BrowserCommandResult {
-                url: None,
-                title: None,
-                tabs: None,
-                notice: None,
-                matched: None,
-            })
+            Ok(BrowserCommandResult::default())
         }
         BrowserCommand::ListTabs => {
             let value = run_cli_json(&session_name, &["tab"]).await?;
             Ok(BrowserCommandResult {
-                url: None,
-                title: None,
                 tabs: Some(parse_tab_list(&value)),
-                notice: None,
-                matched: None,
+                ..Default::default()
             })
         }
         BrowserCommand::NewTab { url } => {
@@ -1039,8 +1371,7 @@ pub async fn browser_command(
                 url: Some(cur_url),
                 title: Some(title),
                 tabs: Some(tabs),
-                notice: None,
-                matched: None,
+                ..Default::default()
             })
         }
         BrowserCommand::SwitchTab { target } => {
@@ -1050,8 +1381,7 @@ pub async fn browser_command(
                 url: Some(url),
                 title: Some(title),
                 tabs: Some(tabs),
-                notice: None,
-                matched: None,
+                ..Default::default()
             })
         }
         BrowserCommand::CloseTab { target } => {
@@ -1065,8 +1395,7 @@ pub async fn browser_command(
                 url: Some(url),
                 title: Some(title),
                 tabs: Some(tabs),
-                notice: None,
-                matched: None,
+                ..Default::default()
             })
         }
         BrowserCommand::GetInfo => {
@@ -1075,8 +1404,7 @@ pub async fn browser_command(
                 url: Some(url),
                 title: Some(title),
                 tabs: Some(tabs),
-                notice: None,
-                matched: None,
+                ..Default::default()
             })
         }
         BrowserCommand::Find { text, backwards } => {
@@ -1088,59 +1416,184 @@ pub async fn browser_command(
                 .or_else(|| val.get("result").and_then(Value::as_bool))
                 .unwrap_or(true);
             Ok(BrowserCommandResult {
-                url: None,
-                title: None,
-                tabs: None,
                 notice: if matched {
                     None
                 } else {
                     Some("未找到匹配文字".into())
                 },
                 matched: Some(matched),
+                ..Default::default()
             })
         }
         BrowserCommand::Zoom { factor } => {
             let clamped = factor.clamp(0.5, 2.0);
             let script = format!("document.documentElement.style.zoom = '{clamped:.2}'");
             run_cli_json(&session_name, &["eval", &script]).await?;
-            Ok(BrowserCommandResult {
-                url: None,
-                title: None,
-                tabs: None,
-                notice: None,
-                matched: None,
-            })
+            Ok(BrowserCommandResult::default())
         }
         BrowserCommand::ExportPdf => {
             let Some(path) = pick_pdf_path(&window)? else {
-                return Ok(BrowserCommandResult {
-                    url: None,
-                    title: None,
-                    tabs: None,
-                    notice: None,
-                    matched: None,
-                });
+                return Ok(BrowserCommandResult::default());
             };
             let path_str = path.to_string_lossy().into_owned();
             run_cli_json(&session_name, &["pdf", &path_str]).await?;
             Ok(BrowserCommandResult {
-                url: None,
-                title: None,
-                tabs: None,
                 notice: Some(format!("已导出 PDF：{}", path.display())),
-                matched: None,
+                ..Default::default()
             })
         }
         BrowserCommand::CloseSession => {
+            if manager
+                .recordings
+                .lock()
+                .unwrap()
+                .remove(&session_name)
+                .is_some()
+            {
+                let _ = run_cli_json(&session_name, &["record", "stop"]).await;
+            }
             manager.detach_streams_for_session(&session_name);
             manager.untrack_session(&session_name);
             let _ = run_cli_json(&session_name, &["close"]).await;
             Ok(BrowserCommandResult {
-                url: None,
-                title: None,
-                tabs: None,
                 notice: Some("已停止当前浏览器会话".into()),
-                matched: None,
+                recording: Some(BrowserRecordingState {
+                    active: false,
+                    path: None,
+                }),
+                ..Default::default()
+            })
+        }
+        BrowserCommand::Snapshot {
+            interactive,
+            compact,
+        } => {
+            let mut args = vec!["snapshot"];
+            if interactive {
+                args.push("-i");
+            }
+            if compact {
+                args.push("-c");
+            }
+            let val = run_cli_json(&session_name, &args).await?;
+            Ok(BrowserCommandResult {
+                snapshot: Some(parse_snapshot_text(&val)),
+                ..Default::default()
+            })
+        }
+        BrowserCommand::Highlight { selector } => {
+            let trimmed = selector.trim();
+            if trimmed.is_empty() {
+                return Err("选择器不能为空".into());
+            }
+            run_cli_json(&session_name, &["highlight", trimmed]).await?;
+            Ok(BrowserCommandResult {
+                notice: Some(format!("已高亮元素 {trimmed}")),
+                ..Default::default()
+            })
+        }
+        BrowserCommand::GetErrors { clear } => {
+            let args: &[&str] = if clear {
+                &["errors", "--clear"]
+            } else {
+                &["errors"]
+            };
+            let val = run_cli_json(&session_name, args).await?;
+            Ok(BrowserCommandResult {
+                errors: Some(if clear {
+                    Vec::new()
+                } else {
+                    parse_errors_list(&val)
+                }),
+                ..Default::default()
+            })
+        }
+        BrowserCommand::ClearConsole => {
+            run_cli_json(&session_name, &["console", "--clear"]).await?;
+            Ok(BrowserCommandResult::default())
+        }
+        BrowserCommand::Screenshot { full_page } => {
+            let tmp_path =
+                std::env::temp_dir().join(format!("sololab-browser-{}.png", uuid::Uuid::new_v4()));
+            let tmp_str = tmp_path.to_string_lossy().into_owned();
+            let args: Vec<&str> = if full_page {
+                vec!["screenshot", "--full", &tmp_str]
+            } else {
+                vec!["screenshot", &tmp_str]
+            };
+            let run_res = run_cli_json(&session_name, &args).await;
+            if let Err(err) = run_res {
+                let _ = tokio::fs::remove_file(&tmp_path).await;
+                return Err(err);
+            }
+            let bytes = tokio::fs::read(&tmp_path)
+                .await
+                .map_err(|e| format!("读取截图文件失败: {e}"))?;
+            let _ = tokio::fs::remove_file(&tmp_path).await;
+            let file_name = format!("browser-{}.png", chrono::Local::now().format("%H%M%S"));
+            Ok(BrowserCommandResult {
+                screenshot: Some(BrowserScreenshotPayload {
+                    data: encode_base64(&bytes),
+                    mime_type: "image/png".into(),
+                    size: bytes.len(),
+                    file_name,
+                }),
+                ..Default::default()
+            })
+        }
+        BrowserCommand::RecordStart => {
+            let path = default_recording_path();
+            if let Some(parent) = path.parent() {
+                let _ = tokio::fs::create_dir_all(parent).await;
+            }
+            let path_str = path.to_string_lossy().into_owned();
+            run_cli_json(&session_name, &["record", "start", &path_str]).await?;
+            manager
+                .recordings
+                .lock()
+                .unwrap()
+                .insert(session_name.clone(), path.clone());
+            Ok(BrowserCommandResult {
+                recording: Some(BrowserRecordingState {
+                    active: true,
+                    path: Some(path_str),
+                }),
+                notice: Some("开始录制浏览器视频…".into()),
+                ..Default::default()
+            })
+        }
+        BrowserCommand::RecordStop => {
+            run_cli_json(&session_name, &["record", "stop"]).await?;
+            let saved = manager
+                .recordings
+                .lock()
+                .unwrap()
+                .remove(&session_name)
+                .map(|p| p.to_string_lossy().into_owned());
+            Ok(BrowserCommandResult {
+                recording: Some(BrowserRecordingState {
+                    active: false,
+                    path: saved.clone(),
+                }),
+                notice: Some(match saved {
+                    Some(p) => format!("录屏已保存：{p}"),
+                    None => "已停止录屏".into(),
+                }),
+                ..Default::default()
+            })
+        }
+        BrowserCommand::AuditA11y => {
+            let val = run_cli_json(&session_name, &["a11y"]).await?;
+            Ok(BrowserCommandResult {
+                a11y: Some(parse_a11y_report(&val)),
+                ..Default::default()
+            })
+        }
+        BrowserCommand::InspectVitals => {
+            let val = run_cli_json(&session_name, &["vitals"]).await?;
+            Ok(BrowserCommandResult {
+                vitals: Some(parse_vitals_report(&val)),
+                ..Default::default()
             })
         }
     }
@@ -1246,5 +1699,65 @@ mod tests {
         assert_eq!(tabs[0].label.as_deref(), Some("app"));
         assert!(tabs[0].active);
         assert_eq!(tabs[1].id, "t2");
+    }
+
+    #[test]
+    fn encodes_standard_base64() {
+        assert_eq!(encode_base64(b""), "");
+        assert_eq!(encode_base64(b"f"), "Zg==");
+        assert_eq!(encode_base64(b"fo"), "Zm8=");
+        assert_eq!(encode_base64(b"foo"), "Zm9v");
+        assert_eq!(encode_base64(b"foobar"), "Zm9vYmFy");
+    }
+
+    #[test]
+    fn parses_snapshot_errors_a11y_and_vitals() {
+        assert_eq!(
+            parse_snapshot_text(&json!({ "snapshot": "- button \"Save\" [ref=e1]" })),
+            "- button \"Save\" [ref=e1]"
+        );
+
+        assert_eq!(
+            parse_errors_list(&json!({
+                "errors": [
+                    { "message": "ReferenceError: x is not defined", "url": "app.js:12" },
+                    "TypeError: boom"
+                ]
+            })),
+            vec![
+                "ReferenceError: x is not defined (app.js:12)".to_string(),
+                "TypeError: boom".to_string()
+            ]
+        );
+
+        let a11y = parse_a11y_report(&json!({
+            "violations": [
+                {
+                    "id": "color-contrast",
+                    "impact": "serious",
+                    "help": "Elements must meet minimum color contrast ratio thresholds",
+                    "description": "Low contrast",
+                    "nodes": [{ "target": ["#submit"] }]
+                }
+            ],
+            "incomplete": [{ "id": "image-alt" }]
+        }));
+        assert_eq!(a11y.violations.len(), 1);
+        assert_eq!(a11y.violations[0].id, "color-contrast");
+        assert_eq!(a11y.violations[0].targets, vec!["#submit"]);
+        assert_eq!(a11y.incomplete_count, 1);
+
+        let vitals = parse_vitals_report(&json!({
+            "lcp": 1240.5,
+            "cls": 0.02,
+            "ttfb": { "value": 180.0 },
+            "fcp": 640.0,
+            "inp": 48.0
+        }));
+        assert_eq!(vitals.lcp_ms, Some(1240.5));
+        assert_eq!(vitals.cls, Some(0.02));
+        assert_eq!(vitals.ttfb_ms, Some(180.0));
+        assert_eq!(vitals.fcp_ms, Some(640.0));
+        assert_eq!(vitals.inp_ms, Some(48.0));
     }
 }

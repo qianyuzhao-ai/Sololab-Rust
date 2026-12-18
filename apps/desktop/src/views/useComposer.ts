@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import type { PromptDraft } from "@sololab/ui";
-import type { ProjectContext, WorkspaceProject } from "@sololab/shared-types";
+import type {
+  ProjectContext,
+  PromptAttachment,
+  WorkspaceProject,
+} from "@sololab/shared-types";
 import { isTauriRuntime, projectContext } from "../bridge/tauriBridge";
 import type { SessionViewModel } from "../stores/workbenchStore";
 
@@ -189,6 +193,30 @@ export function useComposer(
         ?.focus(),
     );
   }
+  function insert(payload: { text?: string; attachments?: PromptAttachment[] }) {
+    save((all) => {
+      const prev = all[id] ?? { draft: blank(), queue: [] };
+      return {
+        ...all,
+        [id]: {
+          ...prev,
+          draft: {
+            text: payload.text
+              ? [prev.draft.text, payload.text].filter(Boolean).join("\n\n")
+              : prev.draft.text,
+            files: payload.attachments?.length
+              ? [...prev.draft.files, ...payload.attachments]
+              : prev.draft.files,
+          },
+        },
+      };
+    });
+    requestAnimationFrame(() =>
+      document
+        .querySelector<HTMLTextAreaElement>('textarea[aria-label="输入消息"]')
+        ?.focus(),
+    );
+  }
   return {
     ...current,
     stopping: running && current.stopping,
@@ -197,6 +225,7 @@ export function useComposer(
     submit,
     stop,
     append,
+    insert,
     selectBranch,
     switching,
     context: context?.id === workspace ? context : undefined,

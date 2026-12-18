@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { PromptAttachment } from "@sololab/shared-types";
 import {
   attachBrowserStream,
   browserAddress,
@@ -9,9 +10,12 @@ import {
   runBrowserCommand,
   sendBrowserInput,
   type AgentBrowserEnvStatus,
+  type BrowserA11yReport,
   type BrowserCommand,
+  type BrowserRecordingState,
   type BrowserStreamEvent,
   type BrowserTabInfo,
+  type BrowserVitalsReport,
   type FrameMetadata,
 } from "../bridge/browser";
 import { isTauriRuntime } from "../bridge/tauriBridge";
@@ -23,11 +27,28 @@ export interface BrowserProps {
   workspaceId: string | null;
   workspaceName: string | null;
   onTitle: (id: number, title: string) => void;
+  onInsertIntoChat: (payload: { text?: string; attachments?: PromptAttachment[] }) => void;
 }
 
 export interface BrowserHistoryEntry {
   url: string;
   title: string;
+}
+
+export interface BrowserActivityEntry {
+  id: string;
+  action: string;
+  params: unknown;
+  status: "running" | "ok" | "error";
+  durationMs?: number;
+  timestamp: number;
+}
+
+export interface BrowserConsoleEntry {
+  id: string;
+  level: string;
+  text: string;
+  timestamp: number;
 }
 
 function decodeBase64ToBlob(base64: string): Blob {
@@ -60,7 +81,7 @@ function mouseButtonName(button: number): "left" | "middle" | "right" {
 }
 
 export function useBrowser(
-  { id, active, initialUrl, workspaceId, onTitle }: BrowserProps,
+  { id, active, initialUrl, workspaceId, onTitle, onInsertIntoChat }: BrowserProps,
   covered: boolean,
 ) {
   const viewportHost = useRef<HTMLDivElement>(null);
@@ -76,6 +97,7 @@ export function useBrowser(
   const lastMoveRafRef = useRef<number | null>(null);
   const pendingMoveRef = useRef<{ x: number; y: number; modifiers: number } | null>(null);
   const consumedInitialUrlRef = useRef(false);
+  const consoleSeqRef = useRef(0);
 
   const [env, setEnv] = useState<AgentBrowserEnvStatus | null>(null);
   const [envLoading, setEnvLoading] = useState(true);
@@ -100,6 +122,23 @@ export function useBrowser(
   const [history, setHistory] = useState<BrowserHistoryEntry[]>([]);
   const [zoom, setZoom] = useState(100);
   const [activeAgentAction, setActiveAgentAction] = useState<string | null>(null);
+
+  // Phase 2 observable & tooling states
+  const [activities, setActivities] = useState<BrowserActivityEntry[]>([]);
+  const [consoleLogs, setConsoleLogs] = useState<BrowserConsoleEntry[]>([]);
+  const [pageErrors, setPageErrors] = useState<string[]>([]);
+  const [snapshotText, setSnapshotText] = useState("");
+  const [snapshotInteractive, setSnapshotInteractive] = useState(true);
+  const [snapshotLoading, setSnapshotLoading] = useState(false);
+  const [recording, setRecording] = useState<BrowserRecordingState>({
+    active: false,
+    path: null,
+  });
+  const [recordingBusy, setRecordingBusy] = useState(false);
+  const [capturingScreenshot, setCapturingScreenshot] = useState(false);
+  const [a11yReport, setA11yReport] = useState<BrowserA11yReport | null>(null);
+  const [vitalsReport, setVitalsReport] = useState<BrowserVitalsReport | null>(null);
+  const [auditLoading, setAuditLoading] = useState(false);
 
   const isVisible = active && !covered;
   activeRef.current = isVisible;
@@ -144,7 +183,7 @@ export function useBrowser(
 
   useEffect(() => {
     if (!notice) return;
-    const timer = window.setTimeout(() => setNotice(""), 3200);
+    const timer = window.setTimeout(() => setNotice(""), 3600);
     return () => window.clearTimeout(timer);
   }, [notice]);
 
@@ -263,10 +302,47 @@ export function useBrowser(
           break;
         case "command":
           setActiveAgentAction(event.action);
+          setActivities((prev) =>
+            [
+              {
+                id: event.id || `cmd-${event.timestamp}-${prev.length}`,
+                action: event.action,
+                params: event.params,
+                status: "running" as const,
+                timestamp: event.timestamp || Date.now(),
+              },
+              ...prev,
+            ].slice(0, 120),
+          );
           break;
         case "result":
           setActiveAgentAction(null);
-          if (["open", "navigate", "goto", "back", "forward", "reload", "tab"].includes(event.action)) {
+          setActivities((prev) => {
+            const idx = prev.findIndex((item) => item.id === event.id && item.status === "running");
+            if (idx >= 0) {
+              const next = [...prev];
+              next[idx] = {
+                ...next[idx],
+                status: event.success ? "ok" : "error",
+                durationMs: event.durationMs,
+              };
+              return next;
+            }
+            return [
+              {
+                id: event.id || `res-${event.timestamp}-${prev.length}`,
+                action: event.action,
+                params: null,
+                status: event.success ? ("ok" as const) : ("error" as const),
+                durationMs: event.durationMs,
+                timestamp: event.timestamp || Date.now(),
+              },
+              ...prev,
+            ].slice(0, 120);
+          });
+          if (
+            ["open", "navigate", "goto", "back", "forward", "reload", "tab"].includes(event.action)
+          ) {
             void runBrowserCommand(sessionName, { type: "getInfo" })
               .then((info) => {
                 if (cancelled) return;
@@ -277,6 +353,19 @@ export function useBrowser(
               .catch(() => {});
           }
           break;
+        case "console":
+          setConsoleLogs((prev) =>
+            [
+              ...prev,
+              {
+                id: `log-${++consoleSeqRef.current}`,
+                level: event.level,
+                text: event.text,
+                timestamp: event.timestamp || Date.now(),
+              },
+            ].slice(-200),
+          );
+          break;
         case "error":
           setNotice(event.message);
           break;
@@ -284,8 +373,6 @@ export function useBrowser(
           setConnected(false);
           setScreencasting(false);
           setActiveAgentAction(null);
-          break;
-        case "console":
           break;
       }
     };
@@ -298,6 +385,7 @@ export function useBrowser(
         if (res.url) setUrl(res.url);
         if (res.title) setTitle(res.title);
         setTabs(res.tabs);
+        setRecording(res.recording);
       })
       .catch((reason) => {
         if (cancelled) return;
@@ -328,7 +416,7 @@ export function useBrowser(
       const rect = el.getBoundingClientRect();
       const width = Math.round(rect.width);
       const height = Math.round(rect.height);
-      if (width < 240 || height < 200) return;
+      if (width < 240 || height < 160) return;
       if (Math.abs(width - lastWidth) < 4 && Math.abs(height - lastHeight) < 4) return;
       if (timer !== null) window.clearTimeout(timer);
       timer = window.setTimeout(() => {
@@ -377,6 +465,7 @@ export function useBrowser(
         if (res.url !== null) setUrl(res.url);
         if (res.title !== null) setTitle(res.title);
         if (res.tabs !== null) setTabs(res.tabs);
+        if (res.recording !== null) setRecording(res.recording);
         if (res.notice) setNotice(res.notice);
         return res;
       } catch (reason) {
@@ -448,14 +537,247 @@ export function useBrowser(
     [exec],
   );
 
+  // Phase 2 actions
+  const captureSnapshot = useCallback(
+    async (interactive = snapshotInteractive) => {
+      if (!sessionName || !connected) return "";
+      setSnapshotLoading(true);
+      try {
+        const res = await runBrowserCommand(sessionName, {
+          type: "snapshot",
+          interactive,
+          compact: true,
+        });
+        const text = res.snapshot ?? "";
+        setSnapshotText(text);
+        return text;
+      } catch (reason) {
+        setNotice(String(reason));
+        return "";
+      } finally {
+        setSnapshotLoading(false);
+      }
+    },
+    [connected, sessionName, snapshotInteractive],
+  );
+
+  const highlightRef = useCallback(
+    async (selector: string) => {
+      await exec({ type: "highlight", selector });
+    },
+    [exec],
+  );
+
+  const refreshPageErrors = useCallback(async () => {
+    if (!sessionName || !connected) return;
+    try {
+      const res = await runBrowserCommand(sessionName, { type: "getErrors", clear: false });
+      if (res.errors) setPageErrors(res.errors);
+    } catch {
+      // Ignore transient error fetch failures
+    }
+  }, [connected, sessionName]);
+
+  const clearLogs = useCallback(async () => {
+    setConsoleLogs([]);
+    setPageErrors([]);
+    if (!sessionName || !connected) return;
+    await Promise.allSettled([
+      runBrowserCommand(sessionName, { type: "clearConsole" }),
+      runBrowserCommand(sessionName, { type: "getErrors", clear: true }),
+    ]);
+  }, [connected, sessionName]);
+
+  const clearActivities = useCallback(() => {
+    setActivities([]);
+  }, []);
+
+  const captureScreenshotToChat = useCallback(
+    async (fullPage = false) => {
+      if (!sessionName || !connected || capturingScreenshot) return;
+      setCapturingScreenshot(true);
+      try {
+        const res = await runBrowserCommand(sessionName, {
+          type: "screenshot",
+          fullPage,
+        });
+        if (!res.screenshot) {
+          setNotice("未能获取网页截图");
+          return;
+        }
+        onInsertIntoChat({
+          attachments: [
+            {
+              name: res.screenshot.fileName,
+              size: res.screenshot.size,
+              content: {
+                type: "image",
+                data: res.screenshot.data,
+                mimeType: res.screenshot.mimeType,
+              },
+            },
+          ],
+        });
+        setNotice("已将网页截图插入对话输入框");
+      } catch (reason) {
+        setNotice(String(reason));
+      } finally {
+        setCapturingScreenshot(false);
+      }
+    },
+    [capturingScreenshot, connected, onInsertIntoChat, sessionName],
+  );
+
+  const sendSnapshotToChat = useCallback(async () => {
+    if (!sessionName || !connected) return;
+    const text = snapshotText.trim() || (await captureSnapshot(snapshotInteractive)).trim();
+    if (!text) {
+      setNotice("当前页面暂无可发送的快照内容");
+      return;
+    }
+    const header = url && url !== "about:blank" ? `# Page Snapshot (${url})\n\n` : "# Page Snapshot\n\n";
+    const body = header + text;
+    onInsertIntoChat({
+      attachments: [
+        {
+          name: "browser-snapshot.txt",
+          size: new Blob([body]).size,
+          content: { type: "text", text: body },
+        },
+      ],
+    });
+    setNotice("已将页面快照插入对话输入框");
+  }, [captureSnapshot, connected, onInsertIntoChat, sessionName, snapshotInteractive, snapshotText, url]);
+
+  const sendErrorsToChat = useCallback(() => {
+    const errorLogs = consoleLogs
+      .filter((entry) => entry.level === "error" || entry.level === "warning")
+      .slice(-30)
+      .map((entry) => `[console.${entry.level}] ${entry.text}`);
+    const uncaught = pageErrors.map((err) => `[uncaught] ${err}`);
+    const combined = [...uncaught, ...errorLogs];
+    if (!combined.length) {
+      setNotice("当前没有可发送的错误或警告日志");
+      return;
+    }
+    const pageLabel = url && url !== "about:blank" ? `（${url}）` : "";
+    const report = combined.join("\n");
+    onInsertIntoChat({
+      text: `请帮我排查当前页面${pageLabel}的以下运行时与控制台错误：`,
+      attachments: [
+        {
+          name: "browser-errors.log",
+          size: new Blob([report]).size,
+          content: { type: "text", text: report },
+        },
+      ],
+    });
+    setNotice("已将错误日志插入对话输入框");
+  }, [consoleLogs, onInsertIntoChat, pageErrors, url]);
+
+  const toggleRecording = useCallback(async () => {
+    if (!sessionName || !connected || recordingBusy) return;
+    if (!recording.active && env && !env.ffmpegAvailable) {
+      setNotice("录屏需要系统安装 ffmpeg（例如运行 brew install ffmpeg）");
+      return;
+    }
+    setRecordingBusy(true);
+    try {
+      await exec({ type: recording.active ? "recordStop" : "recordStart" });
+    } finally {
+      setRecordingBusy(false);
+    }
+  }, [connected, env, exec, recording.active, recordingBusy, sessionName]);
+
+  const runA11yAudit = useCallback(async () => {
+    if (!sessionName || !connected || auditLoading) return;
+    setAuditLoading(true);
+    try {
+      const res = await runBrowserCommand(sessionName, { type: "auditA11y" });
+      if (res.a11y) setA11yReport(res.a11y);
+    } catch (reason) {
+      setNotice(String(reason));
+    } finally {
+      setAuditLoading(false);
+    }
+  }, [auditLoading, connected, sessionName]);
+
+  const runVitalsCheck = useCallback(async () => {
+    if (!sessionName || !connected || auditLoading) return;
+    setAuditLoading(true);
+    try {
+      const res = await runBrowserCommand(sessionName, { type: "inspectVitals" });
+      if (res.vitals) setVitalsReport(res.vitals);
+    } catch (reason) {
+      setNotice(String(reason));
+    } finally {
+      setAuditLoading(false);
+    }
+  }, [auditLoading, connected, sessionName]);
+
+  const sendDiagnosticsToChat = useCallback(() => {
+    const sections: string[] = [];
+    if (url && url !== "about:blank") sections.push(`URL: ${url}`);
+    if (vitalsReport) {
+      if (vitalsReport.raw) {
+        sections.push("## Web Vitals\n" + vitalsReport.raw);
+      } else {
+        const lines = [
+          vitalsReport.lcpMs !== null ? `LCP: ${Math.round(vitalsReport.lcpMs)}ms` : null,
+          vitalsReport.fcpMs !== null ? `FCP: ${Math.round(vitalsReport.fcpMs)}ms` : null,
+          vitalsReport.ttfbMs !== null ? `TTFB: ${Math.round(vitalsReport.ttfbMs)}ms` : null,
+          vitalsReport.inpMs !== null ? `INP: ${Math.round(vitalsReport.inpMs)}ms` : null,
+          vitalsReport.cls !== null ? `CLS: ${vitalsReport.cls.toFixed(3)}` : null,
+        ].filter(Boolean);
+        if (lines.length) sections.push("## Web Vitals\n" + lines.join("\n"));
+      }
+    }
+    if (a11yReport) {
+      if (a11yReport.raw) {
+        sections.push("## Accessibility Audit\n" + a11yReport.raw);
+      } else {
+        const lines = a11yReport.violations.map(
+          (v) =>
+            `- [${v.impact}] ${v.id}: ${v.help} (${v.nodesCount} nodes${v.targets.length ? ` · ${v.targets.join(", ")}` : ""})`,
+        );
+        sections.push(
+          `## Accessibility Audit (${a11yReport.violations.length} violations, ${a11yReport.incompleteCount} incomplete)\n` +
+            (lines.length ? lines.join("\n") : "No violations."),
+        );
+      }
+    }
+    if (sections.length <= 1 && !vitalsReport && !a11yReport) {
+      setNotice("请先运行无障碍审计或性能检测");
+      return;
+    }
+    const content = sections.join("\n\n");
+    onInsertIntoChat({
+      text: "请根据这份页面诊断报告帮我优化页面无障碍或性能问题：",
+      attachments: [
+        {
+          name: "browser-diagnostics.md",
+          size: new Blob([content]).size,
+          content: { type: "text", text: content },
+        },
+      ],
+    });
+    setNotice("已将诊断报告插入对话输入框");
+  }, [a11yReport, onInsertIntoChat, url, vitalsReport]);
+
   const mapPoint = useCallback((clientX: number, clientY: number) => {
     const el = canvas.current;
     const meta = frameMetaRef.current;
     if (!el || !meta || meta.deviceWidth <= 0 || meta.deviceHeight <= 0) return null;
     const rect = el.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return null;
-    const x = Math.max(0, Math.min(meta.deviceWidth, ((clientX - rect.left) / rect.width) * meta.deviceWidth));
-    const y = Math.max(0, Math.min(meta.deviceHeight, ((clientY - rect.top) / rect.height) * meta.deviceHeight));
+    const x = Math.max(
+      0,
+      Math.min(meta.deviceWidth, ((clientX - rect.left) / rect.width) * meta.deviceWidth),
+    );
+    const y = Math.max(
+      0,
+      Math.min(meta.deviceHeight, ((clientY - rect.top) / rect.height) * meta.deviceHeight),
+    );
     return { x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100 };
   }, []);
 
@@ -543,12 +865,9 @@ export function useBrowser(
     (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
       if (event.nativeEvent.isComposing || event.key === "Process") return;
       const modifiers = modifierBitmask(event);
-      // Let Paste fire native onPaste so clipboard text is sent cleanly.
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "v") {
         return;
       }
-      // Printable single character without Cmd/Ctrl/Alt -> let onInput send `char` cleanly
-      // (supports dead keys, shifted symbols, and macOS option characters).
       if (event.key.length === 1 && !event.metaKey && !event.ctrlKey && !event.altKey) {
         return;
       }
@@ -664,6 +983,32 @@ export function useBrowser(
     history,
     zoom,
     activeAgentAction,
+    // Phase 2 observable state & actions
+    activities,
+    consoleLogs,
+    pageErrors,
+    snapshotText,
+    snapshotInteractive,
+    setSnapshotInteractive,
+    snapshotLoading,
+    recording,
+    recordingBusy,
+    capturingScreenshot,
+    a11yReport,
+    vitalsReport,
+    auditLoading,
+    captureSnapshot,
+    highlightRef,
+    refreshPageErrors,
+    clearLogs,
+    clearActivities,
+    captureScreenshotToChat,
+    sendSnapshotToChat,
+    sendErrorsToChat,
+    toggleRecording,
+    runA11yAudit,
+    runVitalsCheck,
+    sendDiagnosticsToChat,
     setDraft,
     setNotice,
     navigate,
