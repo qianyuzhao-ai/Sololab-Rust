@@ -91,6 +91,7 @@ private final class ScreenshotController: NSObject, ScreenshotOverlayDelegate {
     private var currentKey = HotKey("Control+Alt+KeyA")!
     private var isCapturing = false
     private var overlays: [ScreenshotOverlayWindow] = []
+    private var previousFrontmostApp: NSRunningApplication?
 
     private func emit(_ phase: String, _ message: String = "") {
         phase.withCString { p in
@@ -148,6 +149,12 @@ private final class ScreenshotController: NSObject, ScreenshotOverlayDelegate {
         }
 
         isCapturing = true
+        if let front = NSWorkspace.shared.frontmostApplication,
+           front.processIdentifier != getpid() {
+            previousFrontmostApp = front
+        } else {
+            previousFrontmostApp = nil
+        }
         let windowRectsByDisplay = Self.collectOnScreenWindowRects(for: screens)
 
         captureAllScreens(screens) { [weak self] captures in
@@ -169,13 +176,18 @@ private final class ScreenshotController: NSObject, ScreenshotOverlayDelegate {
         emit("cancelled")
     }
 
-    private func closeOverlays() {
+    private func closeOverlays(restorePreviousApp: Bool = true) {
         let current = overlays
         overlays.removeAll()
         for win in current {
             win.tearDown()
         }
         NSCursor.arrow.set()
+        let prev = previousFrontmostApp
+        previousFrontmostApp = nil
+        if restorePreviousApp, NSApp.isActive, let prev, !prev.isTerminated {
+            prev.activate(options: [])
+        }
     }
 
     private func promptScreenRecordingPermission() {
@@ -197,7 +209,9 @@ private final class ScreenshotController: NSObject, ScreenshotOverlayDelegate {
         captures: [(screen: NSScreen, displayID: CGDirectDisplayID, image: CGImage)],
         windowRectsByDisplay: [CGDirectDisplayID: [CGRect]]
     ) {
-        closeOverlays()
+        let savedPreviousApp = previousFrontmostApp
+        closeOverlays(restorePreviousApp: false)
+        previousFrontmostApp = savedPreviousApp
         let mouseLocation = NSEvent.mouseLocation
         var activeOverlay: ScreenshotOverlayWindow?
 
@@ -215,7 +229,8 @@ private final class ScreenshotController: NSObject, ScreenshotOverlayDelegate {
             }
         }
 
-        NSApp.activate(ignoringOtherApps: true)
+        // Keep SoloLab's main window in the background; the non-activating overlay panel
+        // handles key/mouse events directly without raising the main app window.
         for overlay in overlays {
             overlay.orderFrontRegardless()
         }
@@ -266,8 +281,12 @@ private final class ScreenshotController: NSObject, ScreenshotOverlayDelegate {
     }
 
     func overlayDidSave(cgImage: CGImage, on screen: NSScreen) {
-        closeOverlays()
+        let prev = previousFrontmostApp
+        closeOverlays(restorePreviousApp: false)
         ScreenshotExporter.saveWithPanel(cgImage: cgImage) { [weak self] saved, info in
+            if let prev, !prev.isTerminated {
+                prev.activate(options: [])
+            }
             if saved {
                 ScreenshotToast.shared.show("已保存截图", on: screen)
                 self?.emit("saved", info ?? "")

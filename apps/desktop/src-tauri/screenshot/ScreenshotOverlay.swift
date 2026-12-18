@@ -44,6 +44,7 @@ final class ScreenshotOverlayWindow: NSPanel {
         acceptsMouseMovedEvents = true
         ignoresMouseEvents = false
         hidesOnDeactivate = false
+        becomesKeyOnlyIfNeeded = false
 
         canvasView.ownerWindow = self
         canvasView.delegate = delegate
@@ -51,7 +52,7 @@ final class ScreenshotOverlayWindow: NSPanel {
     }
 
     override var canBecomeKey: Bool { true }
-    override var canBecomeMain: Bool { true }
+    override var canBecomeMain: Bool { false }
 
     func setActiveMonitor(_ active: Bool) {
         canvasView.isActiveMonitor = active
@@ -716,6 +717,47 @@ final class ScreenshotCanvasView: NSView, NSTextViewDelegate {
     }
 
     // MARK: - Keyboard Shortcuts
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        // Let the inline text editor handle standard editing shortcuts (⌘C/⌘V/⌘A/⌘Z) when active.
+        if textEditor != nil {
+            return super.performKeyEquivalent(with: event)
+        }
+        let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if mods == .command, let key = event.charactersIgnoringModifiers?.lowercased() {
+            switch key {
+            case "c":
+                if !selectionLocked {
+                    if let pt = cursorPoint {
+                        let color = sampler.sample(atViewPoint: pt, viewSize: bounds.size)
+                        delegate?.overlayDidCopyColor(color.hex, on: screen)
+                        return true
+                    }
+                } else {
+                    performConfirm()
+                    return true
+                }
+            case "z":
+                if selectionLocked {
+                    undoAnnotation()
+                    return true
+                }
+            case "s":
+                if selectionLocked {
+                    performSave()
+                    return true
+                }
+            case "t":
+                if selectionLocked {
+                    performTranslate()
+                    return true
+                }
+            default:
+                break
+            }
+        }
+        return super.performKeyEquivalent(with: event)
+    }
 
     override func keyDown(with event: NSEvent) {
         let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
