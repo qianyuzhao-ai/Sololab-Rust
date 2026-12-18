@@ -1,9 +1,16 @@
 import { conversationColumn } from "./conversationLayout";
-import { useState, useEffect, useRef, type ReactNode } from "react";
+import {
+  useState,
+  useEffect,
+  useRef,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import {
   AlertCircle,
   ArrowUpToLine,
   CornerDownLeft,
+  Loader2,
   Paperclip,
   Pencil,
   Send,
@@ -31,7 +38,7 @@ import {
 } from "./prompt/ModelSelector";
 import type { Editor } from "@tiptap/core";
 import { PromptEditor } from "./prompt/PromptEditor";
-import { binding, formatKeys } from "../shortcuts";
+import { binding, formatKeys, getKeys, subscribeKeys } from "../shortcuts";
 import { type Dictate, VoiceButton, useDictation } from "./prompt/VoiceButton";
 import { readAttachment } from "./prompt/attachments";
 import {
@@ -40,6 +47,7 @@ import {
 } from "./prompt/PromptWorkspace";
 
 export type PromptDraft = { text: string; files: PromptAttachment[] };
+export type RunningSubmitMode = "queue" | "interrupt";
 export interface PromptComposerProps {
   dictate?: Dictate;
   disabled?: boolean;
@@ -72,6 +80,10 @@ export interface PromptComposerProps {
   draft: PromptDraft;
   onDraft: (draft: PromptDraft) => void;
   onSend: (draft: PromptDraft) => void;
+  runningSubmitMode?: RunningSubmitMode;
+  onInterrupt?: (draft: PromptDraft, options?: { fromQueue?: boolean }) => void;
+  interruptingDraft?: PromptDraft | null;
+  onCancelInterrupt?: () => void;
   queue?: PromptDraft[];
   resumeQueue?: () => void;
   updateQueue?: (queue: PromptDraft[]) => void;
@@ -86,12 +98,17 @@ export function PromptComposer(props: PromptComposerProps) {
     onDraft,
     onSend,
     running = false,
+    runningSubmitMode = "queue",
+    onInterrupt,
+    interruptingDraft,
+    onCancelInterrupt,
     disabled,
     contextUsage,
     workspace,
     queue = [],
     updateQueue,
   } = props;
+  const shortcutKeys = useSyncExternalStore(subscribeKeys, getKeys);
   const { text, files } = draft;
   const composerRef = useRef<HTMLDivElement>(null);
   const editor = useRef<Editor>(null);
@@ -111,14 +128,53 @@ export function PromptComposer(props: PromptComposerProps) {
   const voice = useDictation(insert, report, props.dictate);
   const hasPrompt = text.trim().length > 0;
   const canSend = !busy && !disabled && hasPrompt && voice.phase === "idle";
+  const canQueue = canSend && !!updateQueue;
+  const canInterrupt = canSend && !!onInterrupt && !interruptingDraft;
+  const sendCombo = binding("send", shortcutKeys);
+  const alternateCombo = binding("sendAlternate", shortcutKeys);
+
+  function enqueue(item: PromptDraft) {
+    if (!updateQueue) return;
+    updateQueue([...queue, item]);
+    onDraft({ text: "", files: [] });
+    report("");
+  }
+
+  function interruptSend(item: PromptDraft) {
+    if (!onInterrupt || interruptingDraft) return;
+    onInterrupt(item);
+    report("");
+  }
+
   function submit() {
     if (!canSend) return;
-    if (running) {
-      if (!updateQueue) return;
-      updateQueue([...queue, draft]);
-      onDraft({ text: "", files: [] });
-    } else onSend(draft);
-    report("");
+    if (!running) {
+      onSend(draft);
+      report("");
+      return;
+    }
+    if (runningSubmitMode === "interrupt") {
+      if (canInterrupt) interruptSend(draft);
+      else if (canQueue) enqueue(draft);
+    } else if (canQueue) {
+      enqueue(draft);
+    } else if (canInterrupt) {
+      interruptSend(draft);
+    }
+  }
+
+  function submitAlternate() {
+    if (!canSend) return;
+    if (!running) {
+      onSend(draft);
+      report("");
+      return;
+    }
+    if (runningSubmitMode === "interrupt") {
+      if (canQueue) enqueue(draft);
+    } else if (canInterrupt) {
+      interruptSend(draft);
+    }
   }
   async function attach(batch: File[]) {
     if (!batch.length || busy) return;
@@ -190,6 +246,32 @@ export function PromptComposer(props: PromptComposerProps) {
       }}
     >
       {props.notice}
+      {interruptingDraft && (
+        <div
+          role="status"
+          className="flex items-center gap-2 rounded-xl border border-oreo-border-subtle bg-oreo-elevated px-3 py-2 text-xs"
+        >
+          <Loader2
+            className="size-3.5 shrink-0 animate-spin text-oreo-secondary"
+            aria-hidden="true"
+          />
+          <span className="shrink-0 text-oreo-secondary">正在打断并发送</span>
+          <span className="min-w-0 flex-1 truncate text-foreground">
+            {interruptingDraft.text || interruptingDraft.files[0]?.name}
+          </span>
+          {onCancelInterrupt && (
+            <button
+              type="button"
+              aria-label="取消打断发送"
+              title="取消打断发送"
+              className="cursor-pointer rounded-full p-0.5 text-oreo-secondary hover:bg-oreo-hover hover:text-foreground"
+              onClick={onCancelInterrupt}
+            >
+              <X size={14} />
+            </button>
+          )}
+        </div>
+      )}
       {queue.length > 0 && updateQueue && (
         <div className="max-h-32 overflow-auto rounded-xl bg-oreo-elevated p-2 text-xs">
           <div className="px-1 py-1 text-oreo-secondary">
@@ -213,6 +295,16 @@ export function PromptComposer(props: PromptComposerProps) {
               <span className="min-w-0 flex-1 truncate">
                 {item.text || item.files[0]?.name}
               </span>
+              {running && onInterrupt && !interruptingDraft && (
+                <button
+                  type="button"
+                  aria-label="打断当前回复并立即发送"
+                  title="打断当前回复并立即发送"
+                  onClick={() => onInterrupt(item, { fromQueue: true })}
+                >
+                  <Send size={13} />
+                </button>
+              )}
               {i > 0 && (
                 <button
                   type="button"
@@ -247,11 +339,69 @@ export function PromptComposer(props: PromptComposerProps) {
           ))}
         </div>
       )}
-      {running && canSend && updateQueue && (
-        <div className="flex justify-end">
-          <Button variant="outline" size="xs" onClick={submit}>
-            加入队列 <CornerDownLeft aria-hidden="true" />
-          </Button>
+      {running && canSend && (updateQueue || onInterrupt) && (
+        <div className="flex items-center justify-end gap-1.5">
+          {runningSubmitMode === "interrupt" ? (
+            <>
+              {updateQueue && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  title={`加入队列 (${formatKeys(alternateCombo)})`}
+                  onClick={() => enqueue(draft)}
+                >
+                  加入队列 {renderKeyHint(alternateCombo, true)}
+                </Button>
+              )}
+              {onInterrupt && (
+                <Button
+                  type="button"
+                  variant="default"
+                  size="xs"
+                  disabled={!!interruptingDraft}
+                  title={
+                    interruptingDraft
+                      ? "正在等待当前回复停止"
+                      : `引导打断 (${formatKeys(sendCombo)})`
+                  }
+                  onClick={() => interruptSend(draft)}
+                >
+                  引导打断 {renderKeyHint(sendCombo)}
+                </Button>
+              )}
+            </>
+          ) : (
+            <>
+              {onInterrupt && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  disabled={!!interruptingDraft}
+                  title={
+                    interruptingDraft
+                      ? "正在等待当前回复停止"
+                      : `引导打断 (${formatKeys(alternateCombo)})`
+                  }
+                  onClick={() => interruptSend(draft)}
+                >
+                  引导打断 {renderKeyHint(alternateCombo, true)}
+                </Button>
+              )}
+              {updateQueue && (
+                <Button
+                  type="button"
+                  variant="default"
+                  size="xs"
+                  title={`加入队列 (${formatKeys(sendCombo)})`}
+                  onClick={() => enqueue(draft)}
+                >
+                  加入队列 {renderKeyHint(sendCombo)}
+                </Button>
+              )}
+            </>
+          )}
         </div>
       )}
       {error && (
@@ -319,10 +469,15 @@ export function PromptComposer(props: PromptComposerProps) {
               commands={props.availableCommands ?? []}
               files={props.references ?? []}
               submit={submit}
+              submitAlternate={submitAlternate}
               attach={attach}
               placeholder={
                 props.placeholder ??
-                (running ? "继续提问…" : "描述任务或提出问题")
+                (running
+                  ? runningSubmitMode === "interrupt"
+                    ? "输入内容，回车引导打断…"
+                    : "输入内容，回车加入队列…"
+                  : "描述任务或提出问题")
               }
             >
               <Button
@@ -373,8 +528,8 @@ export function PromptComposer(props: PromptComposerProps) {
           {voice.phase !== "idle" ? (
             <span className="ml-auto text-[11.5px] font-normal text-oreo-tertiary">
               {voice.phase === "transcribing"
-                ? `${formatKeys(binding("cancelVoice"))} 取消转写`
-                : `${formatKeys(binding("dictate"))} 完成录音 · ${formatKeys(binding("cancelVoice"))} 取消`}
+                ? `${formatKeys(binding("cancelVoice", shortcutKeys))} 取消转写`
+                : `${formatKeys(binding("dictate", shortcutKeys))} 完成录音 · ${formatKeys(binding("cancelVoice", shortcutKeys))} 取消`}
             </span>
           ) : (
             <ContextUsageRing usage={contextUsage} />
@@ -382,5 +537,37 @@ export function PromptComposer(props: PromptComposerProps) {
         </div>
       </div>
     </div>
+  );
+}
+
+function renderKeyHint(combo: string, muted = false) {
+  if (combo === "Enter") {
+    return <CornerDownLeft aria-hidden="true" />;
+  }
+  if (combo === "Mod+Enter") {
+    const isMac =
+      typeof navigator !== "undefined" &&
+      /mac/i.test(navigator.platform || navigator.userAgent);
+    return (
+      <span
+        aria-hidden="true"
+        className={
+          muted
+            ? "inline-flex items-center gap-0.5 text-[11px] text-oreo-secondary"
+            : "inline-flex items-center gap-0.5 text-[11px] opacity-85"
+        }
+      >
+        {isMac ? "⌘" : "⌃"}
+        <CornerDownLeft className="size-3" />
+      </span>
+    );
+  }
+  return (
+    <span
+      aria-hidden="true"
+      className={muted ? "text-[11px] text-oreo-secondary" : "text-[11px] opacity-85"}
+    >
+      {formatKeys(combo)}
+    </span>
   );
 }

@@ -1818,6 +1818,7 @@ export function useWorkbenchController(bridge: HostBridge) {
       rawText: string,
       files: PromptAttachment[] = [],
       onTarget?: (id: string) => void,
+      sessionId?: string,
     ) => {
       const attachments = files.map(({ name, content }) =>
         content.type === "image"
@@ -1830,18 +1831,22 @@ export function useWorkbenchController(bridge: HostBridge) {
       const text = rawText.trim();
       if (!text && !files.length) return false;
 
+      const targetSession = sessionId
+        ? (latestSessions.current[sessionId] ?? null)
+        : activeSession;
+      if (sessionId && !targetSession) return false;
       if (
-        activeSession &&
-        (archiveLocks.current.has(activeSession.id) ||
-          activeSession.archivedAt ||
-          !activeSession.live ||
-          activeSession.starting ||
-          activeSession.switchingMode ||
-          activeSession.stale)
+        targetSession &&
+        (archiveLocks.current.has(targetSession.id) ||
+          targetSession.archivedAt ||
+          !targetSession.live ||
+          targetSession.starting ||
+          targetSession.switchingMode ||
+          targetSession.stale)
       )
         return false;
-      let targetSessionId = activeSession?.id ?? null;
-      const provider = activeSession?.provider ?? options.provider;
+      let targetSessionId = targetSession?.id ?? null;
+      const provider = targetSession?.provider ?? options.provider;
       if (!targetSessionId) {
         const workspaceId = activeWorkspace?.id ?? null;
         const title =
@@ -1916,12 +1921,17 @@ export function useWorkbenchController(bridge: HostBridge) {
     [activeSession, activeWorkspace, bridge, options, syncProvider],
   );
 
-  const cancelTurn = useCallback(async () => {
-    if (!activeSession) return;
-    if (!activeSession.live) return;
-    // Acknowledging the cancellation request does not finish the ACP turn.
-    await bridge.cancelPrompt(activeSession.id);
-  }, [activeSession, bridge]);
+  const cancelTurn = useCallback(
+    async (sessionId?: string) => {
+      const target = sessionId
+        ? (latestSessions.current[sessionId] ?? null)
+        : activeSession;
+      if (!target?.live) return;
+      // Acknowledging the cancellation request does not finish the ACP turn.
+      await bridge.cancelPrompt(target.id);
+    },
+    [activeSession, bridge],
+  );
 
   const changeMode = useCallback(
     async (modeId: string) => {

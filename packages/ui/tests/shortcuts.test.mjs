@@ -20,6 +20,10 @@ test("physical keys match Option characters and both primary modifier defaults",
   assert.ok(matchesKey("toggleInspector", { code: "BracketRight", metaKey: true }));
   assert.ok(matchesKey("toggleInspector", { code: "BracketRight", ctrlKey: true }));
   assert.ok(!matchesKey("toggleInspector", { code: "BracketRight", metaKey: true, shiftKey: true }));
+  assert.ok(matchesKey("sendAlternate", { code: "Enter", metaKey: true }));
+  assert.ok(matchesKey("sendAlternate", { code: "Enter", ctrlKey: true }));
+  assert.ok(!matchesKey("sendAlternate", { code: "Enter" }));
+  assert.ok(!matchesKey("sendAlternate", { code: "Enter", shiftKey: true }));
 });
 
 test("global conflicts include aliases and previously customized actions", () => {
@@ -31,6 +35,8 @@ test("global conflicts include aliases and previously customized actions", () =>
   assert.match(bindingProblem("screenshot", "Control+Alt+KeyD"), /全局听写/);
   assert.match(bindingProblem("dictate", "Control+Alt+KeyA"), /开始截屏/);
   assert.match(bindingProblem("send", "Control+KeyJ", { dictate: "Control+KeyJ" }), /全局听写/);
+  assert.match(bindingProblem("send", "Meta+Enter"), /切换发送方式/);
+  assert.match(bindingProblem("sendAlternate", "Enter"), /发送消息/);
   assert.match(bindingProblem("newline", "KeyA"), /搭配/);
   assert.match(bindingProblem("send", "Meta+KeyV"), /系统/);
 });

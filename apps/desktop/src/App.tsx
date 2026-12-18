@@ -13,6 +13,10 @@ import { ProjectActionDialog } from "./views/ProjectActionDialog";
 import { useWorkbenchController, type SessionViewModel } from "./stores/workbenchStore";
 import { readMenuStyle, saveMenuStyle, showNativeMenu } from "./bridge/menu";
 import {
+  readRunningSubmitMode,
+  saveRunningSubmitMode,
+} from "./stores/chatPreferences";
+import {
   startScreenshot,
   supportsScreenshot,
   type ScreenshotEvent,
@@ -26,6 +30,9 @@ import { DoctorModal } from "./views/DoctorModal";
 export function App() {
   const wb = useWorkbenchController(tauriBridge);
   const [menuStyle, setMenuStyle] = useState(readMenuStyle);
+  const [runningSubmitMode, setRunningSubmitMode] = useState(
+    readRunningSubmitMode,
+  );
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [renaming, setRenaming] = useState<SessionViewModel>();
   const [projectDialog, setProjectDialog] = useState<{
@@ -209,6 +216,8 @@ export function App() {
               id === undefined ? void openProject() : wb.selectDraftWorkspace(id)
             }
             activeSession={wb.activeSession}
+            sessions={wb.sessions}
+            runningSubmitMode={runningSubmitMode}
             sessionOpenCount={wb.sessionOpenCount}
             onRenameSession={setRenaming}
             activeWorkspace={wb.activeWorkspace}
@@ -284,6 +293,11 @@ export function App() {
             onMenuStyle={(value) => {
               setMenuStyle(value);
               saveMenuStyle(value);
+            }}
+            runningSubmitMode={runningSubmitMode}
+            onRunningSubmitMode={(value) => {
+              setRunningSubmitMode(value);
+              saveRunningSubmitMode(value);
             }}
             agents={wb.agents}
             options={wb.options}

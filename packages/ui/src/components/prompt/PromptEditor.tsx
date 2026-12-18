@@ -31,6 +31,7 @@ type EditorProps = {
   files: string[];
   placeholder: string;
   submit: () => void;
+  submitAlternate?: () => void;
   attach: (files: File[]) => void;
 };
 
@@ -43,6 +44,7 @@ export function PromptEditor({
   files,
   placeholder,
   submit,
+  submitAlternate,
   attach,
 }: EditorProps) {
   const host = useRef<HTMLDivElement>(null);
@@ -218,9 +220,14 @@ export function PromptEditor({
       (matchesKey("complete", event) || matchesKey("choose", event))
     ) {
       choose(index);
-    } else if (matchesKey("send", event) || matchesKey("newline", event)) {
+    } else if (
+      matchesKey("send", event) ||
+      matchesKey("sendAlternate", event) ||
+      matchesKey("newline", event)
+    ) {
       setToken(undefined);
       if (matchesKey("newline", event)) newLine(current);
+      else if (matchesKey("sendAlternate", event)) (submitAlternate ?? submit)();
       else submit();
     } else {
       if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key))

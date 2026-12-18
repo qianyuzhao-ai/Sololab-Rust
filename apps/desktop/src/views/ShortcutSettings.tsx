@@ -3,13 +3,31 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { RotateCcw, Search } from "lucide-react";
 import {
   binding, bindingProblem, Button, formatKeys, getKeys, keyCombo,
-  shortcutIds, shortcuts, subscribeKeys, type Bindings, type Shortcut,
+  shortcutIds, shortcuts, subscribeKeys, type Bindings, type RunningSubmitMode, type Shortcut,
 } from "@sololab/ui";
 import { applyShortcuts } from "../bridge/shortcuts";
 import { screenshotAction, supportsScreenshot } from "../bridge/screenshot";
 import { supportsVoice, voiceAction } from "../bridge/voice";
 
-export function ShortcutSettings() {
+function shortcutTitle(id: Shortcut, runningSubmitMode: RunningSubmitMode) {
+  if (id === "send") {
+    return runningSubmitMode === "interrupt"
+      ? "发送消息（回复中引导打断）"
+      : "发送消息（回复中加入队列）";
+  }
+  if (id === "sendAlternate") {
+    return runningSubmitMode === "interrupt"
+      ? "回复中加入队列"
+      : "回复中直接打断插话";
+  }
+  return shortcuts[id][1];
+}
+
+export function ShortcutSettings({
+  runningSubmitMode = "queue",
+}: {
+  runningSubmitMode?: RunningSubmitMode;
+}) {
   const keys = useSyncExternalStore(subscribeKeys, getKeys);
   const [query, search] = useState("");
   const [recording, record] = useState<Shortcut>();
@@ -19,9 +37,10 @@ export function ShortcutSettings() {
   const visible = shortcutIds.filter(id => {
     if (!supportsVoice && shortcuts[id][0] === "语音输入") return false;
     if (!supportsScreenshot && shortcuts[id][0] === "截屏") return false;
+    const title = shortcutTitle(id, runningSubmitMode);
     const names = binding(id).replace("Mod", "Command Ctrl").replace("Control", "Ctrl Control")
       .replace("Meta", "Command").replace("Alt", "Option Alt");
-    return [shortcuts[id][0], shortcuts[id][1], names, binding(id), formatKeys(binding(id))]
+    return [shortcuts[id][0], shortcuts[id][1], title, names, binding(id), formatKeys(binding(id))]
       .join(" ").toLowerCase().includes(query.trim().toLowerCase());
   });
 
@@ -108,7 +127,8 @@ export function ShortcutSettings() {
       <div className="min-h-0 flex-1 overflow-y-auto pr-1">
         {!visible.length && <p className="py-8 text-center text-oreo-secondary">没有匹配的快捷键</p>}
         {visible.map((id, index) => {
-          const [group, title, original] = shortcuts[id];
+          const [group, , original] = shortcuts[id];
+          const title = shortcutTitle(id, runningSubmitMode);
           const active = recording === id;
           const value = formatKeys(binding(id));
           return (

@@ -22,6 +22,7 @@ import {
   cn,
   providerKey,
   subscribeKeys,
+  type RunningSubmitMode,
 } from "@sololab/ui";
 import type {
   AgentHealthStatus,
@@ -41,6 +42,8 @@ export interface SessionStageProps {
   agents: AgentHealthStatus[];
   activeWorkspace: WorkspaceProject | null;
   activeSession: SessionViewModel | null;
+  sessions: Record<string, SessionViewModel>;
+  runningSubmitMode: RunningSubmitMode;
   sessionOpenCount: number;
   onRenameSession: (session: SessionViewModel) => void;
   options: ChatOptions;
@@ -59,8 +62,9 @@ export interface SessionStageProps {
     text: string,
     attachments: PromptAttachment[],
     onTarget: (id: string) => void,
+    sessionId?: string,
   ) => Promise<boolean>;
-  onCancelTurn: () => Promise<void>;
+  onCancelTurn: (sessionId?: string) => Promise<void>;
   onChangeMode: (modeId: string) => void;
   onChangeModel: (modelId: string, modeId?: string) => void;
   onChangeSpeed: (speed: string) => void;
@@ -85,6 +89,8 @@ export function SessionStage({
   agents,
   activeWorkspace,
   activeSession,
+  sessions,
+  runningSubmitMode,
   sessionOpenCount,
   onRenameSession,
   options,
@@ -120,8 +126,10 @@ export function SessionStage({
   );
   const composer = useComposer(
     activeSession,
+    sessions,
     activeWorkspace,
-    (d, onTarget) => onSendPrompt(d.text, d.files, onTarget),
+    (d, onTarget, targetSessionId) =>
+      onSendPrompt(d.text, d.files, onTarget, targetSessionId),
     onCancelTurn,
   );
 
@@ -384,6 +392,10 @@ export function SessionStage({
           stopping={composer.stopping}
           onCancel={composer.stop}
           onSend={(d) => void composer.submit(d)}
+          runningSubmitMode={runningSubmitMode}
+          onInterrupt={(d, options) => void composer.interrupt(d, options)}
+          interruptingDraft={composer.interruptingDraft ?? null}
+          onCancelInterrupt={composer.cancelInterrupt}
           agents={agents}
           availableCommands={activeSession?.availableCommands}
           contextUsage={activeSession?.contextUsage}

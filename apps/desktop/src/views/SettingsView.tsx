@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import {
   Archive,
   ArrowLeft,
@@ -6,6 +6,7 @@ import {
   Check,
   ChevronDown,
   Keyboard,
+  MessageSquare,
   Mic,
   Monitor,
   Moon,
@@ -19,13 +20,18 @@ import {
 } from "lucide-react";
 import {
   ActionMenu,
+  binding,
   Button,
   CliBrandLogo,
+  formatKeys,
+  getKeys,
   ScrollShadow,
   buildModelMenu,
   cn,
   matchesKey,
   providerKey,
+  subscribeKeys,
+  type RunningSubmitMode,
 } from "@sololab/ui";
 import type {
   AgentHealthStatus,
@@ -46,6 +52,7 @@ import { VoiceSettings } from "./VoiceSettings";
 
 export type SettingsTab =
   | "appearance"
+  | "chat"
   | "health"
   | "archive"
   | "usage"
@@ -69,6 +76,15 @@ function getSettingsNav(agents: AgentHealthStatus[]) {
       icon: Sun,
       keywords:
         "颜色模式 浅色 深色 跟随系统 菜单样式 右键菜单 下拉菜单 应用样式",
+    },
+    {
+      id: "chat",
+      group: "个人偏好",
+      label: "对话",
+      description: "设置 AI 回复过程中回车键和组合键的默认发送行为。",
+      icon: MessageSquare,
+      keywords:
+        "对话 回复 回车 排队 队列 打断 引导 插话 发送 Enter Command 快捷键",
     },
     {
       id: "shortcuts",
@@ -267,6 +283,8 @@ export interface SettingsContentProps {
   archive: ArchivedSessionsProps;
   menuStyle: MenuStyle;
   onMenuStyle: (value: MenuStyle) => void;
+  runningSubmitMode: RunningSubmitMode;
+  onRunningSubmitMode: (value: RunningSubmitMode) => void;
   theme: ThemePreference;
   setTheme: (theme: ThemePreference) => void;
   options: ChatOptions;
@@ -282,6 +300,8 @@ export function SettingsContent({
   archive,
   menuStyle,
   onMenuStyle,
+  runningSubmitMode,
+  onRunningSubmitMode,
   theme,
   setTheme,
   options,
@@ -289,6 +309,7 @@ export function SettingsContent({
   refresh,
   onDoctor,
 }: SettingsContentProps) {
+  const shortcutKeys = useSyncExternalStore(subscribeKeys, getKeys);
   const [editing, setEditing] = useState<string>();
   const [model, setModel] = useState<string>();
   const [primary, setPrimary] = useState(true);
@@ -389,7 +410,65 @@ export function SettingsContent({
             </p>
 
             {tab === "shortcuts" ? (
-              <ShortcutSettings />
+              <ShortcutSettings runningSubmitMode={runningSubmitMode} />
+            ) : tab === "chat" ? (
+              <div className="space-y-4">
+                <div className="rounded-xl border border-oreo-border px-4 py-4">
+                  <div className="flex flex-wrap items-center justify-between gap-4">
+                    <div className="min-w-0 flex-1">
+                      <p className="font-medium text-foreground">
+                        回复中回车键行为
+                      </p>
+                      <p className="mt-1 text-xs leading-5 text-oreo-secondary">
+                        {runningSubmitMode === "queue"
+                          ? `AI 回复时，按 ${formatKeys(binding("send", shortcutKeys))} 加入队列等待执行，按 ${formatKeys(binding("sendAlternate", shortcutKeys))} 直接打断当前回复并发送。`
+                          : `AI 回复时，按 ${formatKeys(binding("send", shortcutKeys))} 直接打断当前回复并发送，按 ${formatKeys(binding("sendAlternate", shortcutKeys))} 加入队列等待执行。`}
+                      </p>
+                    </div>
+                    <div
+                      role="radiogroup"
+                      aria-label="回复中回车键行为"
+                      className="flex w-44 shrink-0 rounded-[10px] bg-oreo-subtle p-1"
+                    >
+                      {runningSubmitModes.map(([value, text]) => (
+                        <label key={value} className="flex-1 cursor-pointer">
+                          <input
+                            className="peer sr-only"
+                            type="radio"
+                            name="runningSubmitMode"
+                            checked={runningSubmitMode === value}
+                            onChange={() => onRunningSubmitMode(value)}
+                          />
+                          <span className="flex min-h-8 items-center justify-center rounded-lg px-2 text-center text-oreo-secondary peer-checked:bg-oreo-surface peer-checked:font-medium peer-checked:text-foreground peer-checked:shadow-sm peer-focus-visible:ring-2 peer-focus-visible:ring-ring">
+                            {text}
+                          </span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+                <div className="flex items-center justify-between gap-3 px-1">
+                  <p className="text-xs text-oreo-secondary">
+                    当前主发送键为{" "}
+                    <kbd className="font-mono text-foreground">
+                      {formatKeys(binding("send", shortcutKeys))}
+                    </kbd>
+                    ，备用切换键为{" "}
+                    <kbd className="font-mono text-foreground">
+                      {formatKeys(binding("sendAlternate", shortcutKeys))}
+                    </kbd>
+                    。
+                  </p>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => onSelectTab("shortcuts")}
+                  >
+                    <Keyboard className="size-3.5" aria-hidden="true" />
+                    修改快捷键
+                  </Button>
+                </div>
+              </div>
             ) : tab === "voice" ? (
               <VoiceSettings />
             ) : tab === "screenshot" ? (
@@ -681,6 +760,11 @@ export function SettingsContent({
 const menuStyles = [
   ["system", "跟随系统"],
   ["app", "应用样式"],
+] as const;
+
+const runningSubmitModes = [
+  ["queue", "加入队列"],
+  ["interrupt", "引导打断"],
 ] as const;
 
 function AppearanceChoice<T extends string>({
