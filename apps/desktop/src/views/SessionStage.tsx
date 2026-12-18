@@ -1,5 +1,5 @@
 import { startVoice, supportsVoice } from "../bridge/voice";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import { isTauriRuntime, readMessageImage } from "../bridge/tauriBridge";
 import { useComposer } from "./useComposer";
 import {
@@ -13,11 +13,15 @@ import {
   XIcon,
 } from "lucide-react";
 import {
+  binding,
   Button,
+  formatKeys,
+  getKeys,
   PromptComposer,
   MessageStream,
   cn,
   providerKey,
+  subscribeKeys,
 } from "@sololab/ui";
 import type {
   AgentHealthStatus,
@@ -106,6 +110,7 @@ export function SessionStage({
   onToggleInspector,
   composerInsert,
 }: SessionStageProps) {
+  const shortcutKeys = useSyncExternalStore(subscribeKeys, getKeys);
   const sessionId = activeSession?.id ?? "";
   const loadImage = useCallback(
     (path: string) => readMessageImage(path, sessionId),
@@ -188,7 +193,7 @@ export function SessionStage({
             )}
             onClick={onToggleInspector}
             size="sm"
-            title="切换右侧扩展工作台"
+            title={`切换右侧扩展工作台 (${formatKeys(binding("toggleInspector", shortcutKeys))})`}
             type="button"
             variant="ghost"
           >

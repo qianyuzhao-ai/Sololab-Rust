@@ -1,7 +1,7 @@
 import { listen } from "@tauri-apps/api/event";
-import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import type { PromptAttachment } from "@sololab/shared-types";
-import { NativeMenuContext } from "@sololab/ui";
+import { matchesKey, NativeMenuContext } from "@sololab/ui";
 import {
   SettingsContent,
   SettingsSidebar,
@@ -56,6 +56,32 @@ export function App() {
 
   const [settings, setSettings] = useState<SettingsTab | null>(null);
   const notes = useNotes(notesOpen && !settings);
+  const toggleInspectorRef = useRef<() => void>(() => {});
+  toggleInspectorRef.current = () => wb.setInspectorOpen(!wb.inspectorOpen);
+  useEffect(() => {
+    if (wb.startup || settings || notesOpen) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (
+        event.isComposing ||
+        event.repeat ||
+        event.defaultPrevented ||
+        document.querySelector('[role="dialog"]')
+      ) {
+        return;
+      }
+      if (matchesKey("toggleSidebar", event)) {
+        event.preventDefault();
+        event.stopPropagation();
+        setSidebarOpen((v) => !v);
+      } else if (matchesKey("toggleInspector", event)) {
+        event.preventDefault();
+        event.stopPropagation();
+        toggleInspectorRef.current();
+      }
+    }
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [wb.startup, settings, notesOpen]);
   const [settingsNavTick, setSettingsNavTick] = useState(0);
   function openSettings(tab: SettingsTab) {
     setSettings(tab);

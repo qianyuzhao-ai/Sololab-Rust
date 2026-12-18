@@ -514,7 +514,7 @@ export function Sidebar({
           className="sl-sidebar-toggle absolute top-2 z-20 size-7 rounded-[7px] text-oreo-secondary hover:bg-oreo-subtle hover:text-foreground"
           onClick={onToggleOpen}
           size="icon-sm"
-          title={open ? "收起侧栏" : "展开侧栏"}
+          title={`${open ? "收起侧栏" : "展开侧栏"} (${formatKeys(binding("toggleSidebar", shortcutKeys))})`}
           type="button"
           variant="ghost"
         >

@@ -3,6 +3,8 @@ export const shortcuts = {
   screenshot: ["截屏", "开始截屏", "Control+Alt+KeyA"],
   dictate: ["语音输入", "开始或结束全局听写", "Control+Alt+KeyD"],
   cancelVoice: ["语音输入", "取消听写", "Escape"],
+  toggleSidebar: ["侧栏", "切换左侧栏", "Mod+BracketLeft"],
+  toggleInspector: ["侧栏", "切换右侧栏", "Mod+BracketRight"],
   send: ["消息编辑", "发送消息或加入队列", "Enter"],
   newline: ["消息编辑", "插入换行", "Shift+Enter"],
   collapse: ["消息编辑", "收起编辑器或候选列表", "Escape"],
@@ -97,9 +99,10 @@ export function bindingProblem(id: Shortcut, combo: string, keys = current) {
   const parts = combo.split("+");
   const code = parts.at(-1)!;
   const global = id === "dictate" || id === "cancelVoice" || id === "screenshot";
+  const windowWide = id === "find" || id === "address" || id === "toggleSidebar" || id === "toggleInspector";
   if (!/^(Key[A-Z]|Digit[0-9]|F([1-9]|1[0-9]|20)|Space|Enter|Tab|Home|End|Escape|Backspace|Delete|PageUp|PageDown|Arrow(Up|Down|Left|Right)|Comma|Period|Slash|Minus|Equal|Backquote|BracketLeft|BracketRight|Backslash|Semicolon|Quote)$/.test(code))
     return "暂不支持这个按键";
-  const needsModifier = global || id === "find" || id === "address" ||
+  const needsModifier = global || windowWide ||
     /^(Key|Digit|Space|Backspace|Delete)/.test(code) || code in labels && !/^(Arrow|Escape)/.test(code);
   const modified = parts.some(part => ["Control", "Alt", "Meta", "Mod"].includes(part));
   if (needsModifier && !modified &&
@@ -112,7 +115,7 @@ export function bindingProblem(id: Shortcut, combo: string, keys = current) {
     // Enter accepts a suggestion first, otherwise sends the prompt.
     if ([id, other].every(k => k === "send" || k === "choose")) continue;
     const overlap = shortcuts[id][0] === shortcuts[other][0] ||
-      [id, other].some(k => k === "dictate" || k === "screenshot" || k === "find" || k === "address");
+      [id, other].some(k => k === "dictate" || k === "screenshot" || k === "find" || k === "address" || k === "toggleSidebar" || k === "toggleInspector");
     if (overlap && variants(combo).some(v => variants(binding(other, keys)).includes(v)))
       return "与「" + shortcuts[other][1] + "」冲突";
   }
