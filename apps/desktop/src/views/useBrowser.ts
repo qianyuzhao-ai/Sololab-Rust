@@ -5,14 +5,21 @@ import {
   browserAddress,
   detachBrowserStream,
   getBrowserEnvStatus,
+  getBrowserSecurityConfig,
   installAgentBrowser,
   resolveWorkspaceBrowserSession,
   runBrowserCommand,
   sendBrowserInput,
+  setBrowserSecurityConfig,
   type AgentBrowserEnvStatus,
   type BrowserA11yReport,
   type BrowserCommand,
+  type BrowserDiffScreenshotResult,
+  type BrowserDiffSnapshotResult,
+  type BrowserNetworkRequest,
+  type BrowserNetworkRoute,
   type BrowserRecordingState,
+  type BrowserSecurityConfig,
   type BrowserStreamEvent,
   type BrowserTabInfo,
   type BrowserVitalsReport,
@@ -140,6 +147,23 @@ export function useBrowser(
   const [vitalsReport, setVitalsReport] = useState<BrowserVitalsReport | null>(null);
   const [auditLoading, setAuditLoading] = useState(false);
 
+  // Phase 3 network, diff & security states
+  const [networkRequests, setNetworkRequests] = useState<BrowserNetworkRequest[]>([]);
+  const [networkRoutes, setNetworkRoutes] = useState<BrowserNetworkRoute[]>([]);
+  const [networkLoading, setNetworkLoading] = useState(false);
+  const [harRecording, setHarRecording] = useState(false);
+  const [diffBaselineReady, setDiffBaselineReady] = useState(false);
+  const [diffSnapshot, setDiffSnapshot] = useState<BrowserDiffSnapshotResult | null>(null);
+  const [diffScreenshot, setDiffScreenshot] = useState<BrowserDiffScreenshotResult | null>(null);
+  const [diffLoading, setDiffLoading] = useState(false);
+  const [security, setSecurity] = useState<BrowserSecurityConfig>({
+    allowedDomains: [],
+    contentBoundaries: false,
+    maxOutput: null,
+    denyActions: [],
+  });
+  const [securitySaving, setSecuritySaving] = useState(false);
+
   const isVisible = active && !covered;
   activeRef.current = isVisible;
 
@@ -159,6 +183,10 @@ export function useBrowser(
 
   useEffect(() => {
     void refreshEnv();
+    if (!isTauriRuntime()) return;
+    getBrowserSecurityConfig()
+      .then(setSecurity)
+      .catch(() => {});
   }, [refreshEnv]);
 
   // Resolve workspace-shared session name (or isolated per-tab session).
@@ -386,6 +414,9 @@ export function useBrowser(
         if (res.title) setTitle(res.title);
         setTabs(res.tabs);
         setRecording(res.recording);
+        setNetworkRoutes(res.routes);
+        setHarRecording(res.harRecording);
+        setDiffBaselineReady(res.hasDiffBaseline);
       })
       .catch((reason) => {
         if (cancelled) return;
@@ -466,6 +497,9 @@ export function useBrowser(
         if (res.title !== null) setTitle(res.title);
         if (res.tabs !== null) setTabs(res.tabs);
         if (res.recording !== null) setRecording(res.recording);
+        if (res.networkRoutes !== null) setNetworkRoutes(res.networkRoutes);
+        if (res.harRecording !== null) setHarRecording(res.harRecording);
+        if (res.diffBaselineReady !== null) setDiffBaselineReady(res.diffBaselineReady);
         if (res.notice) setNotice(res.notice);
         return res;
       } catch (reason) {
@@ -764,6 +798,204 @@ export function useBrowser(
     setNotice("已将诊断报告插入对话输入框");
   }, [a11yReport, onInsertIntoChat, url, vitalsReport]);
 
+  // Phase 3 actions: Network, Diff, Security
+  const refreshNetworkRequests = useCallback(
+    async (filter?: string, resourceType?: string) => {
+      if (!sessionName || !connected) return;
+      setNetworkLoading(true);
+      try {
+        const res = await runBrowserCommand(sessionName, {
+          type: "networkRequests",
+          filter,
+          resourceType,
+          clear: false,
+        });
+        if (res.networkRequests) setNetworkRequests(res.networkRequests);
+      } catch (reason) {
+        setNotice(String(reason));
+      } finally {
+        setNetworkLoading(false);
+      }
+    },
+    [connected, sessionName],
+  );
+
+  const clearNetworkRequests = useCallback(async () => {
+    setNetworkRequests([]);
+    if (!sessionName || !connected) return;
+    await exec({ type: "networkRequests", clear: true });
+  }, [connected, exec, sessionName]);
+
+  const addNetworkRoute = useCallback(
+    async (params: {
+      urlPattern: string;
+      abort: boolean;
+      body?: string;
+      resourceType?: string;
+      allowOrigin?: string;
+    }) => {
+      if (!sessionName || !connected) return false;
+      const res = await exec({
+        type: "networkRouteAdd",
+        urlPattern: params.urlPattern,
+        abort: params.abort,
+        body: params.body,
+        resourceType: params.resourceType,
+        allowOrigin: params.allowOrigin,
+      });
+      return res !== null;
+    },
+    [connected, exec, sessionName],
+  );
+
+  const removeNetworkRoute = useCallback(
+    async (urlPattern?: string) => {
+      if (!sessionName || !connected) return;
+      await exec({ type: "networkRouteRemove", urlPattern });
+    },
+    [connected, exec, sessionName],
+  );
+
+  const toggleHarRecording = useCallback(async () => {
+    if (!sessionName || !connected) return;
+    await exec({ type: harRecording ? "networkHarStop" : "networkHarStart" });
+  }, [connected, exec, harRecording, sessionName]);
+
+  const sendNetworkToChat = useCallback(() => {
+    if (!networkRequests.length) {
+      setNotice("暂无网络请求记录可发送");
+      return;
+    }
+    const failed = networkRequests.filter((r) => r.status !== null && r.status >= 400);
+    const list = (failed.length ? failed : networkRequests.slice(-40))
+      .map(
+        (r) =>
+          `${r.method} ${r.status ?? "pending"} [${r.resourceType}] ${r.url}${r.durationMs ? ` (${r.durationMs}ms)` : ""}`,
+      )
+      .join("\n");
+    onInsertIntoChat({
+      text: failed.length
+        ? "请帮我排查当前页面的以下失败网络请求："
+        : "这是当前页面的网络请求日志，请结合上下文分析：",
+      attachments: [
+        {
+          name: "browser-network.log",
+          size: new Blob([list]).size,
+          content: { type: "text", text: list },
+        },
+      ],
+    });
+    setNotice("已将网络请求日志插入对话输入框");
+  }, [networkRequests, onInsertIntoChat]);
+
+  const captureDiffBaseline = useCallback(async () => {
+    if (!sessionName || !connected || diffLoading) return;
+    setDiffLoading(true);
+    try {
+      const res = await runBrowserCommand(sessionName, { type: "diffCaptureBaseline" });
+      if (res.snapshot !== null) setSnapshotText(res.snapshot);
+      if (res.diffBaselineReady !== null) setDiffBaselineReady(res.diffBaselineReady);
+      if (res.notice) setNotice(res.notice);
+      setDiffSnapshot(null);
+      setDiffScreenshot(null);
+    } catch (reason) {
+      setNotice(String(reason));
+    } finally {
+      setDiffLoading(false);
+    }
+  }, [connected, diffLoading, sessionName]);
+
+  const runDiffSnapshot = useCallback(async () => {
+    if (!sessionName || !connected || diffLoading) return;
+    setDiffLoading(true);
+    try {
+      const res = await runBrowserCommand(sessionName, { type: "diffSnapshot" });
+      if (res.diffSnapshot) setDiffSnapshot(res.diffSnapshot);
+    } catch (reason) {
+      setNotice(String(reason));
+    } finally {
+      setDiffLoading(false);
+    }
+  }, [connected, diffLoading, sessionName]);
+
+  const runDiffScreenshot = useCallback(
+    async (threshold = 0.1) => {
+      if (!sessionName || !connected || diffLoading) return;
+      setDiffLoading(true);
+      try {
+        const res = await runBrowserCommand(sessionName, {
+          type: "diffScreenshot",
+          threshold,
+        });
+        if (res.diffScreenshot) setDiffScreenshot(res.diffScreenshot);
+      } catch (reason) {
+        setNotice(String(reason));
+      } finally {
+        setDiffLoading(false);
+      }
+    },
+    [connected, diffLoading, sessionName],
+  );
+
+  const sendDiffToChat = useCallback(() => {
+    const attachments: PromptAttachment[] = [];
+    if (diffSnapshot?.diff) {
+      attachments.push({
+        name: "browser-snapshot-diff.diff",
+        size: new Blob([diffSnapshot.diff]).size,
+        content: { type: "text", text: diffSnapshot.diff },
+      });
+    }
+    if (diffScreenshot?.diffImageBase64) {
+      attachments.push({
+        name: "browser-visual-diff.png",
+        size: Math.floor((diffScreenshot.diffImageBase64.length * 3) / 4),
+        content: {
+          type: "image",
+          data: diffScreenshot.diffImageBase64,
+          mimeType: "image/png",
+        },
+      });
+    }
+    if (!attachments.length) {
+      setNotice("请先运行结构 Diff 或视觉像素 Diff");
+      return;
+    }
+    const pct =
+      diffScreenshot?.mismatchPercent !== null && diffScreenshot?.mismatchPercent !== undefined
+        ? `（视觉像素差异 ${diffScreenshot.mismatchPercent.toFixed(2)}%）`
+        : "";
+    onInsertIntoChat({
+      text: `这是当前页面与基准状态的对比结果${pct}，请帮我核对变更是否符合预期：`,
+      attachments,
+    });
+    setNotice("已将对比结果插入对话输入框");
+  }, [diffScreenshot, diffSnapshot, onInsertIntoChat]);
+
+  const saveSecurity = useCallback(
+    async (next: BrowserSecurityConfig, restartSession = false) => {
+      setSecuritySaving(true);
+      try {
+        const saved = await setBrowserSecurityConfig(next);
+        setSecurity(saved);
+        if (restartSession && sessionName) {
+          await exec({ type: "closeSession" });
+          setConnected(false);
+          setHasFrame(false);
+          setAttachGeneration((n) => n + 1);
+          setNotice("安全策略已保存，正在重启浏览器会话使其生效…");
+        } else {
+          setNotice("安全策略已保存（新启动的会话与 Agent 将自动生效）");
+        }
+      } catch (reason) {
+        setNotice(String(reason));
+      } finally {
+        setSecuritySaving(false);
+      }
+    },
+    [exec, sessionName],
+  );
+
   const mapPoint = useCallback((clientX: number, clientY: number) => {
     const el = canvas.current;
     const meta = frameMetaRef.current;
@@ -1009,6 +1241,28 @@ export function useBrowser(
     runA11yAudit,
     runVitalsCheck,
     sendDiagnosticsToChat,
+    // Phase 3 network, diff & security state & actions
+    networkRequests,
+    networkRoutes,
+    networkLoading,
+    harRecording,
+    diffBaselineReady,
+    diffSnapshot,
+    diffScreenshot,
+    diffLoading,
+    security,
+    securitySaving,
+    refreshNetworkRequests,
+    clearNetworkRequests,
+    addNetworkRoute,
+    removeNetworkRoute,
+    toggleHarRecording,
+    sendNetworkToChat,
+    captureDiffBaseline,
+    runDiffSnapshot,
+    runDiffScreenshot,
+    sendDiffToChat,
+    saveSecurity,
     setDraft,
     setNotice,
     navigate,

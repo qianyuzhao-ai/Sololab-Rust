@@ -124,20 +124,22 @@ pub fn open_terminal(
     cols: u16,
     rows: u16,
 ) -> Result<String, String> {
-    let (cwd, workspace_root) = match workspace_id {
-        Some(id) => {
-            let root = state
-                .store
-                .lock()
-                .map_err(|_| "无法读取项目")?
-                .list_workspaces()
-                .into_iter()
-                .find(|w| w.id == id)
-                .ok_or("项目已被移除")?
-                .root_path;
-            (PathBuf::from(&root), Some(root))
-        }
-        None => (dirs::home_dir().ok_or("无法找到主目录")?, None),
+    let (cwd, workspace_root, security_env) = {
+        let store = state.store.lock().map_err(|_| "无法读取项目")?;
+        let sec = store.browser_security_env();
+        let (cwd, ws_root) = match workspace_id {
+            Some(id) => {
+                let root = store
+                    .list_workspaces()
+                    .into_iter()
+                    .find(|w| w.id == id)
+                    .ok_or("项目已被移除")?
+                    .root_path;
+                (PathBuf::from(&root), Some(root))
+            }
+            None => (dirs::home_dir().ok_or("无法找到主目录")?, None),
+        };
+        (cwd, ws_root, sec)
     };
     if !cwd.is_dir() {
         return Err("终端工作目录不存在".into());
@@ -147,6 +149,9 @@ pub fn open_terminal(
     command.env("PWD", &cwd);
     command.env("TERM", "xterm-256color");
     command.env("COLORTERM", "truecolor");
+    for (k, v) in security_env {
+        command.env(k, v);
+    }
     command.env(
         sololab_env::browser::AGENT_BROWSER_SESSION_ENV,
         sololab_env::browser::workspace_browser_session(workspace_root.as_deref()),

@@ -70,6 +70,46 @@ export interface BrowserVitalsReport {
   raw: string | null;
 }
 
+export interface BrowserSecurityConfig {
+  allowedDomains: string[];
+  contentBoundaries: boolean;
+  maxOutput: number | null;
+  denyActions: string[];
+}
+
+export interface BrowserNetworkRequest {
+  id: string;
+  url: string;
+  method: string;
+  status: number | null;
+  resourceType: string;
+  durationMs: number | null;
+}
+
+export interface BrowserNetworkRoute {
+  urlPattern: string;
+  abort: boolean;
+  body: string | null;
+  resourceType: string | null;
+  allowOrigin: string | null;
+}
+
+export interface BrowserDiffSnapshotResult {
+  diff: string;
+  changed: boolean;
+  additions: number | null;
+  removals: number | null;
+}
+
+export interface BrowserDiffScreenshotResult {
+  diffImageBase64: string | null;
+  mismatchPercent: number | null;
+  diffPixels: number | null;
+  totalPixels: number | null;
+  changed: boolean;
+  raw: string | null;
+}
+
 export interface BrowserAttachResult {
   sessionName: string;
   streamPort: number;
@@ -77,6 +117,9 @@ export interface BrowserAttachResult {
   title: string;
   tabs: BrowserTabInfo[];
   recording: BrowserRecordingState;
+  routes: BrowserNetworkRoute[];
+  harRecording: boolean;
+  hasDiffBaseline: boolean;
 }
 
 export interface BrowserCommandResult {
@@ -91,6 +134,12 @@ export interface BrowserCommandResult {
   recording: BrowserRecordingState | null;
   a11y: BrowserA11yReport | null;
   vitals: BrowserVitalsReport | null;
+  networkRequests: BrowserNetworkRequest[] | null;
+  networkRoutes: BrowserNetworkRoute[] | null;
+  harRecording: boolean | null;
+  diffBaselineReady: boolean | null;
+  diffSnapshot: BrowserDiffSnapshotResult | null;
+  diffScreenshot: BrowserDiffScreenshotResult | null;
 }
 
 export type BrowserStreamEvent =
@@ -162,7 +211,22 @@ export type BrowserCommand =
   | { type: "recordStart" }
   | { type: "recordStop" }
   | { type: "auditA11y" }
-  | { type: "inspectVitals" };
+  | { type: "inspectVitals" }
+  | { type: "networkRequests"; filter?: string; resourceType?: string; clear: boolean }
+  | {
+      type: "networkRouteAdd";
+      urlPattern: string;
+      abort: boolean;
+      body?: string;
+      resourceType?: string;
+      allowOrigin?: string;
+    }
+  | { type: "networkRouteRemove"; urlPattern?: string }
+  | { type: "networkHarStart" }
+  | { type: "networkHarStop" }
+  | { type: "diffCaptureBaseline" }
+  | { type: "diffSnapshot" }
+  | { type: "diffScreenshot"; threshold?: number };
 
 export function getBrowserEnvStatus(): Promise<AgentBrowserEnvStatus> {
   return invoke<AgentBrowserEnvStatus>("browser_env_status");
@@ -176,6 +240,16 @@ export function resolveWorkspaceBrowserSession(
   workspaceId: string | null,
 ): Promise<string> {
   return invoke<string>("browser_resolve_session", { workspaceId });
+}
+
+export function getBrowserSecurityConfig(): Promise<BrowserSecurityConfig> {
+  return invoke<BrowserSecurityConfig>("browser_get_security");
+}
+
+export function setBrowserSecurityConfig(
+  config: BrowserSecurityConfig,
+): Promise<BrowserSecurityConfig> {
+  return invoke<BrowserSecurityConfig>("browser_set_security", { config });
 }
 
 export function attachBrowserStream(

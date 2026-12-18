@@ -13,6 +13,7 @@ use sololab_env::browser::{
     workspace_browser_session, AgentBrowserEnvStatus,
 };
 use sololab_env::shell_path::resolve_login_shell_path;
+use sololab_storage::BrowserSecurityConfig;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::process::Stdio;
@@ -34,6 +35,10 @@ pub struct AgentBrowserManager {
     streams: Mutex<HashMap<u32, StreamHandle>>,
     managed_sessions: Mutex<HashSet<String>>,
     recordings: Mutex<HashMap<String, PathBuf>>,
+    routes: Mutex<HashMap<String, Vec<BrowserNetworkRoute>>>,
+    har_sessions: Mutex<HashSet<String>>,
+    diff_baselines: Mutex<HashMap<String, PathBuf>>,
+    security_env: Mutex<HashMap<String, String>>,
 }
 
 struct StreamHandle {
@@ -67,6 +72,15 @@ impl AgentBrowserManager {
             let mut guard = self.recordings.lock().unwrap();
             guard.drain().map(|(k, _)| k).collect()
         };
+        let baseline_paths: Vec<PathBuf> = {
+            let mut guard = self.diff_baselines.lock().unwrap();
+            guard.drain().map(|(_, p)| p).collect()
+        };
+        self.routes.lock().unwrap().clear();
+        self.har_sessions.lock().unwrap().clear();
+        for path in baseline_paths {
+            let _ = tokio::fs::remove_file(path).await;
+        }
         let sessions: Vec<String> = {
             let mut guard = self.managed_sessions.lock().unwrap();
             guard.drain().collect()
@@ -126,6 +140,16 @@ impl AgentBrowserManager {
 
     fn untrack_session(&self, session_name: &str) {
         self.managed_sessions.lock().unwrap().remove(session_name);
+    }
+
+    fn sync_security_env(&self, host: &DesktopHostState) {
+        if let Ok(store) = host.store.lock() {
+            *self.security_env.lock().unwrap() = store.browser_security_env();
+        }
+    }
+
+    fn current_security_env(&self) -> HashMap<String, String> {
+        self.security_env.lock().unwrap().clone()
     }
 }
 
@@ -193,6 +217,47 @@ pub struct BrowserVitalsReport {
     pub raw: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserNetworkRequest {
+    pub id: String,
+    pub url: String,
+    pub method: String,
+    pub status: Option<u16>,
+    pub resource_type: String,
+    pub duration_ms: Option<u64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserNetworkRoute {
+    pub url_pattern: String,
+    pub abort: bool,
+    pub body: Option<String>,
+    pub resource_type: Option<String>,
+    pub allow_origin: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserDiffSnapshotResult {
+    pub diff: String,
+    pub changed: bool,
+    pub additions: Option<usize>,
+    pub removals: Option<usize>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserDiffScreenshotResult {
+    pub diff_image_base64: Option<String>,
+    pub mismatch_percent: Option<f64>,
+    pub diff_pixels: Option<u64>,
+    pub total_pixels: Option<u64>,
+    pub changed: bool,
+    pub raw: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BrowserAttachResult {
@@ -202,6 +267,9 @@ pub struct BrowserAttachResult {
     pub title: String,
     pub tabs: Vec<BrowserTabInfo>,
     pub recording: BrowserRecordingState,
+    pub routes: Vec<BrowserNetworkRoute>,
+    pub har_recording: bool,
+    pub has_diff_baseline: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -218,6 +286,12 @@ pub struct BrowserCommandResult {
     pub recording: Option<BrowserRecordingState>,
     pub a11y: Option<BrowserA11yReport>,
     pub vitals: Option<BrowserVitalsReport>,
+    pub network_requests: Option<Vec<BrowserNetworkRequest>>,
+    pub network_routes: Option<Vec<BrowserNetworkRoute>>,
+    pub har_recording: Option<bool>,
+    pub diff_baseline_ready: Option<bool>,
+    pub diff_snapshot: Option<BrowserDiffSnapshotResult>,
+    pub diff_screenshot: Option<BrowserDiffScreenshotResult>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -452,6 +526,28 @@ pub enum BrowserCommand {
     RecordStop,
     AuditA11y,
     InspectVitals,
+    NetworkRequests {
+        filter: Option<String>,
+        resource_type: Option<String>,
+        clear: bool,
+    },
+    NetworkRouteAdd {
+        url_pattern: String,
+        abort: bool,
+        body: Option<String>,
+        resource_type: Option<String>,
+        allow_origin: Option<String>,
+    },
+    NetworkRouteRemove {
+        url_pattern: Option<String>,
+    },
+    NetworkHarStart,
+    NetworkHarStop,
+    DiffCaptureBaseline,
+    DiffSnapshot,
+    DiffScreenshot {
+        threshold: Option<f64>,
+    },
 }
 
 fn allowed(url: &str) -> bool {
@@ -486,9 +582,14 @@ fn require_binary() -> Result<(PathBuf, String), String> {
     Ok((binary, path_env))
 }
 
-async fn run_cli_json(session_name: &str, args: &[&str]) -> Result<Value, String> {
+async fn run_cli_json(
+    manager: &AgentBrowserManager,
+    session_name: &str,
+    args: &[&str],
+) -> Result<Value, String> {
     require_session_name(session_name)?;
     let (binary, path_env) = require_binary()?;
+    let security_env = manager.current_security_env();
     let output = tokio::time::timeout(
         CLI_TIMEOUT,
         Command::new(&binary)
@@ -500,6 +601,7 @@ async fn run_cli_json(session_name: &str, args: &[&str]) -> Result<Value, String
             .env("AGENT_BROWSER_STREAM_QUALITY", STREAM_QUALITY)
             .env("AGENT_BROWSER_STREAM_MAX_WIDTH", STREAM_MAX_WIDTH)
             .env("AGENT_BROWSER_STREAM_MAX_HEIGHT", STREAM_MAX_HEIGHT)
+            .envs(&security_env)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -760,7 +862,7 @@ async fn ensure_stream_port(
         }
     }
 
-    let current = run_cli_json(session_name, &["stream", "status"])
+    let current = run_cli_json(manager, session_name, &["stream", "status"])
         .await
         .ok()
         .map(|v| parse_stream_status(&v))
@@ -769,15 +871,15 @@ async fn ensure_stream_port(
     if !current.connected || current.port.is_none() {
         manager.track_session(session_name);
         if let Some(url) = initial_url {
-            run_cli_json(session_name, &["open", url]).await?;
+            run_cli_json(manager, session_name, &["open", url]).await?;
         } else {
-            run_cli_json(session_name, &["open"]).await?;
+            run_cli_json(manager, session_name, &["open"]).await?;
         }
     } else if let Some(url) = initial_url {
-        run_cli_json(session_name, &["open", url]).await?;
+        run_cli_json(manager, session_name, &["open", url]).await?;
     }
 
-    let status = run_cli_json(session_name, &["stream", "status"])
+    let status = run_cli_json(manager, session_name, &["stream", "status"])
         .await
         .map(|v| parse_stream_status(&v))
         .unwrap_or_default();
@@ -786,22 +888,25 @@ async fn ensure_stream_port(
         return Ok(port);
     }
 
-    let enabled = run_cli_json(session_name, &["stream", "enable"]).await?;
+    let enabled = run_cli_json(manager, session_name, &["stream", "enable"]).await?;
     if let Some(port) = parse_stream_status(&enabled).port {
         return Ok(port);
     }
 
-    let retry = run_cli_json(session_name, &["stream", "status"]).await?;
+    let retry = run_cli_json(manager, session_name, &["stream", "status"]).await?;
     parse_stream_status(&retry)
         .port
         .ok_or_else(|| "无法获取 agent-browser 实时画面端口".to_string())
 }
 
-async fn fetch_session_info(session_name: &str) -> (String, String, Vec<BrowserTabInfo>) {
+async fn fetch_session_info(
+    manager: &AgentBrowserManager,
+    session_name: &str,
+) -> (String, String, Vec<BrowserTabInfo>) {
     let (url_res, title_res, tabs_res) = tokio::join!(
-        run_cli_json(session_name, &["get", "url"]),
-        run_cli_json(session_name, &["get", "title"]),
-        run_cli_json(session_name, &["tab"]),
+        run_cli_json(manager, session_name, &["get", "url"]),
+        run_cli_json(manager, session_name, &["get", "title"]),
+        run_cli_json(manager, session_name, &["tab"]),
     );
     let url = url_res
         .ok()
@@ -818,18 +923,23 @@ async fn fetch_session_info(session_name: &str) -> (String, String, Vec<BrowserT
     (url, title, tabs)
 }
 
-async fn apply_viewport(session_name: &str, viewport: &ViewportSpec) -> Result<(), String> {
+async fn apply_viewport(
+    manager: &AgentBrowserManager,
+    session_name: &str,
+    viewport: &ViewportSpec,
+) -> Result<(), String> {
     let width = viewport.width.clamp(240, 3840).to_string();
     let height = viewport.height.clamp(200, 3840).to_string();
     if let Some(scale) = viewport.scale.filter(|s| s.is_finite() && *s > 0.0) {
         let clamped = format!("{:.2}", scale.clamp(1.0, 2.0));
         run_cli_json(
+            manager,
             session_name,
             &["set", "viewport", &width, &height, &clamped],
         )
         .await?;
     } else {
-        run_cli_json(session_name, &["set", "viewport", &width, &height]).await?;
+        run_cli_json(manager, session_name, &["set", "viewport", &width, &height]).await?;
     }
     Ok(())
 }
@@ -866,7 +976,38 @@ pub fn browser_resolve_session(
 }
 
 #[tauri::command]
+pub fn browser_get_security(
+    state: State<'_, DesktopHostState>,
+) -> Result<BrowserSecurityConfig, String> {
+    let store = state
+        .store
+        .lock()
+        .map_err(|_| "无法读取浏览器安全配置".to_string())?;
+    Ok(store.browser_security())
+}
+
+#[tauri::command]
+pub fn browser_set_security(
+    state: State<'_, DesktopHostState>,
+    manager: State<'_, AgentBrowserManager>,
+    config: BrowserSecurityConfig,
+) -> Result<BrowserSecurityConfig, String> {
+    let saved = {
+        let mut store = state
+            .store
+            .lock()
+            .map_err(|_| "无法写入浏览器安全配置".to_string())?;
+        store
+            .set_browser_security(config)
+            .map_err(|e| e.to_string())?
+    };
+    manager.sync_security_env(&state);
+    Ok(saved)
+}
+
+#[tauri::command]
 pub async fn browser_attach(
+    state: State<'_, DesktopHostState>,
     manager: State<'_, AgentBrowserManager>,
     tab_id: u32,
     session_name: String,
@@ -875,6 +1016,7 @@ pub async fn browser_attach(
     on_event: Channel<BrowserStreamEvent>,
 ) -> Result<BrowserAttachResult, String> {
     require_session_name(&session_name)?;
+    manager.sync_security_env(&state);
 
     // Detach any existing stream for this UI tab before connecting a new one.
     if let Some(prev) = manager.streams.lock().unwrap().remove(&tab_id) {
@@ -888,7 +1030,7 @@ pub async fn browser_attach(
     let port = ensure_stream_port(&manager, &session_name, url_arg).await?;
 
     if let Some(vp) = viewport.as_ref() {
-        let _ = apply_viewport(&session_name, vp).await;
+        let _ = apply_viewport(&manager, &session_name, vp).await;
     }
 
     let ws_url = format!("ws://127.0.0.1:{port}/?pacing=ack&maxFps=30");
@@ -950,13 +1092,27 @@ pub async fn browser_attach(
         }
     }
 
-    let (url, title, tabs) = fetch_session_info(&session_name).await;
+    let (url, title, tabs) = fetch_session_info(&manager, &session_name).await;
     let recording_path = manager
         .recordings
         .lock()
         .unwrap()
         .get(&session_name)
         .map(|p| p.to_string_lossy().into_owned());
+    let routes = manager
+        .routes
+        .lock()
+        .unwrap()
+        .get(&session_name)
+        .cloned()
+        .unwrap_or_default();
+    let har_recording = manager.har_sessions.lock().unwrap().contains(&session_name);
+    let has_diff_baseline = manager
+        .diff_baselines
+        .lock()
+        .unwrap()
+        .get(&session_name)
+        .is_some_and(|p| p.is_file());
     Ok(BrowserAttachResult {
         session_name,
         stream_port: port,
@@ -967,6 +1123,9 @@ pub async fn browser_attach(
             active: recording_path.is_some(),
             path: recording_path,
         },
+        routes,
+        har_recording,
+        has_diff_baseline,
     })
 }
 
@@ -1281,22 +1440,170 @@ fn parse_vitals_report(value: &Value) -> BrowserVitalsReport {
     }
 }
 
+fn default_har_path() -> PathBuf {
+    let base = dirs::download_dir()
+        .or_else(dirs::home_dir)
+        .unwrap_or_else(std::env::temp_dir);
+    base.join(format!(
+        "sololab-network-{}.har",
+        chrono::Local::now().format("%Y%m%d-%H%M%S")
+    ))
+}
+
+fn parse_network_requests(value: &Value) -> Vec<BrowserNetworkRequest> {
+    let root = value.get("data").unwrap_or(value);
+    let arr = root
+        .as_array()
+        .or_else(|| root.get("requests").and_then(Value::as_array));
+    let Some(items) = arr else {
+        return Vec::new();
+    };
+    items
+        .iter()
+        .enumerate()
+        .map(|(idx, item)| {
+            let id = item
+                .get("id")
+                .or_else(|| item.get("requestId"))
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .unwrap_or_else(|| format!("req-{idx}"));
+            let url = item
+                .get("url")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let method = item
+                .get("method")
+                .and_then(Value::as_str)
+                .unwrap_or("GET")
+                .to_uppercase();
+            let status = item
+                .get("status")
+                .or_else(|| item.get("statusCode"))
+                .and_then(Value::as_u64)
+                .and_then(|s| u16::try_from(s).ok());
+            let resource_type = item
+                .get("resourceType")
+                .or_else(|| item.get("type"))
+                .and_then(Value::as_str)
+                .unwrap_or("other")
+                .to_string();
+            let duration_ms = item
+                .get("durationMs")
+                .or_else(|| item.get("duration_ms"))
+                .or_else(|| item.get("duration"))
+                .and_then(Value::as_u64);
+            BrowserNetworkRequest {
+                id,
+                url,
+                method,
+                status,
+                resource_type,
+                duration_ms,
+            }
+        })
+        .collect()
+}
+
+fn parse_diff_snapshot(value: &Value) -> BrowserDiffSnapshotResult {
+    if let Some(s) = value.as_str() {
+        let trimmed = s.trim();
+        let additions = trimmed
+            .lines()
+            .filter(|l| l.starts_with('+') && !l.starts_with("+++"))
+            .count();
+        let removals = trimmed
+            .lines()
+            .filter(|l| l.starts_with('-') && !l.starts_with("---"))
+            .count();
+        return BrowserDiffSnapshotResult {
+            diff: trimmed.to_string(),
+            changed: !trimmed.is_empty() && (additions > 0 || removals > 0),
+            additions: Some(additions),
+            removals: Some(removals),
+        };
+    }
+    let root = value.get("data").unwrap_or(value);
+    let diff = root
+        .get("diff")
+        .or_else(|| root.get("text"))
+        .or_else(|| root.get("output"))
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let additions = root
+        .get("additions")
+        .and_then(Value::as_u64)
+        .map(|n| n as usize);
+    let removals = root
+        .get("removals")
+        .and_then(Value::as_u64)
+        .map(|n| n as usize);
+    let changed = root
+        .get("changed")
+        .and_then(Value::as_bool)
+        .unwrap_or_else(|| {
+            additions.unwrap_or(0) > 0 || removals.unwrap_or(0) > 0 || !diff.trim().is_empty()
+        });
+    BrowserDiffSnapshotResult {
+        diff,
+        changed,
+        additions,
+        removals,
+    }
+}
+
+fn parse_diff_screenshot_meta(
+    value: &Value,
+) -> (Option<f64>, Option<u64>, Option<u64>, bool, Option<String>) {
+    if let Some(s) = value.as_str() {
+        return (None, None, None, !s.trim().is_empty(), Some(s.to_string()));
+    }
+    let root = value.get("data").unwrap_or(value);
+    let mismatch_percent = root
+        .get("mismatchPercentage")
+        .or_else(|| root.get("mismatchPercent"))
+        .or_else(|| root.get("diffPercent"))
+        .or_else(|| root.get("percentage"))
+        .and_then(Value::as_f64);
+    let diff_pixels = root
+        .get("diffPixels")
+        .or_else(|| root.get("differentPixels"))
+        .or_else(|| root.get("mismatchedPixels"))
+        .and_then(Value::as_u64);
+    let total_pixels = root.get("totalPixels").and_then(Value::as_u64);
+    let changed = root
+        .get("changed")
+        .and_then(Value::as_bool)
+        .or_else(|| root.get("match").and_then(Value::as_bool).map(|m| !m))
+        .unwrap_or_else(|| diff_pixels.unwrap_or(0) > 0 || mismatch_percent.unwrap_or(0.0) > 0.0);
+    let raw = if mismatch_percent.is_none() && diff_pixels.is_none() {
+        serde_json::to_string_pretty(root).ok()
+    } else {
+        None
+    };
+    (mismatch_percent, diff_pixels, total_pixels, changed, raw)
+}
+
 #[tauri::command]
 pub async fn browser_command(
     window: tauri::Window,
+    state: State<'_, DesktopHostState>,
     manager: State<'_, AgentBrowserManager>,
     session_name: String,
     command: BrowserCommand,
 ) -> Result<BrowserCommandResult, String> {
     require_session_name(&session_name)?;
+    manager.sync_security_env(&state);
     match command {
         BrowserCommand::Navigate { url } => {
             if !allowed(&url) {
                 return Err("仅支持不含账号密码的 HTTP 或 HTTPS 网址".into());
             }
             manager.track_session(&session_name);
-            run_cli_json(&session_name, &["open", &url]).await?;
-            let (cur_url, title, tabs) = fetch_session_info(&session_name).await;
+            run_cli_json(&manager, &session_name, &["open", &url]).await?;
+            let (cur_url, title, tabs) = fetch_session_info(&manager, &session_name).await;
             Ok(BrowserCommandResult {
                 url: Some(if cur_url.is_empty() { url } else { cur_url }),
                 title: Some(title),
@@ -1305,8 +1612,8 @@ pub async fn browser_command(
             })
         }
         BrowserCommand::Back => {
-            run_cli_json(&session_name, &["back"]).await?;
-            let (url, title, tabs) = fetch_session_info(&session_name).await;
+            run_cli_json(&manager, &session_name, &["back"]).await?;
+            let (url, title, tabs) = fetch_session_info(&manager, &session_name).await;
             Ok(BrowserCommandResult {
                 url: Some(url),
                 title: Some(title),
@@ -1315,8 +1622,8 @@ pub async fn browser_command(
             })
         }
         BrowserCommand::Forward => {
-            run_cli_json(&session_name, &["forward"]).await?;
-            let (url, title, tabs) = fetch_session_info(&session_name).await;
+            run_cli_json(&manager, &session_name, &["forward"]).await?;
+            let (url, title, tabs) = fetch_session_info(&manager, &session_name).await;
             Ok(BrowserCommandResult {
                 url: Some(url),
                 title: Some(title),
@@ -1325,8 +1632,8 @@ pub async fn browser_command(
             })
         }
         BrowserCommand::Reload => {
-            run_cli_json(&session_name, &["reload"]).await?;
-            let (url, title, tabs) = fetch_session_info(&session_name).await;
+            run_cli_json(&manager, &session_name, &["reload"]).await?;
+            let (url, title, tabs) = fetch_session_info(&manager, &session_name).await;
             Ok(BrowserCommandResult {
                 url: Some(url),
                 title: Some(title),
@@ -1340,6 +1647,7 @@ pub async fn browser_command(
             scale,
         } => {
             apply_viewport(
+                &manager,
                 &session_name,
                 &ViewportSpec {
                     width,
@@ -1351,7 +1659,7 @@ pub async fn browser_command(
             Ok(BrowserCommandResult::default())
         }
         BrowserCommand::ListTabs => {
-            let value = run_cli_json(&session_name, &["tab"]).await?;
+            let value = run_cli_json(&manager, &session_name, &["tab"]).await?;
             Ok(BrowserCommandResult {
                 tabs: Some(parse_tab_list(&value)),
                 ..Default::default()
@@ -1362,11 +1670,11 @@ pub async fn browser_command(
                 if !allowed(u) {
                     return Err("仅支持不含账号密码的 HTTP 或 HTTPS 网址".into());
                 }
-                run_cli_json(&session_name, &["tab", "new", u]).await?;
+                run_cli_json(&manager, &session_name, &["tab", "new", u]).await?;
             } else {
-                run_cli_json(&session_name, &["tab", "new"]).await?;
+                run_cli_json(&manager, &session_name, &["tab", "new"]).await?;
             }
-            let (cur_url, title, tabs) = fetch_session_info(&session_name).await;
+            let (cur_url, title, tabs) = fetch_session_info(&manager, &session_name).await;
             Ok(BrowserCommandResult {
                 url: Some(cur_url),
                 title: Some(title),
@@ -1375,8 +1683,8 @@ pub async fn browser_command(
             })
         }
         BrowserCommand::SwitchTab { target } => {
-            run_cli_json(&session_name, &["tab", &target]).await?;
-            let (url, title, tabs) = fetch_session_info(&session_name).await;
+            run_cli_json(&manager, &session_name, &["tab", &target]).await?;
+            let (url, title, tabs) = fetch_session_info(&manager, &session_name).await;
             Ok(BrowserCommandResult {
                 url: Some(url),
                 title: Some(title),
@@ -1386,11 +1694,11 @@ pub async fn browser_command(
         }
         BrowserCommand::CloseTab { target } => {
             if let Some(ref t) = target {
-                run_cli_json(&session_name, &["tab", "close", t]).await?;
+                run_cli_json(&manager, &session_name, &["tab", "close", t]).await?;
             } else {
-                run_cli_json(&session_name, &["tab", "close"]).await?;
+                run_cli_json(&manager, &session_name, &["tab", "close"]).await?;
             }
-            let (url, title, tabs) = fetch_session_info(&session_name).await;
+            let (url, title, tabs) = fetch_session_info(&manager, &session_name).await;
             Ok(BrowserCommandResult {
                 url: Some(url),
                 title: Some(title),
@@ -1399,7 +1707,7 @@ pub async fn browser_command(
             })
         }
         BrowserCommand::GetInfo => {
-            let (url, title, tabs) = fetch_session_info(&session_name).await;
+            let (url, title, tabs) = fetch_session_info(&manager, &session_name).await;
             Ok(BrowserCommandResult {
                 url: Some(url),
                 title: Some(title),
@@ -1410,7 +1718,7 @@ pub async fn browser_command(
         BrowserCommand::Find { text, backwards } => {
             let encoded = serde_json::to_string(&text).map_err(|e| e.to_string())?;
             let script = format!("window.find({encoded}, false, {backwards}, true)");
-            let val = run_cli_json(&session_name, &["eval", &script]).await?;
+            let val = run_cli_json(&manager, &session_name, &["eval", &script]).await?;
             let matched = val
                 .as_bool()
                 .or_else(|| val.get("result").and_then(Value::as_bool))
@@ -1428,7 +1736,7 @@ pub async fn browser_command(
         BrowserCommand::Zoom { factor } => {
             let clamped = factor.clamp(0.5, 2.0);
             let script = format!("document.documentElement.style.zoom = '{clamped:.2}'");
-            run_cli_json(&session_name, &["eval", &script]).await?;
+            run_cli_json(&manager, &session_name, &["eval", &script]).await?;
             Ok(BrowserCommandResult::default())
         }
         BrowserCommand::ExportPdf => {
@@ -1436,31 +1744,40 @@ pub async fn browser_command(
                 return Ok(BrowserCommandResult::default());
             };
             let path_str = path.to_string_lossy().into_owned();
-            run_cli_json(&session_name, &["pdf", &path_str]).await?;
+            run_cli_json(&manager, &session_name, &["pdf", &path_str]).await?;
             Ok(BrowserCommandResult {
                 notice: Some(format!("已导出 PDF：{}", path.display())),
                 ..Default::default()
             })
         }
         BrowserCommand::CloseSession => {
-            if manager
+            let had_recording = manager
                 .recordings
                 .lock()
                 .unwrap()
                 .remove(&session_name)
-                .is_some()
-            {
-                let _ = run_cli_json(&session_name, &["record", "stop"]).await;
+                .is_some();
+            if had_recording {
+                let _ = run_cli_json(&manager, &session_name, &["record", "stop"]).await;
             }
+            let baseline = manager.diff_baselines.lock().unwrap().remove(&session_name);
+            if let Some(base) = baseline {
+                let _ = tokio::fs::remove_file(base).await;
+            }
+            manager.routes.lock().unwrap().remove(&session_name);
+            manager.har_sessions.lock().unwrap().remove(&session_name);
             manager.detach_streams_for_session(&session_name);
             manager.untrack_session(&session_name);
-            let _ = run_cli_json(&session_name, &["close"]).await;
+            let _ = run_cli_json(&manager, &session_name, &["close"]).await;
             Ok(BrowserCommandResult {
                 notice: Some("已停止当前浏览器会话".into()),
                 recording: Some(BrowserRecordingState {
                     active: false,
                     path: None,
                 }),
+                network_routes: Some(Vec::new()),
+                har_recording: Some(false),
+                diff_baseline_ready: Some(false),
                 ..Default::default()
             })
         }
@@ -1475,7 +1792,7 @@ pub async fn browser_command(
             if compact {
                 args.push("-c");
             }
-            let val = run_cli_json(&session_name, &args).await?;
+            let val = run_cli_json(&manager, &session_name, &args).await?;
             Ok(BrowserCommandResult {
                 snapshot: Some(parse_snapshot_text(&val)),
                 ..Default::default()
@@ -1486,7 +1803,7 @@ pub async fn browser_command(
             if trimmed.is_empty() {
                 return Err("选择器不能为空".into());
             }
-            run_cli_json(&session_name, &["highlight", trimmed]).await?;
+            run_cli_json(&manager, &session_name, &["highlight", trimmed]).await?;
             Ok(BrowserCommandResult {
                 notice: Some(format!("已高亮元素 {trimmed}")),
                 ..Default::default()
@@ -1498,7 +1815,7 @@ pub async fn browser_command(
             } else {
                 &["errors"]
             };
-            let val = run_cli_json(&session_name, args).await?;
+            let val = run_cli_json(&manager, &session_name, args).await?;
             Ok(BrowserCommandResult {
                 errors: Some(if clear {
                     Vec::new()
@@ -1509,7 +1826,7 @@ pub async fn browser_command(
             })
         }
         BrowserCommand::ClearConsole => {
-            run_cli_json(&session_name, &["console", "--clear"]).await?;
+            run_cli_json(&manager, &session_name, &["console", "--clear"]).await?;
             Ok(BrowserCommandResult::default())
         }
         BrowserCommand::Screenshot { full_page } => {
@@ -1521,7 +1838,7 @@ pub async fn browser_command(
             } else {
                 vec!["screenshot", &tmp_str]
             };
-            let run_res = run_cli_json(&session_name, &args).await;
+            let run_res = run_cli_json(&manager, &session_name, &args).await;
             if let Err(err) = run_res {
                 let _ = tokio::fs::remove_file(&tmp_path).await;
                 return Err(err);
@@ -1547,7 +1864,7 @@ pub async fn browser_command(
                 let _ = tokio::fs::create_dir_all(parent).await;
             }
             let path_str = path.to_string_lossy().into_owned();
-            run_cli_json(&session_name, &["record", "start", &path_str]).await?;
+            run_cli_json(&manager, &session_name, &["record", "start", &path_str]).await?;
             manager
                 .recordings
                 .lock()
@@ -1563,7 +1880,7 @@ pub async fn browser_command(
             })
         }
         BrowserCommand::RecordStop => {
-            run_cli_json(&session_name, &["record", "stop"]).await?;
+            run_cli_json(&manager, &session_name, &["record", "stop"]).await?;
             let saved = manager
                 .recordings
                 .lock()
@@ -1583,16 +1900,259 @@ pub async fn browser_command(
             })
         }
         BrowserCommand::AuditA11y => {
-            let val = run_cli_json(&session_name, &["a11y"]).await?;
+            let val = run_cli_json(&manager, &session_name, &["a11y"]).await?;
             Ok(BrowserCommandResult {
                 a11y: Some(parse_a11y_report(&val)),
                 ..Default::default()
             })
         }
         BrowserCommand::InspectVitals => {
-            let val = run_cli_json(&session_name, &["vitals"]).await?;
+            let val = run_cli_json(&manager, &session_name, &["vitals"]).await?;
             Ok(BrowserCommandResult {
                 vitals: Some(parse_vitals_report(&val)),
+                ..Default::default()
+            })
+        }
+        BrowserCommand::NetworkRequests {
+            filter,
+            resource_type,
+            clear,
+        } => {
+            let mut args: Vec<String> = vec!["network".into(), "requests".into()];
+            if clear {
+                args.push("--clear".into());
+            } else {
+                if let Some(f) = filter.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                    args.push("--filter".into());
+                    args.push(f.to_string());
+                }
+                if let Some(t) = resource_type
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    args.push("--type".into());
+                    args.push(t.to_string());
+                }
+            }
+            let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+            let val = run_cli_json(&manager, &session_name, &refs).await?;
+            Ok(BrowserCommandResult {
+                network_requests: Some(if clear {
+                    Vec::new()
+                } else {
+                    parse_network_requests(&val)
+                }),
+                ..Default::default()
+            })
+        }
+        BrowserCommand::NetworkRouteAdd {
+            url_pattern,
+            abort,
+            body,
+            resource_type,
+            allow_origin,
+        } => {
+            let pattern = url_pattern.trim().to_string();
+            if pattern.is_empty() {
+                return Err("URL 匹配模式不能为空".into());
+            }
+            let mut args: Vec<String> = vec!["network".into(), "route".into(), pattern.clone()];
+            if abort {
+                args.push("--abort".into());
+            } else if let Some(ref b) = body {
+                args.push("--body".into());
+                args.push(b.clone());
+            }
+            if let Some(rt) = resource_type
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                args.push("--resource-type".into());
+                args.push(rt.to_string());
+            }
+            if let Some(ao) = allow_origin
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                args.push("--allow-origin".into());
+                args.push(ao.to_string());
+            }
+            let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+            run_cli_json(&manager, &session_name, &refs).await?;
+
+            let route = BrowserNetworkRoute {
+                url_pattern: pattern.clone(),
+                abort,
+                body,
+                resource_type: resource_type
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty()),
+                allow_origin: allow_origin
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty()),
+            };
+            let routes = {
+                let mut map = manager.routes.lock().unwrap();
+                let list = map.entry(session_name.clone()).or_default();
+                list.retain(|r| r.url_pattern != pattern);
+                list.push(route);
+                list.clone()
+            };
+            Ok(BrowserCommandResult {
+                network_routes: Some(routes),
+                notice: Some(format!("已添加网络规则：{pattern}")),
+                ..Default::default()
+            })
+        }
+        BrowserCommand::NetworkRouteRemove { url_pattern } => {
+            if let Some(pattern) = url_pattern
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                run_cli_json(&manager, &session_name, &["network", "unroute", pattern]).await?;
+                let routes = {
+                    let mut map = manager.routes.lock().unwrap();
+                    let list = map.entry(session_name.clone()).or_default();
+                    list.retain(|r| r.url_pattern != pattern);
+                    list.clone()
+                };
+                Ok(BrowserCommandResult {
+                    network_routes: Some(routes),
+                    notice: Some(format!("已移除网络规则：{pattern}")),
+                    ..Default::default()
+                })
+            } else {
+                run_cli_json(&manager, &session_name, &["network", "unroute"]).await?;
+                manager.routes.lock().unwrap().remove(&session_name);
+                Ok(BrowserCommandResult {
+                    network_routes: Some(Vec::new()),
+                    notice: Some("已清空全部网络规则".into()),
+                    ..Default::default()
+                })
+            }
+        }
+        BrowserCommand::NetworkHarStart => {
+            run_cli_json(&manager, &session_name, &["network", "har", "start"]).await?;
+            manager
+                .har_sessions
+                .lock()
+                .unwrap()
+                .insert(session_name.clone());
+            Ok(BrowserCommandResult {
+                har_recording: Some(true),
+                notice: Some("已开始记录 HAR 网络流量…".into()),
+                ..Default::default()
+            })
+        }
+        BrowserCommand::NetworkHarStop => {
+            let path = default_har_path();
+            if let Some(parent) = path.parent() {
+                let _ = tokio::fs::create_dir_all(parent).await;
+            }
+            let path_str = path.to_string_lossy().into_owned();
+            run_cli_json(
+                &manager,
+                &session_name,
+                &["network", "har", "stop", &path_str],
+            )
+            .await?;
+            manager.har_sessions.lock().unwrap().remove(&session_name);
+            Ok(BrowserCommandResult {
+                har_recording: Some(false),
+                notice: Some(format!("HAR 已导出：{path_str}")),
+                ..Default::default()
+            })
+        }
+        BrowserCommand::DiffCaptureBaseline => {
+            let snap_val = run_cli_json(&manager, &session_name, &["snapshot", "-i", "-c"]).await?;
+            let baseline_path = std::env::temp_dir().join(format!(
+                "sololab-diff-baseline-{}-{}.png",
+                session_name,
+                uuid::Uuid::new_v4()
+            ));
+            let base_str = baseline_path.to_string_lossy().into_owned();
+            if let Err(err) =
+                run_cli_json(&manager, &session_name, &["screenshot", &base_str]).await
+            {
+                let _ = tokio::fs::remove_file(&baseline_path).await;
+                return Err(err);
+            }
+            let prev = manager
+                .diff_baselines
+                .lock()
+                .unwrap()
+                .insert(session_name.clone(), baseline_path);
+            if let Some(old) = prev {
+                let _ = tokio::fs::remove_file(old).await;
+            }
+            Ok(BrowserCommandResult {
+                snapshot: Some(parse_snapshot_text(&snap_val)),
+                diff_baseline_ready: Some(true),
+                notice: Some("已记录当前页面为对比基准（快照 + 视觉图）".into()),
+                ..Default::default()
+            })
+        }
+        BrowserCommand::DiffSnapshot => {
+            let val = run_cli_json(&manager, &session_name, &["diff", "snapshot"]).await?;
+            Ok(BrowserCommandResult {
+                diff_snapshot: Some(parse_diff_snapshot(&val)),
+                ..Default::default()
+            })
+        }
+        BrowserCommand::DiffScreenshot { threshold } => {
+            let baseline = manager
+                .diff_baselines
+                .lock()
+                .unwrap()
+                .get(&session_name)
+                .cloned()
+                .filter(|p| p.is_file())
+                .ok_or_else(|| "请先点击「设为基准」捕获视觉基准图".to_string())?;
+            let diff_out =
+                std::env::temp_dir().join(format!("sololab-diff-out-{}.png", uuid::Uuid::new_v4()));
+            let base_str = baseline.to_string_lossy().into_owned();
+            let out_str = diff_out.to_string_lossy().into_owned();
+            let mut args: Vec<String> = vec![
+                "diff".into(),
+                "screenshot".into(),
+                "--baseline".into(),
+                base_str,
+                "--output".into(),
+                out_str,
+            ];
+            if let Some(t) = threshold.filter(|v| v.is_finite()) {
+                args.push("--threshold".into());
+                args.push(format!("{:.2}", t.clamp(0.0, 1.0)));
+            }
+            let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+            let val = match run_cli_json(&manager, &session_name, &refs).await {
+                Ok(v) => v,
+                Err(err) => {
+                    let _ = tokio::fs::remove_file(&diff_out).await;
+                    return Err(err);
+                }
+            };
+            let diff_image_base64 = tokio::fs::read(&diff_out)
+                .await
+                .ok()
+                .filter(|b| !b.is_empty())
+                .map(|bytes| encode_base64(&bytes));
+            let _ = tokio::fs::remove_file(&diff_out).await;
+            let (mismatch_percent, diff_pixels, total_pixels, changed, raw) =
+                parse_diff_screenshot_meta(&val);
+            Ok(BrowserCommandResult {
+                diff_screenshot: Some(BrowserDiffScreenshotResult {
+                    diff_image_base64,
+                    mismatch_percent,
+                    diff_pixels,
+                    total_pixels,
+                    changed,
+                    raw,
+                }),
                 ..Default::default()
             })
         }
@@ -1759,5 +2319,39 @@ mod tests {
         assert_eq!(vitals.ttfb_ms, Some(180.0));
         assert_eq!(vitals.fcp_ms, Some(640.0));
         assert_eq!(vitals.inp_ms, Some(48.0));
+    }
+
+    #[test]
+    fn parses_network_requests_and_diff_outputs() {
+        let reqs = parse_network_requests(&json!({
+            "requests": [
+                { "id": "r1", "url": "https://api.example.com/users", "method": "post", "status": 201, "resourceType": "fetch", "durationMs": 42 }
+            ]
+        }));
+        assert_eq!(reqs.len(), 1);
+        assert_eq!(reqs[0].method, "POST");
+        assert_eq!(reqs[0].status, Some(201));
+        assert_eq!(reqs[0].resource_type, "fetch");
+
+        let diff = parse_diff_snapshot(&json!({
+            "diff": "- button \"Save\"\n+ button \"Saved\"",
+            "changed": true,
+            "additions": 1,
+            "removals": 1
+        }));
+        assert!(diff.changed);
+        assert_eq!(diff.additions, Some(1));
+        assert_eq!(diff.removals, Some(1));
+
+        let (pct, px, total, changed, _) = parse_diff_screenshot_meta(&json!({
+            "mismatchPercentage": 1.25,
+            "diffPixels": 120,
+            "totalPixels": 9600,
+            "changed": true
+        }));
+        assert_eq!(pct, Some(1.25));
+        assert_eq!(px, Some(120));
+        assert_eq!(total, Some(9600));
+        assert!(changed);
     }
 }

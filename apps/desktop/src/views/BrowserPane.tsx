@@ -24,6 +24,7 @@ import {
   RefreshCwIcon,
   ScanTextIcon,
   SearchIcon,
+  ShieldIcon,
   SquareIcon,
   StarIcon,
   VideoIcon,
@@ -106,8 +107,19 @@ export function BrowserPane(props: BrowserProps) {
   const [query, setQuery] = useState("");
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerTab, setDrawerTab] = useState<DevDrawerTab>("activity");
+  const [secDomains, setSecDomains] = useState("");
+  const [secBoundaries, setSecBoundaries] = useState(false);
+  const [secMaxOutput, setSecMaxOutput] = useState("");
+  const [secDenyActions, setSecDenyActions] = useState<string[]>([]);
   const address = useRef<HTMLInputElement>(null);
   const browser = useBrowser(props, menu);
+
+  useEffect(() => {
+    setSecDomains(browser.security.allowedDomains.join(", "));
+    setSecBoundaries(browser.security.contentBoundaries);
+    setSecMaxOutput(browser.security.maxOutput ? String(browser.security.maxOutput) : "");
+    setSecDenyActions(browser.security.denyActions);
+  }, [browser.security]);
   const { url, title, connected, connecting, env, envLoading, envReady, zoom, changeZoom } = browser;
   const displayUrl = url === "about:blank" ? "" : url;
   const saved = !!displayUrl && bookmarks.some((item) => item.url === displayUrl);
@@ -631,6 +643,137 @@ export function BrowserPane(props: BrowserProps) {
               </Button>
             </div>
 
+            {/* Security guardrails */}
+            <div className="mb-4 space-y-2.5 rounded-lg border border-oreo-border-subtle bg-oreo-elevated px-3 py-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 font-medium text-foreground">
+                  <ShieldIcon className="size-3.5 text-oreo-secondary" />
+                  <span>安全护栏（同步作用于右侧栏与 Agent）</span>
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <label className="block text-[11px] text-oreo-secondary">
+                  域名白名单（留空不限制，逗号分隔，如 localhost, *.example.com）
+                </label>
+                <input
+                  type="text"
+                  placeholder="localhost, 127.0.0.1, *.example.com"
+                  className="h-7 w-full rounded-md border border-oreo-border-subtle bg-oreo-base px-2 font-mono text-[11px] outline-none placeholder:text-oreo-tertiary focus:border-oreo-border-focus"
+                  value={secDomains}
+                  onChange={(e) => setSecDomains(e.target.value)}
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-oreo-secondary select-none">
+                  <input
+                    type="checkbox"
+                    className="accent-foreground"
+                    checked={secBoundaries}
+                    onChange={(e) => setSecBoundaries(e.target.checked)}
+                  />
+                  <span>防注入内容边界标记</span>
+                </label>
+                <label className="inline-flex items-center gap-1.5 text-[11px] text-oreo-secondary">
+                  <span>输出字符上限</span>
+                  <input
+                    type="number"
+                    min={1000}
+                    step={5000}
+                    placeholder="50000"
+                    className="h-6 w-20 rounded border border-oreo-border-subtle bg-oreo-base px-1.5 font-mono text-[11px] outline-none"
+                    value={secMaxOutput}
+                    onChange={(e) => setSecMaxOutput(e.target.value)}
+                  />
+                </label>
+              </div>
+
+              <div className="space-y-1">
+                <span className="block text-[11px] text-oreo-secondary">禁止危险操作类别</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {(
+                    [
+                      ["eval", "脚本执行 (eval)"],
+                      ["download", "文件下载"],
+                      ["upload", "文件上传"],
+                      ["network", "网络篡改"],
+                      ["state", "状态写入"],
+                    ] as const
+                  ).map(([cat, label]) => {
+                    const active = secDenyActions.includes(cat);
+                    return (
+                      <button
+                        key={cat}
+                        type="button"
+                        aria-pressed={active}
+                        className={cn(
+                          "cursor-pointer rounded-full border px-2 py-0.5 text-[11px] transition-colors",
+                          active
+                            ? "border-status-warning/50 bg-status-warning/10 font-medium text-status-warning"
+                            : "border-oreo-border-subtle bg-oreo-base text-oreo-secondary hover:text-foreground",
+                        )}
+                        onClick={() =>
+                          setSecDenyActions((prev) =>
+                            prev.includes(cat) ? prev.filter((x) => x !== cat) : [...prev, cat],
+                          )
+                        }
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={browser.securitySaving}
+                  onClick={() => {
+                    const parsedMax = Number.parseInt(secMaxOutput, 10);
+                    void browser.saveSecurity(
+                      {
+                        allowedDomains: secDomains
+                          .split(/[,\n]+/)
+                          .map((s) => s.trim())
+                          .filter(Boolean),
+                        contentBoundaries: secBoundaries,
+                        maxOutput: Number.isFinite(parsedMax) && parsedMax > 0 ? parsedMax : null,
+                        denyActions: secDenyActions,
+                      },
+                      false,
+                    );
+                  }}
+                >
+                  保存策略
+                </Button>
+                <Button
+                  size="sm"
+                  disabled={browser.securitySaving || !connected}
+                  onClick={() => {
+                    const parsedMax = Number.parseInt(secMaxOutput, 10);
+                    void browser.saveSecurity(
+                      {
+                        allowedDomains: secDomains
+                          .split(/[,\n]+/)
+                          .map((s) => s.trim())
+                          .filter(Boolean),
+                        contentBoundaries: secBoundaries,
+                        maxOutput: Number.isFinite(parsedMax) && parsedMax > 0 ? parsedMax : null,
+                        denyActions: secDenyActions,
+                      },
+                      true,
+                    );
+                    setMenu(false);
+                  }}
+                >
+                  保存并重启当前会话
+                </Button>
+              </div>
+            </div>
+
             <div className="flex items-center gap-3">
               {(["bookmarks", "history"] as const).map((kind) => {
                 const Icon = kind === "bookmarks" ? BookMarkedIcon : HistoryIcon;
@@ -759,6 +902,14 @@ export function BrowserPane(props: BrowserProps) {
           a11yReport={browser.a11yReport}
           vitalsReport={browser.vitalsReport}
           auditLoading={browser.auditLoading}
+          networkRequests={browser.networkRequests}
+          networkRoutes={browser.networkRoutes}
+          networkLoading={browser.networkLoading}
+          harRecording={browser.harRecording}
+          diffBaselineReady={browser.diffBaselineReady}
+          diffSnapshot={browser.diffSnapshot}
+          diffScreenshot={browser.diffScreenshot}
+          diffLoading={browser.diffLoading}
           onToggleSnapshotInteractive={browser.setSnapshotInteractive}
           onRefreshSnapshot={browser.captureSnapshot}
           onHighlightRef={browser.highlightRef}
@@ -776,6 +927,16 @@ export function BrowserPane(props: BrowserProps) {
           onRunA11y={browser.runA11yAudit}
           onRunVitals={browser.runVitalsCheck}
           onSendDiagnosticsToChat={browser.sendDiagnosticsToChat}
+          onRefreshNetwork={browser.refreshNetworkRequests}
+          onClearNetwork={browser.clearNetworkRequests}
+          onAddNetworkRoute={browser.addNetworkRoute}
+          onRemoveNetworkRoute={browser.removeNetworkRoute}
+          onToggleHar={browser.toggleHarRecording}
+          onSendNetworkToChat={browser.sendNetworkToChat}
+          onCaptureDiffBaseline={browser.captureDiffBaseline}
+          onRunDiffSnapshot={browser.runDiffSnapshot}
+          onRunDiffScreenshot={browser.runDiffScreenshot}
+          onSendDiffToChat={browser.sendDiffToChat}
         />
       )}
     </div>
