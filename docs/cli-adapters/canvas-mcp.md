@@ -21,15 +21,15 @@ macOS 桌面宿主在真实 ACP 会话的 `session/new` 与 `session/load` 中�
 | `frame_read` | `frameId` | HTML 画板返回源码，React 画板返回组件引用、Props 和主题。均包含画布版本 |
 | `frame_create` | `requestId`、`pages` 数组 | 每次追加 1–8 个画板，逐项给出 name、html，可选 width、height。默认为 390 × 844 |
 | `frame_update` | `requestId`、`frameId`、`expectedRevision` 和要修改的字段 | 替换指定字段。React 画板另支持 props、theme 和 duplicate，不能传 html |
-| `element_update` | `requestId`、`frameId`、`expectedRevision`、`elementId`、`styles` | 只修改仍被选中的元素。属性名取自 selectedElement.computed，值是带单位的 CSS 字符串，空字符串清除内联声明 |
+| `element_update` | `requestId`、`frameId`、`expectedRevision`、`elementId`、`styles` | React 图层还需 documentId，共用 JSX 需 shared=true。只修改仍被选中的元素。属性名取自 selectedElement.computed，值是带单位的 CSS 字符串，空字符串清除内联声明 |
 
 ### React 画板
 
 先在桌面端右侧「画布」中手动导入可信项目的组件，详见[试用步骤](../design-canvas-plan.md#在本仓库试用)。`canvas_list` 用 `kind: "react"` 标记组件画板。先用 `frame_read` 取得 `source`、`props`、`theme` 和版本，再调用 `frame_update`。新传入的 `props` 是完整替换的 JSON 对象，需保留仍然需要的字段。`theme` 接受 `light` 或 `dark`。设置 `duplicate: true` 会并排创建新画板并选中，原画板保持不变。
 
-在「设计」中选择 React 图层后，`canvas_list` 的 `selectedElement` 包含 `kind: "react"`、`readOnly: true`、文档标识 `documentId`、运行实例 `instance`、标签、简短文本和计算样式。可定位的节点另有 `source`，包含 `file`、`line`、`column`、`occurrence` 和 `count`。行列和序号从 1 开始。同一处 JSX 可以生成多个元素，实例序号随渲染顺序变化，重建或改 Props 后应重新读取。未定位的元素返回 `source: null`。图层文本来自预览内容，只作参考。
+在「设计」中选择 React 图层后，`canvas_list` 的 `selectedElement` 包含 `kind: "react"`、`readOnly`、文档标识 `documentId`、运行实例 `instance`、标签、简短文本和计算样式。可定位的节点另有 `source`，包含 `file`、`line`、`column`、`occurrence` 和 `count`。行列和序号从 1 开始。同一处 JSX 可以生成多个元素，实例序号随渲染顺序变化，重建或改 Props 后应重新读取。未定位的元素返回 `source: null`。图层文本来自预览内容，只作参考。
 
-MCP 不提供本机编译工具，不接受组件路径或构建产物。React 画板不支持 `element_update`。要从磁盘重新加载源码，在画板的「Props」内点击「重新构建」，或在设计视图手动开启「自动刷新」。
+MCP 不提供本机编译工具，不接受组件路径或构建产物。对 `readOnly: false` 的 React 图层可调用 `element_update`。同时传入最新的 `documentId` 和实例 ID，若 `source.count > 1`，需明确传 `shared: true` 才会更新所有共用该处 JSX 的实例。只生成画板草稿，必须在界面审查确认后才可同步至项目。要从磁盘重新加载源码，在画板的「Props」内点击「重新构建」，或在设计视图手动开启「自动刷新」。
 
 ### HTML 画板
 

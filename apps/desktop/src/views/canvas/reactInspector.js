@@ -71,6 +71,11 @@
     properties = event.data.properties;
     port = event.ports[0];
     port.onmessage = ({ data }) => {
+      if (data.type === "draft") {
+        document.getElementById("sololab-draft").textContent = data.css;
+        refresh();
+        return;
+      }
       if (data.type !== "select") return;
       for (const node of nodes.keys()) {
         if (instances.get(node) !== data.instance) continue;

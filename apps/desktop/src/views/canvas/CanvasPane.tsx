@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core";
 import { flushSync } from "react-dom";
 import { bindCanvas } from "../../bridge/canvas";
 import { isTauriRuntime } from "../../bridge/tauriBridge";
@@ -18,6 +19,7 @@ import "./canvas.css";
 
 const DesignView = lazy(() => import("./DesignView"));
 const ReactDesignView = lazy(() => import("./ReactDesignView"));
+const ReactReview = lazy(() => import("./ReactReview"));
 const ReactDialog = lazy(() => import("./ReactDialog").then((m) => ({ default: m.ReactDialog })));
 type Snapshot = { frames: Frame[]; selection?: string };
 
@@ -57,7 +59,9 @@ export default function CanvasPane({ workspaceId, sessionId, timeline, active, o
   const [selection, setSelection] = useState<string>();
   const [playing, setPlaying] = useState(false);
   const [designId, setDesignId] = useState<string>();
-  const [dialog, setDialog] = useState<"create" | "edit" | "react">();
+  const [dialog, setDialog] = useState<"create" | "edit" | "react" | "review">();
+  const [receipt, setReceipt] = useState<{ undo: string; before: Frame; after: Frame }>();
+  const [reverting, setReverting] = useState(false);
   const [fitKey, setFitKey] = useState(0);
   const [warning, setWarning] = useState("");
   const [fileError, setFileError] = useState("");
@@ -103,7 +107,7 @@ export default function CanvasPane({ workspaceId, sessionId, timeline, active, o
     if (!active) return;
     return bindCanvas((request) => tools.run(request, {
       sessionId, workspaceId, frames, selected, element: designing ? element.current : undefined,
-      busy: !!(initial.failed || warning || dialog || playing ||
+      busy: !!(initial.failed || warning || dialog || reverting || playing ||
         pane.current?.querySelector("input:focus, textarea:focus, [draggable=true]:active, button:active, :active[aria-label='设计画布']")),
       commit: (next, id) => {
         // Publish the next revision before another call can see the old React snapshot.
@@ -154,6 +158,21 @@ export default function CanvasPane({ workspaceId, sessionId, timeline, active, o
     } catch {
       setFileError("无法读取文件，请选择本地 .html 或 .htm 文件。");
     }
+  }
+
+  async function revert() {
+    if (!receipt || reverting) return;
+    setReverting(true);
+    try {
+      await invoke("revert_canvas_changes", { workspaceId, token: receipt.undo });
+      setReceipt(undefined);
+      if (currentFrames.current === frames && frames.includes(receipt.after)) {
+        apply(frames.map((f) => f === receipt.after ? receipt.before : f), receipt.before.id);
+        setPast([]);
+        setFuture([]);
+      }
+    } catch (reason) { setFileError(String(reason)); }
+    finally { setReverting(false); }
   }
 
   function ask() {
@@ -236,6 +255,19 @@ export default function CanvasPane({ workspaceId, sessionId, timeline, active, o
           </Button>
         </div>
       )}
+      {!!selected?.react?.edits?.length && !playing && (
+        <div className="flex flex-wrap items-center gap-2 border-b border-oreo-border-subtle px-3 py-1.5">
+          <span className="mr-auto text-oreo-secondary">{selected.react.edits.length} 处样式草稿</span>
+          <button type="button" className="canvas-action px-1" onClick={() => update({ ...selected, react: { ...selected.react!, edits: [] } })}>清除草稿</button>
+          <Button size="sm" className="h-7 px-2 text-xs" disabled={!!warning || initial.failed || reverting}
+            onClick={() => setDialog("review")}>审查修改</Button>
+        </div>
+      )}
+      {receipt && <div role="status" className="flex flex-wrap items-center gap-2 border-b border-oreo-border-subtle px-3 py-1">
+        <span className="mr-auto truncate">已同步「{receipt.after.name}」到项目</span>
+        <button className="canvas-action" disabled={reverting} onClick={() => void revert()}>撤回同步</button>
+        <button className="canvas-action" disabled={reverting} onClick={() => setReceipt(undefined)}>完成</button>
+      </div>}
       {!designing && !playing && pending.length > 0 && (
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-oreo-border-subtle px-3 py-1.5">
           <span className="mr-auto text-oreo-secondary">{pending.length} 个画板的内嵌脚本尚未运行</span>
@@ -283,7 +315,19 @@ export default function CanvasPane({ workspaceId, sessionId, timeline, active, o
           </div>
         )}
       </CanvasStage>}
-      {dialog && (dialog === "react" || (dialog === "edit" && selected?.react)) && workspaceId !== null ? (
+      {dialog === "review" && selected?.react && workspaceId ? (
+        <Suspense fallback={<p className="p-3">正在准备审查…</p>}>
+          <ReactReview workspaceId={workspaceId} preview={selected.react} onClose={() => setDialog(undefined)}
+            onApply={({ undo, bundle }) => {
+              const after = { ...selected, react: { ...selected.react!, bundle, edits: [] } };
+              setReceipt({ undo, before: selected, after });
+              apply(frames.map((f) => f === selected ? after : f), selected.id);
+              setPast([]);
+              setFuture([]);
+              setDialog(undefined);
+            }} />
+        </Suspense>
+      ) : dialog && (dialog === "react" || (dialog === "edit" && selected?.react)) && workspaceId !== null ? (
         <Suspense fallback={<p className="p-3">正在打开组件配置…</p>}>
           <ReactDialog workspaceId={workspaceId} frame={dialog === "edit" ? selected : undefined}
             onClose={() => setDialog(undefined)} onSave={savePage} />

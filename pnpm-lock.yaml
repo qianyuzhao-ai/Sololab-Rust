@@ -191,6 +191,9 @@ importers:
 
   apps/desktop:
     dependencies:
+      '@babel/parser':
+        specifier: 7.29.19
+        version: 7.29.19
       '@sololab/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types
@@ -222,6 +225,9 @@ importers:
         specifier: ^19.0.0
         version: 19.3.1(react@19.3.1)
     devDependencies:
+      '@babel/types':
+        specifier: 7.29.18
+        version: 7.29.18
       '@tailwindcss/vite':
         specifier: ^4.0.9
         version: 4.3.5(vite@6.4.6(jiti@2.7.0)(lightningcss@1.33.0))

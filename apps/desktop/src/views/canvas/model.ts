@@ -11,12 +11,21 @@ export interface ReactSource {
   css: string;
   provider: string;
 }
+export interface StyleEdit {
+  file: string;
+  line: number;
+  column: number;
+  target: string;
+  styles: Record<string, string>;
+}
 export interface ReactBundle {
+  texts?: Record<string, string>;
   js: string;
   styles: string;
   sources: Record<string, string>;
 }
 export interface ReactPreview {
+  edits?: StyleEdit[];
   source: ReactSource;
   props: Record<string, unknown>;
   theme: "light" | "dark";
@@ -162,6 +171,14 @@ export function previewDocument(html: string, scripts: boolean) {
   return `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}">${html}`;
 }
 
+export function draftCss(edits: StyleEdit[] = []) {
+  return edits.map(({ file, line, column, styles }) => {
+    const marker = JSON.stringify(JSON.stringify([file, line, column]));
+    const declarations = Object.entries(styles).map(([key,value]) => key + ":" + value + " !important").join(";");
+    return "[data-sololab-jsx=" + marker + "]{" + declarations + "}";
+  }).join("\n").replaceAll("<", "\\3c ");
+}
+
 // Keep pan and zoom independent of the size of the component bundle.
 const documents = new WeakMap<ReactPreview, string>();
 export function reactDocument(preview: ReactPreview, inspector?: string) {
@@ -175,7 +192,8 @@ export function reactDocument(preview: ReactPreview, inspector?: string) {
     #root{min-height:100vh;${preview.centered ? "display:grid;place-items:center" : ""}}
     pre[role=alert]{white-space:pre-wrap;overflow-wrap:anywhere;padding:16px}</style>
     <style>${css}</style><body><div id="root"></div>
-    ${inspector ? `<script>${inspector}</script>` : ""}
+    ${inspector || preview.edits?.length ? `<style id="sololab-draft">${draftCss(preview.edits)}</style>` : ""}
+    ${inspector ? `<script>${inspector}</script>` : preview.edits?.length ? "<script>window.__sololabInspect=true</script>" : ""}
     <script type="application/json" id="preview-props">${data}</script>
     <script>document.documentElement.dataset.theme="${theme}";document.documentElement.classList.add("${theme}");
     window.addEventListener("error",function(e){const el=document.createElement("pre");el.role="alert";el.textContent=e.message;document.body.replaceChildren(el)})</script>
@@ -207,8 +225,9 @@ export interface CanvasRequest {
 export type CanvasElement = {
   info: { id: number; computed: Record<string, string> } & (
     { tag: string; label: string; line: number; column: number } |
-    (ReactLayer & { kind: "react"; readOnly: true; documentId: string })
+    (ReactLayer & { kind: "react"; readOnly: boolean; documentId: string })
   );
+  editReact?: (styles: Record<string, unknown>) => ReactPreview;
   edit?: (styles: Record<string, unknown>) => string;
 };
 
@@ -287,14 +306,14 @@ export class CanvasTools {
       const frame = frames.find((item) => item.id === args.frameId);
       if (!frame) throw new Error("Frame not found");
       if (frame.react) {
-        const { source, props, theme } = frame.react;
-        return { revision: this.revision, frame: { ...summary(frame), source, props, theme } };
+        const { source, props, theme, edits } = frame.react;
+        return { revision: this.revision, frame: { ...summary(frame), source, props, theme, edits } };
       }
       return { revision: this.revision, frame };
     }
     if (name === "frame_create") object(args, ["requestId", "pages"]);
     else if (name === "frame_update") object(args, updateKeys);
-    else if (name === "element_update") object(args, ["requestId", "frameId", "expectedRevision", "elementId", "styles"]);
+    else if (name === "element_update") object(args, ["requestId", "frameId", "expectedRevision", "elementId", "styles", "documentId", "shared"]);
     else throw new Error("Unknown canvas tool");
     identifier(args.requestId);
     const key = JSON.stringify([sessionId, args.requestId]);
@@ -320,16 +339,24 @@ export class CanvasTools {
       if (!frame) throw new Error("Frame not found");
       let updated: Frame;
       if (name === "element_update") {
-        if (frame.react) throw new Error("React layers are read-only. Use frame_update for props or theme");
         const element = context.element;
-        if (!element?.edit || selected?.id !== frame.id || element.info.id !== args.elementId) {
+        if (frame.react && !element?.editReact) throw new Error("React layer is read-only. Rebuild the preview or use frame_update");
+        if (!element || selected?.id !== frame.id || element.info.id !== args.elementId) {
           throw new Error("Selection changed. Inspect canvas_list again");
         }
         const styles = args.styles;
         if (!styles || typeof styles !== "object" || Array.isArray(styles) || !Object.keys(styles).length) {
           throw new Error("Expected a non-empty styles object");
         }
-        updated = { ...frame, html: element.edit(styles as Record<string, unknown>) };
+        if (frame.react) {
+          if (!("documentId" in element.info) || element.info.documentId !== args.documentId ||
+            !element.editReact || !element.info.source) throw new Error("React selection changed. Read canvas_list again");
+          if (element.info.source.count > 1 && args.shared !== true) throw new Error("Shared JSX. Pass shared=true to style all instances");
+          updated = { ...frame, react: element.editReact(styles as Record<string, unknown>) };
+        } else {
+          if (!element.edit) throw new Error("Element cannot be edited");
+          updated = { ...frame, html: element.edit(styles as Record<string, unknown>) };
+        }
       } else {
         if ("duplicate" in args && typeof args.duplicate !== "boolean") throw new Error("Invalid duplicate flag");
         if (![...pageKeys, "props", "theme"].some((key) => key in args) && !args.duplicate) throw new Error("Missing frame changes");

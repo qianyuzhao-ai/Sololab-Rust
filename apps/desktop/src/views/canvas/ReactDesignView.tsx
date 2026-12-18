@@ -6,11 +6,14 @@ import { DesignSurface } from "./DesignSurface";
 import {
   properties, readBounds, readReactLayers, type Bounds, type Property, type ReactLayer,
 } from "./designChannel";
-import { chatPrompt, reactDocument, type CanvasElement, type Frame, type ReactBundle } from "./model";
+import { PropertyField } from "./DesignView";
+import { targets } from "./reactPatch";
+import { chatPrompt, draftCss, reactDocument, type CanvasElement, type Frame, type ReactBundle } from "./model";
 import inspector from "./reactInspector.js?raw";
 
 const empty: Bounds = { selection: null, hover: null };
 const fields: [Property, string][] = [
+  ["width", "宽度"], ["height", "高度"],
   ["display", "布局"], ["position", "定位"], ["padding", "内边距"], ["gap", "间距"],
   ["border-radius", "圆角"], ["font-size", "字号"], ["color", "文字"], ["background-color", "背景"],
 ];
@@ -24,8 +27,12 @@ export default function ReactDesignView({ frame, element, onInsertIntoChat, work
   onInsertIntoChat: (payload: { text: string }) => void;
 }) {
   const preview = frame.react!;
-  const documentId = useMemo(() => crypto.randomUUID(), [preview]);
-  const srcDoc = useMemo(() => reactDocument(preview, inspector), [preview]);
+  // Draft CSS travels over the channel so a style edit preserves the live DOM.
+  const doc = useMemo(() => ({ ...preview, edits: undefined }), [preview.bundle, preview.props, preview.theme, preview.centered]);
+  const documentId = useMemo(() => crypto.randomUUID(), [doc]);
+  const srcDoc = useMemo(() => reactDocument(doc, inspector), [doc]);
+  const css = draftCss(preview.edits);
+  useLayoutEffect(() => { port.current?.postMessage({ type: "draft", css }); }, [css]);
   const port = useRef<MessagePort | null>(null);
   const [layers, setLayers] = useState<ReactLayer[]>([]);
   const [truncated, setTruncated] = useState(false);
@@ -35,10 +42,39 @@ export default function ReactDesignView({ frame, element, onInsertIntoChat, work
   const selected = selection && layers[selection.id];
   const location = selected?.source;
   const row = useRef<HTMLButtonElement>(null);
+  const [target, setTarget] = useState<{ id: number; key: string }>();
+  const choices = useMemo(() => {
+    try { return location ? targets(preview, location) : []; } catch { return []; }
+  }, [preview.bundle, location]);
+  const same = (item: { file: string; line: number; column: number }) => !!location &&
+    item.file === location.file && item.line === location.line && item.column === location.column;
+  const current = preview.edits?.find(same);
+  const choice = choices.find((item) => item.key === (target?.id === selected?.instance ? target?.key : current?.target)) ?? choices[0];
+  function editReact(changes: Record<string, unknown>, key = choice?.key) {
+    if (!choice || !location) throw Error("请先重新构建，确认元素可定位");
+    const styles = { ...current?.styles };
+    for (const [prop, value] of Object.entries(changes)) {
+      if (!properties.includes(prop as Property) || typeof value !== "string" || value.length > 512 ||
+        /[;{}<>]/.test(value) || (value && !CSS.supports(prop, value))) throw Error("不支持的 CSS 属性或值 " + prop);
+      if (value) styles[prop] = value;
+      else delete styles[prop];
+    }
+    const edits = (preview.edits ?? []).filter((item) => !same(item));
+    const { file, line, column } = location;
+    if (Object.keys(styles).length) edits.push({ file, line, column, styles, target: key });
+    return { ...preview, edits };
+  }
+  function style(changes: Record<string, string>, key?: string) {
+    try {
+      const react = editReact(changes, key);
+      setError("");
+      onChange({ ...frame, react });
+    } catch (reason) { setError(String(reason)); }
+  }
   const [watched, setWatched] = useState<ReactBundle>();
   const [building, setBuilding] = useState(false);
   const [error, setError] = useState("");
-  const watching = watched === preview.bundle;
+  const watching = watched === preview.bundle && !preview.edits?.length;
   const commit = useRef(onChange);
   useLayoutEffect(() => { commit.current = onChange; });
   useLayoutEffect(() => {
@@ -87,10 +123,11 @@ export default function ReactDesignView({ frame, element, onInsertIntoChat, work
   useLayoutEffect(() => {
     if (!selected || !selection) return;
     element.current = {
-      info: { ...selected, id: selected.instance, kind: "react", documentId, readOnly: true, computed: selection.computed },
+      info: { ...selected, id: selected.instance, kind: "react", documentId, readOnly: !choice, computed: selection.computed },
+      editReact: choice ? editReact : undefined,
     };
     return () => { element.current = undefined; };
-  }, [documentId, element, selected, selection]);
+  });
 
   useEffect(() => { row.current?.scrollIntoView({ block: "nearest" }); }, [selected?.instance]);
 
@@ -116,8 +153,9 @@ export default function ReactDesignView({ frame, element, onInsertIntoChat, work
         if (next) setBounds(next);
       }
     };
-    // Only send public property names and instance numbers to the opaque origin.
+    // No original files or native capabilities enter the iframe.
     target.postMessage({ type: "inspect", properties }, "*", [port2]);
+    port1.postMessage({ type: "draft", css });
   }
 
   function quote() {
@@ -125,7 +163,7 @@ export default function ReactDesignView({ frame, element, onInsertIntoChat, work
     const where = location
       ? `${location.file} 第 ${location.line} 行第 ${location.column} 列，当前是同一处 JSX 的第 ${location.occurrence}/${location.count} 个实例`
       : "未定位到 JSX";
-    onInsertIntoChat({ text: `我选中了 React 画板中的 <${selected.tag}>「${selected.label}」，${where}。请用 canvas_list 核对选区。\n${chatPrompt(frame)}` });
+    onInsertIntoChat({ text: `我选中了 React 画板中的 <${selected.tag}>「${selected.label}」，${where}。请用 canvas_list 核对选区。可编辑时用 element_update 和 documentId 调整样式草稿，共用 JSX 会影响所有实例。\n${chatPrompt(frame)}` });
   }
 
   return (
@@ -133,7 +171,7 @@ export default function ReactDesignView({ frame, element, onInsertIntoChat, work
       <div className="canvas-design-layout">
         <DesignSurface frame={frame} documentId={documentId} srcDoc={srcDoc} bounds={bounds} connect={connect}
           notice={error} onDismiss={() => setError("")}
-          actions={workspaceId && (
+          actions={workspaceId && !preview.edits?.length && (
             <button type="button" className="canvas-action gap-1 px-2 text-xs aria-pressed:bg-blue-500/10 aria-pressed:text-blue-600"
               aria-pressed={watching} title="仅在设计期间检测项目源文件变化并运行 Vite 重新构建。只用于可信项目。"
               onClick={() => { setError(""); setWatched(watching ? undefined : preview.bundle); }}>
@@ -177,14 +215,31 @@ export default function ReactDesignView({ frame, element, onInsertIntoChat, work
                     {location.count > 1 && <p className="text-oreo-secondary">共用 JSX · 实例 {location.occurrence} / {location.count}</p>}
                   </div>
                 ) : <p className="mb-2 text-oreo-secondary">未找到 JSX 位置。旧画板可在 Props 中重新构建。</p>}
-                <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1.5">
-                  {fields.map(([key, label]) => (
-                    <div key={key} className="contents">
-                      <dt className="text-oreo-secondary">{label}</dt>
-                      <dd className="break-all text-right tabular-nums">{selection.computed[key] || "—"}</dd>
+                {choice ? (
+                  <div key={documentId + selected.instance}>
+                    <label className="mb-3 grid gap-1 text-oreo-secondary">同步位置
+                      <select className="h-7 min-w-0 rounded-md bg-oreo-subtle px-1 text-foreground" value={choice.key}
+                        onChange={(event) => {
+                          const key = event.target.value;
+                          setTarget({ id: selected.instance, key });
+                          if (current) style({}, key);
+                        }}>
+                        {choices.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
+                      </select>
+                    </label>
+                    {choice.key !== "jsx" && <p className="mb-2 text-oreo-secondary">草稿仅预览当前 JSX，写回共享样式会影响其他引用。</p>}
+                    <div className="grid grid-cols-2 gap-2">
+                      {properties.map((key) => <PropertyField key={key} name={key} value={selection.computed[key]}
+                        inline={current?.styles[key]} onChange={(value) => style({ [key]: value })} />)}
                     </div>
-                  ))}
-                </dl>
+                  </div>
+                ) : (
+                  <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1.5">
+                    {fields.map(([key, label]) => (
+                      <div key={key} className="contents"><dt>{label}</dt><dd className="break-all text-right">{selection.computed[key] || "—"}</dd></div>
+                    ))}
+                  </dl>
+                )}
               </>
             ) : (
               <p className="text-oreo-secondary">{reset ? "画板已更新，请重新选择图层。" : "点击元素或选择图层，查看 JSX 位置和计算样式。通过 Props 调整组件。"}</p>

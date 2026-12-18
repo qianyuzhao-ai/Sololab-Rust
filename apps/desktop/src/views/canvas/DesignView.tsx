@@ -35,7 +35,7 @@ function compactColor(value: string) {
   return match ? "#" + match.slice(1).map((n) => Number(n).toString(16).padStart(2, "0")).join("") : value;
 }
 
-function PropertyField({ name, value, inline, onChange }: {
+export function PropertyField({ name, value, inline, onChange }: {
   name: Property;
   value: string;
   inline?: string;

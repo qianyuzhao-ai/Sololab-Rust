@@ -57,11 +57,12 @@ export function ReactDialog({ frame, workspaceId, onSave, onClose }: {
       validateProps(values);
       const title = name.trim() || componentName(source.entry, source.exportName);
       if (!title) throw Error("请选择组件文件");
+      if ((refresh || rebuild) && preview?.edits?.length) throw Error("请先审查或清除画板上的样式草稿");
       setBusy(true);
       const bundle = preview && !refresh && !rebuild ? preview.bundle :
         await invoke<ReactBundle>("build_react_preview", { workspaceId, source });
       if (mounted.current) onSave({
-        name: title, ...size, html: "", react: { source, props: values, theme, centered, bundle },
+        name: title, ...size, html: "", react: { source, props: values, theme, centered, bundle, edits: preview?.edits },
       });
     } catch (reason) {
       if (mounted.current) {

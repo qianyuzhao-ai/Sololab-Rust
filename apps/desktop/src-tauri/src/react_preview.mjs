@@ -8,6 +8,7 @@ import { pathToFileURL } from "node:url";
 const [root, config] = process.argv.slice(2);
 const { entry, exportName, appDir, css, provider } = JSON.parse(config);
 const copy = resolve("project");
+const changes = existsSync("patch.json") ? JSON.parse(readFileSync("patch.json", "utf8")) : {};
 const app = resolve(copy, appDir);
 const skip = new Set(["dist", "out", "build", "target", "coverage", "vendor"]);
 const files = new Map();
@@ -28,7 +29,7 @@ function snapshot(dir) {
     } else if (file.isFile() && /\.(?:[cm]?[jt]sx?|css|svg|png|webp|jpe?g|gif|woff2?|ttf|otf)$|^(?:package|tsconfig(?:\.[\w-]+)?)\.json$/i.test(name)) {
       bytes += statSync(original).size;
       if (bytes > 96 * 1024 * 1024 || files.size >= 20000) throw Error("项目过大，请选择较小的工作区");
-      const data = readFileSync(original);
+      const data = Object.hasOwn(changes, path) ? Buffer.from(changes[path]) : readFileSync(original);
       writeFileSync(target, data);
       files.set(path, createHash("sha256").update(data).digest("hex"));
     }
@@ -140,7 +141,18 @@ async function compile() {
   if (!js) throw Error("未生成预览脚本");
   if (!sources[entry]) throw Error("无法定位入口源码，请检查路径大小写");
   const styles = output.filter((part) => part.fileName.endsWith(".css")).map((part) => part.source).join("\n");
-  const payload = JSON.stringify({ js, styles, sources });
+  // Only capture editable dependencies, never the whole workspace or node_modules.
+  const texts = {};
+  let remaining = 768 * 1024;
+  for (const file of new Set([entry, css, ...Object.keys(sources)])) {
+    if (!sources[file] || !/\.(tsx|jsx|css)$/.test(file)) continue;
+    const text = readFileSync(join(copy, file), "utf8");
+    const length = Buffer.byteLength(text);
+    if (length > remaining) continue;
+    texts[file] = text;
+    remaining -= length;
+  }
+  const payload = JSON.stringify({ js, styles, sources, texts });
   if (Buffer.byteLength(payload) > 3 * 1024 * 1024) throw Error("预览超过 3 MB，请选择更小的组件入口");
   writeFileSync("preview.json", payload);
 }

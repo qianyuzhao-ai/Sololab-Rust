@@ -23,9 +23,10 @@ pub struct Bundle {
     js: String,
     styles: String,
     sources: BTreeMap<String, String>,
+    texts: BTreeMap<String, String>,
 }
 
-fn validate_path(root: &Path, name: &str, extensions: &[&str]) -> Result<(), String> {
+pub(crate) fn validate_path(root: &Path, name: &str, extensions: &[&str]) -> Result<(), String> {
     let path = Path::new(name);
     if name.is_empty()
         || name.contains(['\\', '\n', '\r', '?', '#'])
@@ -81,6 +82,15 @@ impl Drop for Scratch {
 }
 
 async fn build(root: PathBuf, source: Source, path: String) -> Result<Bundle, String> {
+    build_patched(root, source, path, BTreeMap::new()).await
+}
+
+pub(crate) async fn build_patched(
+    root: PathBuf,
+    source: Source,
+    path: String,
+    changes: BTreeMap<String, String>,
+) -> Result<Bundle, String> {
     let root = root.canonicalize().map_err(|_| "无法访问项目目录")?;
     source.validate(&root)?;
     let node = which_in_path("node", &path).ok_or("请先安装 Node.js")?;
@@ -102,6 +112,13 @@ async fn build(root: PathBuf, source: Source, path: String) -> Result<Bundle, St
         return Err("请选择独立的项目目录".into());
     }
     let dir = &scratch.0;
+    if !changes.is_empty() {
+        std::fs::write(
+            dir.join("patch.json"),
+            serde_json::to_vec(&changes).map_err(|e| e.to_string())?,
+        )
+        .map_err(|e| e.to_string())?;
+    }
     std::fs::write(dir.join("build.mjs"), include_str!("react_preview.mjs"))
         .map_err(|e| e.to_string())?;
     let mut command = tokio::process::Command::new(node);
@@ -137,7 +154,13 @@ async fn build(root: PathBuf, source: Source, path: String) -> Result<Bundle, St
         return Err("无效的预览产物".into());
     }
     let bytes = std::fs::read(result).map_err(|e| e.to_string())?;
-    serde_json::from_slice(&bytes).map_err(|e| e.to_string())
+    let bundle: Bundle = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+    for (file, text) in changes {
+        if bundle.sources.get(&file) != Some(&source_digest(text.as_bytes())) {
+            return Err(format!("构建未使用修改后的 {file}，已取消同步"));
+        }
+    }
+    Ok(bundle)
 }
 
 #[tauri::command]
@@ -150,7 +173,7 @@ pub async fn build_react_preview(
     build(root, source, resolve_login_shell_path()).await
 }
 
-fn source_digest(data: &[u8]) -> String {
+pub(crate) fn source_digest(data: &[u8]) -> String {
     use std::fmt::Write;
     let mut hex = String::with_capacity(64);
     for byte in Sha256::digest(data) {

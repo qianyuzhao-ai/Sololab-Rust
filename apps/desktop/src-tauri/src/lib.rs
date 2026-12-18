@@ -1,6 +1,7 @@
 mod browser;
 #[cfg(unix)]
 pub mod canvas_mcp;
+mod canvas_sync;
 pub mod commands;
 #[cfg(target_os = "macos")]
 mod fullscreen;
@@ -65,6 +66,7 @@ pub fn run() {
 
     builder
         .manage(host_state)
+        .manage(canvas_sync::Reviews::default())
         .manage(usage::Cache::default())
         .manage(terminal::Terminals::default())
         .manage(browser::AgentBrowserManager::default())
@@ -187,6 +189,9 @@ pub fn run() {
             set_agy_plan_preference,
             start_acp_session,
             send_acp_prompt,
+            canvas_sync::review_canvas_changes,
+            canvas_sync::apply_canvas_changes,
+            canvas_sync::revert_canvas_changes,
             react_preview::build_react_preview,
             react_preview::react_preview_changed,
             project_context::project_context,
