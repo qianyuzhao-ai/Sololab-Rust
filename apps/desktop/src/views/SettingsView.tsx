@@ -122,9 +122,9 @@ function getSettingsNav(agents: AgentHealthStatus[]) {
       id: "usage",
       group: "工作区",
       label: "用量统计",
-      description: "查看本地 CLI 用量与订阅额度。",
+      description: "查看本地 CLI 的 Token 消耗统计与模型明细。",
       icon: ChartNoAxesColumn,
-      keywords: "CLI Token 模型 订阅 额度 费用 Codex Antigravity Grok Pi",
+      keywords: "CLI Token 模型 统计 消耗 费用 Codex Antigravity Grok Pi",
     },
   ] as const;
 }
@@ -295,7 +295,7 @@ export function SettingsContent({
 
       {tab === "usage" ? (
         <div className="sl-code-scroll min-h-0 flex-1 overflow-y-auto px-10 pb-10">
-          <div className="mx-auto w-full max-w-[880px]">
+          <div className="mx-auto w-full max-w-[1040px]">
             <UsageSettings />
           </div>
         </div>

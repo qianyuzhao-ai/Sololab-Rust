@@ -6,21 +6,20 @@ html.usage-window,
   height: 100%;
   overflow: hidden;
 }
-.usage-panel,
-.usage-settings {
+.usage-panel {
   font-size: 13px;
   font-variant-numeric: tabular-nums;
   line-height: 1.4;
   -webkit-font-smoothing: antialiased;
 }
-:is(.usage-panel, .usage-settings) button {
+.usage-panel button {
   cursor: pointer;
 }
-:is(.usage-panel, .usage-settings) button:disabled {
+.usage-panel button:disabled {
   opacity: 0.55;
   cursor: default;
 }
-:is(.usage-panel, .usage-settings) button:focus-visible {
+.usage-panel button:focus-visible {
   outline: 2px solid #29b7a2;
   outline-offset: -2px;
 }
@@ -73,8 +72,7 @@ html.usage-window,
 }
 
 .usage-panel header,
-.quota-groups header,
-.usage-settings header {
+.quota-groups header {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -921,217 +919,57 @@ html.usage-window,
   background: rgba(255, 255, 255, 0.09);
   color: #ffffff;
 }
-.usage-settings {
-  padding: 8px 0 24px;
-  color: var(--oreo-text-primary);
+/* Settings Usage Console surface & hairline tokens */
+.usage-console {
+  --usage-hairline: 1px;
+  --usage-raised:
+    0 0 0 1px rgb(0 0 0 / 0.06),
+    0 1px 2px rgb(0 0 0 / 0.04),
+    0 4px 12px -4px rgb(0 0 0 / 0.05);
 }
-.usage-settings > header {
-  height: 32px;
-  gap: 12px;
+@media (min-resolution: 2dppx) {
+  .usage-console {
+    --usage-hairline: 0.5px;
+  }
 }
-.usage-settings h2 {
-  font-size: 22px;
-  font-weight: 650;
+:root.dark .usage-console,
+:root[data-theme="dark"] .usage-console {
+  --usage-raised: 0 0 0 1px rgb(255 255 255 / 0.09);
 }
-.usage-settings h3 {
-  font-weight: 600;
-  font-size: 14px;
-}
-.usage-settings small,
-.usage-settings dt,
-.usage-caption,
-.usage-settings .quota-groups small {
-  font-size: 12px;
-  color: var(--oreo-text-secondary);
-}
-.usage-more,
-.usage-back,
-.usage-refresh {
-  display: flex;
-  align-items: center;
-  border-radius: 8px;
-  height: 30px;
-  gap: 5px;
-  padding: 0 10px;
-  font-size: 12px;
-}
-.usage-refresh {
-  margin-left: auto;
-}
-.usage-more,
-.usage-refresh:hover,
-.usage-back:hover,
-.usage-table button:hover {
-  background: var(--oreo-bg-subtle);
-}
-.usage-brand {
-  margin-top: 4px;
-  margin-bottom: 16px;
-}
-.usage-brand span {
-  margin-left: auto;
-}
-.usage-filters {
-  display: grid;
-  grid-template-columns: 36% 1fr;
-  gap: 16px;
-  padding: 21px 0 25px;
-  border-bottom: 1px solid var(--oreo-border-default);
-  color: var(--oreo-text-secondary);
-  font-size: 12px;
-}
-.usage-filters--with-plan {
-  grid-template-columns: minmax(140px, 26%) minmax(0, 1fr) minmax(170px, 30%);
-}
-.usage-filters button {
-  width: 100%;
-  padding: 0 12px;
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  color: var(--oreo-text-primary);
-  border: 1px solid var(--oreo-border-default);
+.usage-card {
   background: var(--oreo-bg-surface);
-  border-radius: 9px;
-  height: 36px;
-  font-size: 13px;
-  margin-top: 8px;
+  box-shadow: var(--usage-raised);
 }
-.usage-filters button span {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+.usage-hairline-b {
+  border-bottom: var(--usage-hairline) solid var(--oreo-border-subtle);
 }
-.usage-filters button svg {
-  margin-left: auto;
-  flex-shrink: 0;
+.usage-hairline-t {
+  border-top: var(--usage-hairline) solid var(--oreo-border-subtle);
 }
-.usage-totals {
-  display: grid;
-  grid-template-columns: 1.1fr 1fr 1fr 0.9fr;
-  margin: 21px 0 22px;
+.usage-bar-fill {
+  transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
+  transform-origin: left center;
 }
-.usage-totals dd {
-  font-size: 23px;
-  font-weight: 600;
-  margin-top: 5px;
+.usage-pressable {
+  touch-action: manipulation;
+  transition:
+    transform 150ms ease-out,
+    background-color 150ms ease-out,
+    color 150ms ease-out,
+    border-color 150ms ease-out,
+    box-shadow 150ms ease-out;
 }
-.usage-chart header {
-  gap: 14px;
+.usage-pressable:active:not(:disabled) {
+  transform: scale(0.97);
 }
-.usage-chart h3 {
-  margin-right: auto;
-}
-.usage-chart small:before {
-  display: inline-block;
-  content: "";
-  width: 9px;
-  height: 9px;
-  background: #29b7a2;
-  margin-right: 6px;
-  border-radius: 2px;
-}
-.usage-chart header small:last-child:before {
-  background: #8ee4d4;
-}
-.usage-chart > div {
-  height: 72px;
-  display: flex;
-  gap: 1.3%;
-  margin: 13px 0 51px;
-}
-.usage-chart > div > div {
-  position: relative;
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  justify-content: end;
-}
-.usage-chart i {
-  background: #29b7a2;
-  border-radius: 1px;
-}
-.usage-chart i:first-child {
-  background: #8ee4d4;
-}
-.usage-chart > div small {
-  position: absolute;
-  top: calc(100% + 8px);
-  font-size: 11px;
-}
-.usage-chart > div small:before {
-  display: none;
-}
-.usage-chart > div > div:last-child small {
-  right: 0;
-}
-.usage-table {
-  margin-top: 6px;
-}
-.usage-table :is(button, header) {
-  width: 100%;
-  display: grid;
-  grid-template-columns: 2.1fr 0.85fr 1fr 1fr 1fr 1.2fr;
-  text-align: right;
-  align-items: center;
-  min-height: 40px;
-  border-bottom: 1px solid var(--oreo-border-subtle);
-}
-.usage-table header {
-  color: var(--oreo-text-secondary);
-  font-size: 12px;
-  min-height: 33px;
-}
-.usage-table :is(header, button) > span:first-child {
-  text-align: left;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  overflow-wrap: anywhere;
-  min-width: 0;
-}
-.usage-table button > span:first-child span {
-  line-height: 1.3;
-  padding: 6px 0;
-}
-.usage-detail {
-  margin-top: 20px;
-}
-.usage-detail h3:not(:empty) {
-  margin-bottom: 12px;
-}
-.usage-detail dl {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  padding: 12px 0;
-  row-gap: 15px;
-  border-radius: 11px;
-  background: var(--oreo-bg-subtle);
-  border: 1px solid var(--oreo-border-subtle);
-}
-.usage-detail dl > div {
-  padding: 0 16px;
-  border-left: 1px solid var(--oreo-border-subtle);
-}
-.usage-detail dl > div:nth-child(3n + 1) {
-  border: none;
-}
-.usage-detail dd {
-  margin-top: 4px;
-  font-weight: 600;
-  font-size: 15px;
-  overflow-wrap: anywhere;
-}
-.usage-detail .quota-groups section {
-  background: var(--oreo-bg-subtle);
-  border-color: var(--oreo-border-subtle);
-}
-.usage-detail .quota-track {
-  background: var(--oreo-border-default);
-  height: 4px;
-}
-.usage-caption {
-  margin-top: 13px;
+@media (prefers-reduced-motion: reduce) {
+  .usage-bar-fill,
+  .usage-pressable {
+    transition: none;
+  }
+  .usage-pressable:active:not(:disabled) {
+    transform: none;
+  }
 }
 .usage-empty {
   min-height: 175px;
