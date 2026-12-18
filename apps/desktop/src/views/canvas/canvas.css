@@ -1,0 +1,26 @@
+.canvas-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  color: var(--oreo-text-secondary);
+  cursor: pointer;
+}
+
+.canvas-action svg {
+  width: 15px;
+  height: 15px;
+  stroke-width: 1.75;
+}
+
+.canvas-action:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.canvas-action:enabled:hover {
+  color: var(--foreground);
+  background: var(--oreo-interaction-hover);
+}

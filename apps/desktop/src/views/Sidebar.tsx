@@ -24,7 +24,6 @@ import {
   PinIcon,
   PinOffIcon,
   TextCursorInputIcon,
-  ShapesIcon,
   SquarePenIcon,
   XIcon,
   RefreshCwIcon,
@@ -547,14 +546,6 @@ export function Sidebar({
                 <SquarePenIcon className="size-[15px]" strokeWidth={1.75} />
                 <span>新聊天</span>
               </span>
-            </button>
-            <button
-              type="button"
-              disabled
-              className="flex h-[34px] w-full cursor-default items-center gap-[9px] px-2.5 text-[13px] font-medium text-oreo-tertiary"
-            >
-              <ShapesIcon className="size-[15px]" strokeWidth={1.75} />
-              画布
             </button>
             <button
               className="flex h-[34px] w-full cursor-pointer items-center justify-between rounded-oreo-control px-2.5 text-[13px] font-medium text-foreground transition-colors hover:bg-oreo-hover focus-visible:bg-oreo-hover"

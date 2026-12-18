@@ -251,6 +251,7 @@ export function App() {
           <Inspector
             activeWorkspaceId={wb.activeWorkspaceId}
             activeWorkspaceName={wb.activeWorkspace?.name ?? null}
+            timeline={wb.activeSession?.timeline}
             onSyncBrowserTabs={wb.syncBrowserTabs}
             onNewBrowserTab={() => wb.openBrowserTab("")}
             onInsertIntoChat={handleInsertIntoChat}

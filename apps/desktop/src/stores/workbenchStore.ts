@@ -87,7 +87,7 @@ export interface SessionViewModel {
 }
 
 export type InspectorView =
-  "diffs" | "terminal" | "output" | "permissions" | "browser" | "launcher";
+  "diffs" | "terminal" | "output" | "permissions" | "browser" | "canvas" | "launcher";
 
 export interface RemoteBrowserTab {
   id: string;
@@ -1306,6 +1306,10 @@ function reduceWorkbench(state: WorkbenchState, action: Action): WorkbenchState 
     }
 
     case "SET_INSPECTOR_VIEW": {
+      if (action.view === "canvas") {
+        const existing = state.inspectorTabs.find((tab) => tab.view === "canvas");
+        if (existing) return { ...state, activeInspectorTabId: existing.id };
+      }
       const next: InspectorTab = { id: state.activeInspectorTabId, view: action.view };
       if (action.view === "terminal") {
         next.workspaceId = state.activeWorkspaceId;

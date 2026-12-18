@@ -9,6 +9,7 @@ import {
   MoreHorizontalIcon,
   PlusIcon,
   SearchIcon,
+  ShapesIcon,
   ShieldAlertIcon,
   TerminalSquareIcon,
   XIcon,
@@ -30,14 +31,17 @@ import type {
   InspectorTab,
   InspectorView,
   RemoteBrowserTab,
+  TimelineEntry,
 } from "../stores/workbenchStore";
 import { readSearchEngine } from "../bridge/browserAddress";
 import { BrowserPane } from "./BrowserPane";
 import { usePaneWidth } from "./usePaneWidth";
 
 const TerminalPane = lazy(() => import("./TerminalPane"));
+const CanvasPane = lazy(() => import("./canvas/CanvasPane"));
 
 interface ContentProps {
+  timeline?: TimelineEntry[];
   activeWorkspaceId: string | null;
   activeWorkspaceName: string | null;
   onSyncBrowserTabs: (
@@ -113,6 +117,7 @@ export function Inspector({
     terminal: { label: "终端", icon: TerminalSquareIcon, badge: 0 },
     output: { label: "命令输出", icon: LogsIcon, badge: Object.keys(content.terminals).length },
     browser: { label: "浏览器", icon: GlobeIcon, badge: 0 },
+    canvas: { label: "画布", icon: ShapesIcon, badge: 0 },
     diffs: { label: "变更审查", icon: FileDiffIcon, badge: content.fileChanges.length },
     permissions: { label: "审批", icon: ShieldAlertIcon, badge: content.pendingPermissions.length },
   };
@@ -291,6 +296,9 @@ export function Inspector({
 
 function InspectorContent({
   active,
+  activeWorkspaceId,
+  timeline,
+  onInsertIntoChat,
   item,
   onSelectView,
   pendingPermissions,
@@ -366,6 +374,12 @@ function InspectorContent({
                   count: 0,
                 },
                 {
+                  id: "canvas" as const,
+                  icon: ShapesIcon,
+                  title: "画布",
+                  count: 0,
+                },
+                {
                   id: "diffs" as const,
                   icon: FileDiffIcon,
                   title: "变更审查",
@@ -418,6 +432,16 @@ function InspectorContent({
             </div>
           </div>
         </div>
+      ) : tab === "canvas" ? (
+        <Suspense fallback={<div className="p-4 text-xs text-oreo-secondary">正在打开画布…</div>}>
+          <CanvasPane
+            key={activeWorkspaceId ?? "standalone"}
+            active={active}
+            workspaceId={activeWorkspaceId}
+            timeline={timeline}
+            onInsertIntoChat={onInsertIntoChat}
+          />
+        </Suspense>
       ) : tab === "diffs" ? (
         <div className="flex flex-col gap-3 p-4">
           {fileChanges.length === 0 ? (

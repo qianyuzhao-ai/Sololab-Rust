@@ -1,0 +1,214 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  CodeXmlIcon, CopyIcon, FileUpIcon, FrameIcon, ImportIcon, MessageSquarePlusIcon,
+  PlayIcon, PlusIcon, Redo2Icon, SquareIcon, Trash2Icon, Undo2Icon, type LucideIcon,
+} from "lucide-react";
+import { Button } from "@sololab/ui";
+import type { TimelineEntry } from "../../stores/workbenchStore";
+import { CanvasStage } from "./CanvasStage";
+import { PageDialog } from "./PageDialog";
+import { appendPages, chatPrompt, defaultPage, readFrames, replyPages, type Frame, type Page } from "./model";
+import "./canvas.css";
+
+function Tool({ icon: Icon, label, onClick, disabled }: {
+  icon: LucideIcon; label: string; onClick: () => void; disabled?: boolean;
+}) {
+  return (
+    <button type="button" title={label} aria-label={label} disabled={disabled} className="canvas-action" onClick={onClick}>
+      <Icon />
+    </button>
+  );
+}
+
+function load(key: string) {
+  try {
+    return { frames: readFrames(localStorage.getItem(key)), failed: false };
+  } catch {
+    return { frames: [], failed: true };
+  }
+}
+
+export default function CanvasPane({ workspaceId, timeline, active, onInsertIntoChat }: {
+  workspaceId: string | null;
+  timeline?: TimelineEntry[];
+  active: boolean;
+  onInsertIntoChat: (payload: { text: string }) => void;
+}) {
+  const key = `sololab:canvas:v1:${workspaceId === null ? "local" : "project:" + workspaceId}`;
+  const [initial] = useState(() => load(key));
+  const [frames, setFrames] = useState(initial.frames);
+  const [past, setPast] = useState<Frame[][]>([]);
+  const [future, setFuture] = useState<Frame[][]>([]);
+  const [selection, setSelection] = useState<string>();
+  const [playing, setPlaying] = useState(false);
+  const [dialog, setDialog] = useState<"create" | "edit">();
+  const [fitKey, setFitKey] = useState(0);
+  const [warning, setWarning] = useState("");
+  const [fileError, setFileError] = useState("");
+  const input = useRef<HTMLInputElement>(null);
+  const selected = frames.find((frame) => frame.id === selection);
+  const replies = useMemo(() => active && timeline ? replyPages(timeline) : [], [active, timeline]);
+
+  useEffect(() => {
+    if (!active) setPlaying(false);
+  }, [active]);
+
+  function select(id?: string) {
+    setSelection(id);
+    setPlaying(false);
+  }
+
+  function apply(next: Frame[], id?: string) {
+    setFrames(next);
+    select(id);
+    if (initial.failed) return;
+    try {
+      localStorage.setItem(key, JSON.stringify({ version: 1, frames: next }));
+      setWarning("");
+    } catch {
+      setWarning("本地存储空间不足或不可用。更改仅保留在当前标签页，请先复制源码。");
+    }
+  }
+
+  function commit(next: Frame[], id?: string) {
+    setPast([...past.slice(-29), frames]);
+    setFuture([]);
+    apply(next, id);
+  }
+
+  function history(redo: boolean) {
+    const stack = redo ? future : past;
+    const next = stack.at(-1);
+    if (!next) return;
+    setPast(redo ? [...past, frames] : past.slice(0, -1));
+    setFuture(redo ? future.slice(0, -1) : [...future, frames]);
+    apply(next, selection);
+    setFitKey((n) => n + 1);
+  }
+
+  function add(pages: Page[]) {
+    const next = appendPages(frames, pages);
+    commit(next, next.at(-1)?.id);
+    setFitKey((n) => n + 1);
+  }
+
+  function update(frame: Frame) {
+    commit(frames.map((item) => item.id === frame.id ? frame : item), frame.id);
+  }
+
+  const currentFrames = useRef(frames);
+  currentFrames.current = frames;
+  async function importFiles(files: File[]) {
+    setFileError("");
+    try {
+      const pages = await Promise.all(files.map(async (file) => {
+        if (!/\.html?$/i.test(file.name)) throw new Error();
+        return { ...defaultPage, name: file.name.replace(/\.html?$/i, ""), html: await file.text() };
+      }));
+      if (currentFrames.current !== frames) {
+        setFileError("读取期间画布已更改，请重新导入。");
+      } else add(pages);
+    } catch {
+      setFileError("无法读取文件，请选择本地 .html 或 .htm 文件。");
+    }
+  }
+
+  function ask() {
+    onInsertIntoChat({ text: chatPrompt(selected) });
+  }
+
+  return (
+    <section
+      className="flex min-h-0 flex-1 flex-col text-xs"
+      onKeyDown={(event) => {
+        if (dialog || (!event.metaKey && !event.ctrlKey) || event.key.toLowerCase() !== "z") return;
+        event.preventDefault();
+        history(event.shiftKey);
+      }}
+    >
+      <div className="flex flex-wrap items-center gap-0.5 border-b border-oreo-border-subtle px-2 py-1.5">
+        <Tool label="新建画板" icon={PlusIcon} onClick={() => setDialog("create")} />
+        <Tool label="导入 HTML 文件" icon={FileUpIcon} onClick={() => input.current?.click()} />
+        <input
+          ref={input} type="file" hidden multiple accept=".html,.htm"
+          onChange={(e) => {
+            const files = Array.from(e.target.files ?? []);
+            e.target.value = "";
+            if (files.length) void importFiles(files);
+          }}
+        />
+        <Tool label={selected ? "将画板源码插入对话草稿" : "将设计需求模板插入对话草稿"} icon={MessageSquarePlusIcon} onClick={ask} />
+        {replies.length > 0 && (
+          <button type="button" className="canvas-action gap-1 px-2" title="导入最近一轮回复中的 HTML" onClick={() => add(replies)}>
+            <ImportIcon />导入 {replies.length} 版
+          </button>
+        )}
+        <div className="ml-auto flex">
+          <Tool label="撤销" icon={Undo2Icon} disabled={!past.length} onClick={() => history(false)} />
+          <Tool label="重做" icon={Redo2Icon} disabled={!future.length} onClick={() => history(true)} />
+        </div>
+      </div>
+      {frames.length > 0 && (
+        <div className="flex items-center gap-0.5 border-b border-oreo-border-subtle px-2 py-1">
+          <select
+            aria-label="选择画板" className="mr-auto min-w-0 flex-1 truncate rounded-md bg-transparent px-1 py-1.5"
+            value={selected?.id ?? ""} onChange={(e) => select(e.target.value)}
+          >
+            <option value="">全部画板 ({frames.length})</option>
+            {frames.map((frame) => <option key={frame.id} value={frame.id}>{frame.name}</option>)}
+          </select>
+          <Tool label="编辑画板" icon={CodeXmlIcon} disabled={!selected} onClick={() => setDialog("edit")} />
+          <Tool label="复制画板" icon={CopyIcon} disabled={!selected} onClick={() => selected && add([{ ...selected, name: selected.name + " 副本" }])} />
+          <Tool label="删除画板" icon={Trash2Icon} disabled={!selected} onClick={() => commit(frames.filter((f) => f !== selected))} />
+          <Button
+            size="sm" className="ml-1 h-7 gap-1 px-2 text-xs" disabled={!selected}
+            title={playing ? "停止并重置页面" : "将运行内嵌脚本，仅播放可信内容"}
+            onClick={() => setPlaying(!playing)}
+          >
+            {playing ? <SquareIcon /> : <PlayIcon />}{playing ? "停止" : "播放"}
+          </Button>
+        </div>
+      )}
+      {(initial.failed || warning || fileError) && (
+        <p className="px-3 py-2 text-destructive" role="alert">
+          {initial.failed ? "无法读取已保存的画布，已保留原始数据。本次更改不会保存。" : warning} {fileError}
+        </p>
+      )}
+      <CanvasStage
+        frames={frames} fitKey={fitKey} selected={selected} playing={playing && active}
+        onSelect={select} onChange={update} onEdit={() => setDialog("edit")}
+      >
+        {!frames.length && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center">
+            <FrameIcon className="mb-1 size-8 text-oreo-secondary" strokeWidth={1.4} />
+            <h2 className="text-base font-medium">在画布上比较设计方案</h2>
+            <p className="max-w-64 leading-5 text-oreo-secondary">
+              导入单文件 HTML，或让 Agent 在对话中生成多个页面，再从回复导入画布。
+            </p>
+            <div className="mt-1 flex gap-2">
+              <Button size="sm" onClick={() => setDialog("create")}><PlusIcon />新建画板</Button>
+              <Button size="sm" variant="outline" onClick={() => input.current?.click()}>导入 HTML</Button>
+            </div>
+            <Button variant="ghost" size="sm" className="text-oreo-secondary" onClick={ask}>
+              <MessageSquarePlusIcon />在对话中描述设计需求
+            </Button>
+          </div>
+        )}
+      </CanvasStage>
+      {dialog && (
+        <PageDialog
+          page={dialog === "edit" && selected ? selected : { ...defaultPage, name: `画板 ${frames.length + 1}` }}
+          editing={dialog === "edit"}
+          onClose={() => setDialog(undefined)}
+          onSave={(page) => {
+            if (dialog === "edit" && selected) {
+              update({ ...selected, ...page });
+              if (page.width !== selected.width || page.height !== selected.height) setFitKey((n) => n + 1);
+            } else add([page]);
+            setDialog(undefined);
+          }}
+        />
+      )}
+    </section>
+  );
+}
