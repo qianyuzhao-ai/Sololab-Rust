@@ -1,5 +1,6 @@
 use crate::{commands::DesktopHostState, project_context::workspace};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use sololab_env::shell_path::{resolve_login_shell_path, which_in_path};
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
@@ -149,6 +150,55 @@ pub async fn build_react_preview(
     build(root, source, resolve_login_shell_path()).await
 }
 
+fn source_digest(data: &[u8]) -> String {
+    use std::fmt::Write;
+    let mut hex = String::with_capacity(64);
+    for byte in Sha256::digest(data) {
+        write!(&mut hex, "{byte:02x}").unwrap();
+    }
+    hex
+}
+
+fn changed(root: &Path, sources: &BTreeMap<String, String>) -> Result<bool, String> {
+    let root = root.canonicalize().map_err(|_| "无法访问项目目录")?;
+    if sources.is_empty() || sources.len() > 1024 {
+        return Err("自动刷新需要 1–1024 个源文件，请使用手动构建".into());
+    }
+    let mut bytes = 0;
+    for (file, digest) in sources {
+        validate_path(
+            &root,
+            file,
+            &[
+                "js", "jsx", "ts", "tsx", "mjs", "cjs", "mts", "cts", "css", "svg", "png", "webp",
+                "jpg", "jpeg", "gif", "woff", "woff2", "ttf", "otf",
+            ],
+        )?;
+        let path = root.join(file);
+        bytes += std::fs::metadata(&path).map_err(|e| e.to_string())?.len();
+        if bytes > 16 * 1024 * 1024 {
+            return Err("自动刷新源文件超过 16 MiB，请使用手动构建".into());
+        }
+        let data = std::fs::read(path).map_err(|e| e.to_string())?;
+        if &source_digest(&data) != digest {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+#[tauri::command]
+pub async fn react_preview_changed(
+    workspace_id: String,
+    sources: BTreeMap<String, String>,
+    state: State<'_, DesktopHostState>,
+) -> Result<bool, String> {
+    let root = workspace(&state, &workspace_id)?;
+    tauri::async_runtime::spawn_blocking(move || changed(&root, &sources))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -207,9 +257,30 @@ mod tests {
             .await
             .unwrap();
         assert!(preview.js.contains("data-slot"));
+        assert!(preview.js.contains("data-sololab-jsx"));
+        assert!(preview.js.contains(&button().entry));
         assert!(!preview.js.contains("process.env.NODE_ENV"));
         assert!(preview.styles.contains("--color-") && preview.styles.contains(".bg-primary"));
         assert!(preview.sources.contains_key(&button().entry));
         assert!(preview.sources.contains_key(&button().css));
+        assert!(!changed(&repo(), &preview.sources).unwrap());
+    }
+
+    #[test]
+    fn preview_changes_compare_snapshot_contents_and_reject_external_files() {
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        std::fs::create_dir(&dir).unwrap();
+        let scratch = Scratch(dir);
+        let file = scratch.0.join("item.tsx");
+        std::fs::write(&file, "abc").unwrap();
+        let sources = BTreeMap::from([("item.tsx".into(), source_digest(b"abc"))]);
+        assert!(!changed(&scratch.0, &sources).unwrap());
+        std::fs::write(&file, "def").unwrap();
+        assert!(changed(&scratch.0, &sources).unwrap());
+        assert!(changed(
+            &scratch.0,
+            &BTreeMap::from([("../item.tsx".into(), String::new())])
+        )
+        .is_err());
     }
 }

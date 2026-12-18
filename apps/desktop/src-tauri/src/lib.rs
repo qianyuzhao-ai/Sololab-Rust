@@ -188,6 +188,7 @@ pub fn run() {
             start_acp_session,
             send_acp_prompt,
             react_preview::build_react_preview,
+            react_preview::react_preview_changed,
             project_context::project_context,
             project_context::switch_project_branch,
             cancel_acp_prompt,

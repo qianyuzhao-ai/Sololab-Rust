@@ -1,4 +1,5 @@
 import type { TimelineEntry } from "../../stores/workbenchStore";
+import type { ReactLayer } from "./designChannel";
 
 export interface Point { x: number; y: number }
 export interface Size { width: number; height: number }
@@ -163,8 +164,8 @@ export function previewDocument(html: string, scripts: boolean) {
 
 // Keep pan and zoom independent of the size of the component bundle.
 const documents = new WeakMap<ReactPreview, string>();
-function reactDocument(preview: ReactPreview) {
-  const cached = documents.get(preview);
+export function reactDocument(preview: ReactPreview, inspector?: string) {
+  const cached = !inspector && documents.get(preview);
   if (cached) return cached;
   const { bundle, props, theme } = preview;
   const data = JSON.stringify(props).replaceAll("<", "\\u003c");
@@ -174,11 +175,12 @@ function reactDocument(preview: ReactPreview) {
     #root{min-height:100vh;${preview.centered ? "display:grid;place-items:center" : ""}}
     pre[role=alert]{white-space:pre-wrap;overflow-wrap:anywhere;padding:16px}</style>
     <style>${css}</style><body><div id="root"></div>
+    ${inspector ? `<script>${inspector}</script>` : ""}
     <script type="application/json" id="preview-props">${data}</script>
     <script>document.documentElement.dataset.theme="${theme}";document.documentElement.classList.add("${theme}");
     window.addEventListener("error",function(e){const el=document.createElement("pre");el.role="alert";el.textContent=e.message;document.body.replaceChildren(el)})</script>
     <script>${script}</script>`, true);
-  documents.set(preview, html);
+  if (!inspector) documents.set(preview, html);
   return html;
 }
 
@@ -202,10 +204,13 @@ export interface CanvasRequest {
   args: unknown;
 }
 
-export interface CanvasElement {
-  info: { id: number; tag: string; label: string; line: number; column: number; computed: Record<string, string> };
-  edit: (styles: Record<string, unknown>) => string;
-}
+export type CanvasElement = {
+  info: { id: number; computed: Record<string, string> } & (
+    { tag: string; label: string; line: number; column: number } |
+    (ReactLayer & { kind: "react"; readOnly: true; documentId: string })
+  );
+  edit?: (styles: Record<string, unknown>) => string;
+};
 
 type ToolContext = {
   element?: CanvasElement;
@@ -315,8 +320,9 @@ export class CanvasTools {
       if (!frame) throw new Error("Frame not found");
       let updated: Frame;
       if (name === "element_update") {
+        if (frame.react) throw new Error("React layers are read-only. Use frame_update for props or theme");
         const element = context.element;
-        if (!element || selected?.id !== frame.id || element.info.id !== args.elementId) {
+        if (!element?.edit || selected?.id !== frame.id || element.info.id !== args.elementId) {
           throw new Error("Selection changed. Inspect canvas_list again");
         }
         const styles = args.styles;

@@ -62,10 +62,26 @@ async function compile() {
   // Resolve the toolchain from this app, including pnpm workspace dependencies.
   const loader = join(app, ".sololab-build.mjs");
   writeFileSync(loader, `
-    export { build } from "vite";
+    import * as vite from "vite";
+    export const { build, transformWithEsbuild } = vite;
     export const tailwind = () => import("@tailwindcss/vite");
   `);
-  const { build, tailwind } = await import(pathToFileURL(loader));
+  const { build, transformWithEsbuild, tailwind } = await import(pathToFileURL(loader));
+  // esbuild supplies the original JSX coordinates. Forward production JSX calls
+  // without passing instrumentation props into user components or providers.
+  const jsxRuntime = join(app, ".sololab-jsx.js");
+  writeFileSync(jsxRuntime, `
+    import { jsx, jsxs } from "react/jsx-runtime";
+    export { createElement } from "react";
+    export { Fragment } from "react/jsx-runtime";
+    export function jsxDEV(type, props, key, multiple, location) {
+      if (typeof type === "string" && location && window.__sololabInspect) {
+        const { fileName, lineNumber, columnNumber } = location;
+        props = { ...props, "data-sololab-jsx": JSON.stringify([fileName, lineNumber, columnNumber]) };
+      }
+      return (multiple ? jsxs : jsx)(type, props, key);
+    }
+  `);
   const plugins = [];
   if (css && /@(?:import\s+["']tailwindcss|theme\b|tailwind\b)/.test(readFileSync(resolve(copy, css), "utf8"))) {
     plugins.push((await tailwind()).default());
@@ -75,6 +91,8 @@ async function compile() {
     name: "sololab-snapshot",
     enforce: "pre",
     async resolveId(id, importer) {
+      // A key after a spread makes esbuild fall back to createElement.
+      if (id === "sololab-preview/jsx-dev-runtime" || id === "sololab-preview") return jsxRuntime;
       // pnpm workspace links can resolve back to the original source tree.
       // Redirect them to the same file in this build's copy before loading.
       if (!importer || !importer.startsWith(copy + sep) || !/^[@\w]/.test(id)) return;
@@ -94,6 +112,15 @@ async function compile() {
       }
       const key = relative(copy, abs);
       if (files.has(key)) sources[key] = files.get(key);
+    },
+    async transform(code, id) {
+      if (!transformWithEsbuild || !/\.[jt]sx$/.test(id) || !id.startsWith(copy + sep)) return;
+      const key = relative(copy, id);
+      if (!files.has(key)) return;
+      return transformWithEsbuild(code, key, {
+        jsx: "automatic", jsxDev: true, jsxImportSource: "sololab-preview",
+        tsconfigRaw: { compilerOptions: { jsx: "react-jsxdev" } },
+      });
     },
   });
   const result = await build({

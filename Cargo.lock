@@ -2870,6 +2870,7 @@ dependencies = [
  "portable-pty",
  "serde",
  "serde_json",
+ "sha2",
  "sololab-acp",
  "sololab-env",
  "sololab-protocol",

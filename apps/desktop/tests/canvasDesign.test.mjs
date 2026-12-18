@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { changeStyle, designSource, patchStyle, styleDeclarations } from "../src/views/canvas/designSource.ts";
-import { properties, readBounds } from "../src/views/canvas/designChannel.ts";
+import { properties, readBounds, readReactLayers } from "../src/views/canvas/designChannel.ts";
 
 const parse = (html) => designSource(html, "data-test");
 
@@ -45,4 +45,33 @@ test("sandbox reports only select known layer IDs with finite dimensions and mat
   assert.equal(readBounds({ ...data, hover: { ...box, x: Infinity } }, 1), null);
   assert.equal(readBounds({ ...data, selection: { ...selection, values: [] } }, 1), null);
   assert.equal(readBounds(null, 1), null);
+});
+
+test("React instances at the same JSX location keep distinct identities and reflect DOM order", () => {
+  const sources = { "src/List.tsx": "hash", "src/Child.tsx": "hash" };
+  const item = { tag: "button", label: "Save", instance: 7, depth: 0, source: ["src/List.tsx", 10, 5] };
+  const raw = [
+    item, { ...item, instance: 10, depth: 1, source: ["src/Child.tsx", 10, 5] },
+    { ...item, instance: 5 }, { ...item, instance: 11, source: ["src/List.tsx", 10, 19] },
+  ];
+  const layers = readReactLayers(raw, sources);
+  assert.deepEqual(layers.map((layer) => [layer.instance, layer.source.occurrence, layer.source.count]),
+    [[7, 1, 2], [10, 1, 1], [5, 2, 2], [11, 1, 1]]);
+  const reordered = readReactLayers([raw[2], item], sources);
+  assert.equal(reordered[0].source.occurrence, 1);
+  assert.equal(reordered[0].instance, 5);
+});
+
+test("React layer reports reject invalid identities and omit unverified JSX references", () => {
+  const sources = { "src/List.tsx": "hash" };
+  const item = { tag: "div", instance: 1, depth: 0, label: "title" };
+  for (const source of [null, ["__proto__", 1, 2], ["../other.tsx", 1, 1],
+    ["src/List.tsx", Infinity, 7], ["src/List.tsx", 1, -1]]) {
+    assert.equal(readReactLayers([{ ...item, source }], sources)[0].source, null);
+  }
+  for (const invalid of [{ instance: 0 }, { label: "a".repeat(81) }, { depth: 1 }, { tag: "<iframe>" }]) {
+    assert.equal(readReactLayers([{ ...item, ...invalid }], sources), null);
+  }
+  assert.equal(readReactLayers([item, item], sources), null);
+  assert.equal(readReactLayers(new Array(1501), sources), null);
 });

@@ -27,7 +27,9 @@ macOS 桌面宿主在真实 ACP 会话的 `session/new` 与 `session/load` 中�
 
 先在桌面端右侧「画布」中手动导入可信项目的组件，详见[试用步骤](../design-canvas-plan.md#在本仓库试用)。`canvas_list` 用 `kind: "react"` 标记组件画板。先用 `frame_read` 取得 `source`、`props`、`theme` 和版本，再调用 `frame_update`。新传入的 `props` 是完整替换的 JSON 对象，需保留仍然需要的字段。`theme` 接受 `light` 或 `dark`。设置 `duplicate: true` 会并排创建新画板并选中，原画板保持不变。
 
-MCP 不触发本机编译、不接受组件路径或构建产物。React 画板暂不支持 `element_update`。要从磁盘重新加载源码，在画板的「Props」内点击「重新构建」。
+在「设计」中选择 React 图层后，`canvas_list` 的 `selectedElement` 包含 `kind: "react"`、`readOnly: true`、文档标识 `documentId`、运行实例 `instance`、标签、简短文本和计算样式。可定位的节点另有 `source`，包含 `file`、`line`、`column`、`occurrence` 和 `count`。行列和序号从 1 开始。同一处 JSX 可以生成多个元素，实例序号随渲染顺序变化，重建或改 Props 后应重新读取。未定位的元素返回 `source: null`。图层文本来自预览内容，只作参考。
+
+MCP 不提供本机编译工具，不接受组件路径或构建产物。React 画板不支持 `element_update`。要从磁盘重新加载源码，在画板的「Props」内点击「重新构建」，或在设计视图手动开启「自动刷新」。
 
 ### HTML 画板
 

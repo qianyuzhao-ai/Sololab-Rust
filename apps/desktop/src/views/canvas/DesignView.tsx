@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { FocusIcon, MessageSquarePlusIcon, MinusIcon, PlusIcon, Undo2Icon } from "lucide-react";
+import { MessageSquarePlusIcon, Undo2Icon } from "lucide-react";
 import { cn } from "@sololab/ui";
 import { chatPrompt, type CanvasElement, type Frame } from "./model";
 import {
@@ -7,8 +7,9 @@ import {
   replaceText, styleDeclarations, type DropSide, type Layer, type SourceEdit, type StyleChanges, type snippets,
 } from "./designSource";
 import { LayoutPanel, TextField } from "./LayoutPanel";
+import { DesignSurface } from "./DesignSurface";
 import { MoveHandle } from "./MoveHandle";
-import { basicProperties, properties, readBounds, type Property, type Bounds, type Box, type Pick } from "./designChannel";
+import { basicProperties, properties, readBounds, type Property, type Bounds, type Pick } from "./designChannel";
 import runtime from "./designRuntime.js?raw";
 
 const empty: Bounds = { selection: null, hover: null };
@@ -17,17 +18,6 @@ function designDocument(template: string, token: string, marker: string) {
   const policy = `default-src 'none'; base-uri 'none'; form-action 'none'; style-src 'unsafe-inline'; font-src data:; img-src data: blob:; script-src 'nonce-${token}'`;
   return `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}">
     <script nonce="${token}" data-marker="${marker}">${runtime}</script>${template}`;
-}
-
-function Outline({ box, scale, selected }: { box: Box; scale: number; selected?: boolean }) {
-  if (!box.width && !box.height) return null;
-  return (
-    <div
-      aria-hidden="true"
-      className={cn("pointer-events-none absolute border border-blue-500", selected ? "ring-1 ring-blue-500" : "bg-blue-500/10")}
-      style={{ left: box.x * scale, top: box.y * scale, width: box.width * scale, height: box.height * scale }}
-    />
-  );
 }
 
 const labels: Record<Property, string> = {
@@ -179,14 +169,10 @@ export default function DesignView({ element, frame, onChange, onInsertIntoChat 
   const { layers, template } = useMemo(() => designSource(frame.html, marker), [frame.html, marker]);
   const token = useMemo(() => crypto.randomUUID(), [template]);
   const srcDoc = useMemo(() => designDocument(template, token, marker), [template, token, marker]);
-  const area = useRef<HTMLDivElement>(null);
   const port = useRef<MessagePort | null>(null);
   const [ready, setReady] = useState<MessagePort>();
   const [bounds, setBounds] = useState<Bounds>(empty);
-  const [auto, setAuto] = useState(1);
-  const [zoom, setZoom] = useState<number>();
-  const scale = zoom ?? auto;
-  const { selection, hover } = bounds;
+  const { selection } = bounds;
   const selected = selection && layers[selection.id];
   useLayoutEffect(() => {
     if (!selected || !selection) return;
@@ -213,15 +199,6 @@ export default function DesignView({ element, frame, onChange, onInsertIntoChat 
   const [drop, setDrop] = useState<{ id: number; side: DropSide }>();
   const [notice, setNotice] = useState("");
   const activeRow = useRef<HTMLButtonElement>(null);
-
-  useLayoutEffect(() => {
-    const el = area.current!;
-    const observer = new ResizeObserver(() => {
-      setAuto(Math.max(0.02, Math.min(1, (el.clientWidth - 32) / frame.width, (el.clientHeight - 32) / frame.height)));
-    });
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [frame.width, frame.height]);
 
   useLayoutEffect(() => {
     setBounds(empty);
@@ -302,31 +279,12 @@ export default function DesignView({ element, frame, onChange, onInsertIntoChat 
   return (
     <div className="canvas-design min-h-0 flex-1">
       <div className="canvas-design-layout">
-        <div className="flex min-h-0 min-w-0 flex-col bg-oreo-subtle">
-          <div ref={area} className="flex min-h-0 flex-1 overflow-auto p-4">
-            <div className="relative m-auto shrink-0 overflow-hidden bg-white shadow-sm" style={{ width: frame.width * scale, height: frame.height * scale }}>
-              <iframe
-                title={`设计 · ${frame.name}`} sandbox="allow-scripts" referrerPolicy="no-referrer"
-                srcDoc={srcDoc} onLoad={(e) => connect(e.currentTarget.contentWindow)}
-                className="block origin-top-left border-0"
-                style={{ width: frame.width, height: frame.height, transform: `scale(${scale})` }}
-              />
-              {hover && hover.id !== selection?.id && <Outline box={hover} scale={scale} />}
-              {selection && <Outline box={selection} scale={scale} selected />}
-              {selected && selection && ready && (
-                <MoveHandle key={selected.id} layer={selected} layers={layers} pick={selection} port={ready}
-                  scale={scale} onMove={move} onStyle={setStyle} />
-              )}
-            </div>
-          </div>
-          {notice && <button role="alert" className="cursor-pointer p-2 text-xs text-destructive" onClick={() => setNotice("")}>{notice}</button>}
-          <div className="flex shrink-0 items-center justify-center gap-1 border-t border-oreo-border-subtle bg-oreo-base py-1">
-            <button className="canvas-action" aria-label="缩小" onClick={() => setZoom(Math.max(0.02, scale / 1.25))}><MinusIcon /></button>
-            <button className="canvas-action tabular-nums" title="恢复 100%" onClick={() => setZoom(1)}>{Math.round(scale * 100)}%</button>
-            <button className="canvas-action" aria-label="放大" onClick={() => setZoom(Math.min(4, scale * 1.25))}><PlusIcon /></button>
-            <button className="canvas-action" aria-label="适应画板" onClick={() => setZoom(undefined)}><FocusIcon /></button>
-          </div>
-        </div>
+        <DesignSurface frame={frame} srcDoc={srcDoc} connect={connect} bounds={bounds} notice={notice} onDismiss={() => setNotice("")}>
+          {(scale) => selected && selection && ready && (
+            <MoveHandle key={selected.id} layer={selected} layers={layers} pick={selection} port={ready}
+              scale={scale} onMove={move} onStyle={setStyle} />
+          )}
+        </DesignSurface>
         <div className="canvas-design-tools">
           <div className="flex min-h-0 min-w-0 flex-col">
             <h3 className="px-3 py-2 font-medium">图层 · {layers.length}</h3>

@@ -47,3 +47,45 @@ export function readBounds(data: unknown, count: number): Bounds | null {
     ![guides.xs, guides.ys].every((arr) => Array.isArray(arr) && arr.length <= 300 && arr.every(Number.isFinite)))) return null;
   return { hover, selection: { ...selection, computed, parentDisplay, guides: guides as Pick["guides"] } };
 }
+
+export interface ReactLayer {
+  tag: string;
+  label: string;
+  depth: number;
+  instance: number;
+  source: { file: string; line: number; column: number; occurrence: number; count: number } | null;
+}
+
+// Page scripts share this sandbox. Treat every report as untrusted and only
+// accept paths from the selected build. These coordinates are for inspection.
+export function readReactLayers(raw: unknown, sources: Record<string, string>): ReactLayer[] | null {
+  if (!Array.isArray(raw) || raw.length > 1500) return null;
+  const groups = new Map<string, number>();
+  const instances = new Set<number>();
+  const layers: ReactLayer[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") return null;
+    const { tag, label, depth, instance, source } = item;
+    if (typeof tag !== "string" || !/^[a-z][\w.:-]{0,79}$/i.test(tag) ||
+      typeof label !== "string" || label.length > 80 ||
+      !Number.isInteger(depth) || depth < 0 || depth > (layers.at(-1)?.depth ?? -1) + 1 ||
+      !Number.isSafeInteger(instance) || instance <= 0 || instances.has(instance)) return null;
+    instances.add(instance);
+    const layer: ReactLayer = { tag, label, depth, instance, source: null };
+    if (Array.isArray(source) && source.length === 3) {
+      const [file, line, column] = source;
+      if (typeof file === "string" && Object.hasOwn(sources, file) &&
+        Number.isSafeInteger(line) && line > 0 && Number.isSafeInteger(column) && column > 0) {
+        const key = JSON.stringify(source);
+        const occurrence = (groups.get(key) ?? 0) + 1;
+        groups.set(key, occurrence);
+        layer.source = { file, line, column, occurrence, count: 0 };
+      }
+    }
+    layers.push(layer);
+  }
+  for (const { source } of layers) {
+    if (source) source.count = groups.get(JSON.stringify([source.file, source.line, source.column]))!;
+  }
+  return layers;
+}

@@ -193,3 +193,17 @@ test("React props and generated assets cannot close their enclosing document tag
   assert.equal(framePreview(original, true, true).inert, false);
   assert.doesNotMatch(framePreview(original, false, false).srcDoc, /bundle/);
 });
+
+test("React inspection is visible to the agent but cannot use HTML source edits", () => {
+  const { context, tools, call } = setup();
+  const frame = reactFrame();
+  context.frames = [frame];
+  context.selected = frame;
+  context.element = { info: { id: 5, instance: 5, readOnly: true, kind: "react",
+    source: { file: frame.react.source.entry, line: 8, column: 3, count: 2, occurrence: 1 } } };
+  assert.deepEqual(call("canvas_list").selectedElement, context.element.info);
+  assert.throws(() => call("element_update", {
+    frameId: frame.id, elementId: 5, requestId: "style", expectedRevision: tools.revision, styles: { color: "red" },
+  }), /read-only/);
+  assert.equal(context.writes, 0);
+});

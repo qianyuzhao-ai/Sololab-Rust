@@ -17,6 +17,7 @@ import {
 import "./canvas.css";
 
 const DesignView = lazy(() => import("./DesignView"));
+const ReactDesignView = lazy(() => import("./ReactDesignView"));
 const ReactDialog = lazy(() => import("./ReactDialog").then((m) => ({ default: m.ReactDialog })));
 type Snapshot = { frames: Frame[]; selection?: string };
 
@@ -62,7 +63,7 @@ export default function CanvasPane({ workspaceId, sessionId, timeline, active, o
   const [fileError, setFileError] = useState("");
   const input = useRef<HTMLInputElement>(null);
   const selected = frames.find((frame) => frame.id === selection);
-  const designing = selected && !selected.react && designId === selected.id;
+  const designing = selected && designId === selected.id;
   const canImportReact = workspaceId !== null && isTauriRuntime();
   const pending = useMemo(() => frames.filter(needsPreviewChoice), [frames]);
   const replies = useMemo(() => active && timeline ? replyPages(timeline) : [], [active, timeline]);
@@ -211,19 +212,20 @@ export default function CanvasPane({ workspaceId, sessionId, timeline, active, o
             <option value="">全部画板 ({frames.length})</option>
             {frames.map((frame) => <option key={frame.id} value={frame.id}>{frame.name}</option>)}
           </select>
-          {!selected?.react && <Tool label="编辑画板" icon={CodeXmlIcon} disabled={!selected} onClick={() => setDialog("edit")} />}
+          {selected?.react ? (
+            <Button size="sm" variant="outline" className="h-7 gap-1 px-2 text-xs"
+              onClick={() => { setPlaying(false); setDialog("edit"); }}>
+              <ComponentIcon />Props
+            </Button>
+          ) : <Tool label="编辑画板" icon={CodeXmlIcon} disabled={!selected} onClick={() => setDialog("edit")} />}
           <Tool label="复制画板" icon={CopyIcon} disabled={!selected} onClick={() => selected && add([{ ...selected, name: selected.name + " 副本" }])} />
           <Tool label="删除画板" icon={Trash2Icon} disabled={!selected} onClick={() => commit(frames.filter((f) => f !== selected))} />
           <Button
             size="sm" variant={designing ? "secondary" : "outline"} className="ml-1 h-7 gap-1 px-2 text-xs"
             disabled={!selected} aria-pressed={!!designing}
-            onClick={() => {
-              setPlaying(false);
-              if (selected?.react) setDialog("edit");
-              else setDesignId(designing ? undefined : selected?.id);
-            }}
+            onClick={() => { setPlaying(false); setDesignId(designing ? undefined : selected?.id); }}
           >
-            {selected?.react ? <><ComponentIcon />Props</> : <><MousePointer2Icon />{designing ? "完成" : "设计"}</>}
+            <MousePointer2Icon />{designing ? "完成" : "设计"}
           </Button>
           <Button
             size="sm" className="ml-1 h-7 gap-1 px-2 text-xs" disabled={!selected}
@@ -250,7 +252,12 @@ export default function CanvasPane({ workspaceId, sessionId, timeline, active, o
       )}
       {designing ? (
         <Suspense fallback={<p className="p-3">正在解析图层…</p>}>
-          <DesignView element={element} key={selected.id} frame={selected} onChange={update} onInsertIntoChat={onInsertIntoChat} />
+          {selected.react ? active && (
+            <ReactDesignView element={element} key={selected.id} frame={selected} workspaceId={workspaceId}
+              paused={!!dialog || !!warning || initial.failed} onChange={update} onInsertIntoChat={onInsertIntoChat} />
+          ) : (
+            <DesignView element={element} key={selected.id} frame={selected} onChange={update} onInsertIntoChat={onInsertIntoChat} />
+          )}
         </Suspense>
       ) : <CanvasStage
         frames={frames} fitKey={fitKey} selected={selected} visible={active} playing={playing && active}
