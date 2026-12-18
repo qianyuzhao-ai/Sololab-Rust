@@ -7,6 +7,7 @@ import { createRoot } from "react-dom/client";
 import { TooltipProvider } from "@sololab/ui";
 import "@sololab/ui/tokens.css";
 import "./desktop.css";
+import { preloadUsage } from "./views/usage/usage";
 import { UsagePanel } from "./views/usage/UsagePanel";
 import { App } from "./App";
 import { installOverlayScrollbars } from "./scrollbars";
@@ -77,3 +78,5 @@ createRoot(document.getElementById("root")!).render(
     </TooltipProvider>
   </StrictMode>,
 );
+
+if (!tray) preloadUsage();

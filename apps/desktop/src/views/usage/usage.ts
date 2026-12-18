@@ -111,8 +111,31 @@ export const partial = (rows: Row[]) =>
   rows.some((r) => r.cost == null && r.total > 0);
 export const price = (rows: Row[]) =>
   partial(rows) ? "—" : dollars(optional(rows, "cost"));
+
+let cachedSnapshots: Snapshots = {};
+const inFlight = new Map<Provider, Promise<UsageSnapshot>>();
+
+function readUsage(provider: Provider, refresh = false) {
+  const existing = inFlight.get(provider);
+  if (existing) return existing;
+
+  const request = invoke<UsageSnapshot>("read_usage", { provider, refresh })
+    .then((snapshot) => {
+      cachedSnapshots = { ...cachedSnapshots, [provider]: snapshot };
+      return snapshot;
+    })
+    .finally(() => inFlight.delete(provider));
+  inFlight.set(provider, request);
+  return request;
+}
+
+export function preloadUsage() {
+  if (!isTauriRuntime()) return;
+  void Promise.allSettled(providers.map((provider) => readUsage(provider)));
+}
+
 export function useUsage(tray = false) {
-  const [data, set] = useState<Snapshots>({});
+  const [data, set] = useState<Snapshots>(() => cachedSnapshots);
   const [pending, setPending] = useState<Provider[]>([]);
   const [failed, setFailed] = useState<Provider[]>([]);
   const [now, time] = useState(() => Date.now() / 1000);
@@ -127,10 +150,7 @@ export function useUsage(tray = false) {
       await Promise.all(
         list.map(async (provider) => {
           try {
-            const snapshot = await invoke<UsageSnapshot>("read_usage", {
-              provider,
-              refresh,
-            });
+            const snapshot = await readUsage(provider, refresh);
             set((d) => ({ ...d, [provider]: snapshot }));
           } catch {
             setFailed((f) => [...f, provider]);
@@ -151,7 +171,7 @@ export function useUsage(tray = false) {
       void load();
     };
     const off = tray ? listen("usage-open", update) : null;
-    // Populate the hidden panel on startup from the shared CLI cache.
+    // Show cached snapshots immediately and revalidate against the shared CLI cache.
     update();
     const timer = setInterval(() => {
       if (!tray || !document.hidden) update();
