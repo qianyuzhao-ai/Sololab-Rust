@@ -157,6 +157,7 @@ export function App() {
           onSelectSession={wb.selectSession}
           onRenameSession={setRenaming}
           onStartNewChat={() => wb.newChat(null)}
+          onOpenBrowser={wb.openBrowserInInspector}
           onToggleOpen={() => setSidebarOpen((v) => !v)}
           open={sidebarOpen || !!settings}
           sessions={wb.orderedSessions}

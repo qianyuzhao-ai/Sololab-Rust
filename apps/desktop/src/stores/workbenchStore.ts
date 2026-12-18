@@ -182,6 +182,7 @@ type Action =
   | { type: "SET_INSPECTOR_VIEW"; view: InspectorView; browserUrl?: string }
   | { type: "FOCUS_DIFF_IN_INSPECTOR"; changeId: string | null }
   | { type: "FOCUS_TERMINAL_IN_INSPECTOR"; terminalId: string | null }
+  | { type: "OPEN_BROWSER_IN_INSPECTOR" }
   | { type: "SET_ROLLING_BACK"; changeId: string; active: boolean }
   | { type: "SET_BANNER_ERROR"; message: string | null }
   | { type: "ACP_EVENT"; event: WorkbenchEvent };
@@ -1367,6 +1368,9 @@ function reducer(state: WorkbenchState, action: Action): WorkbenchState {
       };
     }
 
+    case "OPEN_BROWSER_IN_INSPECTOR":
+      return focusOrOpenBrowserInspector(state);
+
     case "NEW_INSPECTOR_TAB":
     case "FOCUS_DIFF_IN_INSPECTOR":
     case "FOCUS_TERMINAL_IN_INSPECTOR": {
@@ -2054,6 +2058,10 @@ export function useWorkbenchController(bridge: HostBridge) {
     dispatch({ type: "NEW_INSPECTOR_TAB", browserUrl });
   }, []);
 
+  const openBrowserInInspector = useCallback(() => {
+    dispatch({ type: "OPEN_BROWSER_IN_INSPECTOR" });
+  }, []);
+
   const setBrowserTitle = useCallback((id: number, title: string) => {
     dispatch({ type: "BROWSER_TITLE", id, title });
   }, []);
@@ -2174,6 +2182,7 @@ export function useWorkbenchController(bridge: HostBridge) {
     dismissNotice,
     jumpToDiff,
     openBrowserTab,
+    openBrowserInInspector,
     setBrowserTitle,
     syncBrowserTabs,
     openTerminalInInspector,

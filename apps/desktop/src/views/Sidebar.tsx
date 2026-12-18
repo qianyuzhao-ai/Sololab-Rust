@@ -17,6 +17,7 @@ import {
   FolderIcon,
   FolderOpenIcon,
   FolderPlusIcon,
+  GlobeIcon,
   MoreHorizontalIcon,
   NotebookPenIcon,
   PanelLeftCloseIcon,
@@ -24,7 +25,6 @@ import {
   PinIcon,
   PinOffIcon,
   TextCursorInputIcon,
-  PuzzleIcon,
   ShapesIcon,
   SquarePenIcon,
   XIcon,
@@ -67,6 +67,7 @@ export interface SidebarProps {
   onArchive: (ids: string[]) => void;
   activeSessionId: string | null;
   onStartNewChat: () => void;
+  onOpenBrowser: () => void;
   onPickWorkspace: () => void;
   onAddWorkspacePath: (path: string) => Promise<unknown>;
   onRequestArchiveWorkspace: (workspace: WorkspaceProject) => void;
@@ -150,6 +151,7 @@ export function Sidebar({
   onArchive,
   activeSessionId,
   onStartNewChat,
+  onOpenBrowser,
   onPickWorkspace,
   onAddWorkspacePath,
   onRequestArchiveWorkspace,
@@ -550,7 +552,6 @@ export function Sidebar({
             {[
               { label: "笔记", Icon: NotebookPenIcon },
               { label: "画布", Icon: ShapesIcon },
-              { label: "拓展", Icon: PuzzleIcon },
             ].map(({ label, Icon }) => (
               <button
                 key={label}
@@ -566,6 +567,16 @@ export function Sidebar({
                 {label}
               </button>
             ))}
+            <button
+              className="flex h-[34px] w-full cursor-pointer items-center justify-between rounded-oreo-control px-2.5 text-[13px] font-medium text-foreground transition-colors hover:bg-oreo-hover focus-visible:bg-oreo-hover"
+              onClick={onOpenBrowser}
+              type="button"
+            >
+              <span className="inline-flex items-center gap-[9px]">
+                <GlobeIcon className="size-[15px]" strokeWidth={1.75} />
+                <span>Agent Browser</span>
+              </span>
+            </button>
           </nav>
 
           <ScrollShadow
