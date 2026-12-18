@@ -77,6 +77,14 @@ export interface SessionViewModel {
 export type InspectorView =
   "diffs" | "terminal" | "output" | "permissions" | "browser" | "launcher";
 
+export interface RemoteBrowserTab {
+  id: string;
+  label?: string | null;
+  url: string;
+  title: string;
+  active: boolean;
+}
+
 export interface InspectorTab {
   id: number;
   view: InspectorView;
@@ -84,6 +92,7 @@ export interface InspectorTab {
   terminalNumber?: number;
   browserUrl?: string;
   browserTitle?: string;
+  browserTabId?: string;
   workspaceId?: string | null;
 }
 
@@ -158,9 +167,15 @@ type Action =
   | { type: "SET_INSPECTOR_OPEN"; open: boolean }
   | { type: "NEW_INSPECTOR_TAB"; browserUrl?: string }
   | { type: "BROWSER_TITLE"; id: number; title: string }
+  | {
+      type: "SYNC_BROWSER_TABS";
+      tabs: RemoteBrowserTab[];
+      resetBindings?: boolean;
+      focusActive?: boolean;
+    }
   | { type: "SELECT_INSPECTOR_TAB"; id: number }
   | { type: "CLOSE_INSPECTOR_TAB"; id: number }
-  | { type: "SET_INSPECTOR_VIEW"; view: InspectorView }
+  | { type: "SET_INSPECTOR_VIEW"; view: InspectorView; browserUrl?: string }
   | { type: "FOCUS_DIFF_IN_INSPECTOR"; changeId: string | null }
   | { type: "FOCUS_TERMINAL_IN_INSPECTOR"; terminalId: string | null }
   | { type: "SET_ROLLING_BACK"; changeId: string; active: boolean }
@@ -1132,6 +1147,8 @@ function reducer(state: WorkbenchState, action: Action): WorkbenchState {
           (max, tab) => Math.max(max, tab.terminalNumber ?? 0),
           0,
         );
+      } else if (action.view === "browser" && action.browserUrl) {
+        next.browserUrl = action.browserUrl;
       }
       return {
         ...state,
@@ -1147,6 +1164,115 @@ function reducer(state: WorkbenchState, action: Action): WorkbenchState {
         ),
       };
 
+    case "SYNC_BROWSER_TABS": {
+      if (!action.tabs.length) return state;
+      const hadBrowserTab = state.inspectorTabs.some((t) => t.view === "browser");
+      if (!hadBrowserTab) return state;
+
+      const labelFor = (remote: RemoteBrowserTab): string | undefined => {
+        if (remote.label?.trim()) return remote.label.trim();
+        if (remote.title.trim()) return remote.title.trim();
+        if (/^https?:\/\//i.test(remote.url)) {
+          try {
+            return new URL(remote.url).hostname;
+          } catch {
+            return remote.url;
+          }
+        }
+        return undefined;
+      };
+
+      const sourceTabs = action.resetBindings
+        ? state.inspectorTabs.map((t) =>
+            t.view === "browser" ? { ...t, browserTabId: undefined } : t,
+          )
+        : state.inspectorTabs;
+
+      const usedRemote = new Set<string>();
+      const nextTabs: InspectorTab[] = [];
+      for (const tab of sourceTabs) {
+        if (tab.view !== "browser") {
+          nextTabs.push(tab);
+          continue;
+        }
+        if (!tab.browserTabId) {
+          nextTabs.push(tab);
+          continue;
+        }
+        const match = action.tabs.find((r) => r.id === tab.browserTabId);
+        if (match) {
+          usedRemote.add(match.id);
+          nextTabs.push({
+            ...tab,
+            browserTitle: labelFor(match) ?? tab.browserTitle,
+            browserUrl: match.url && match.url !== "about:blank" ? match.url : tab.browserUrl,
+          });
+        }
+      }
+
+      const remaining = action.tabs.filter((r) => !usedRemote.has(r.id));
+      for (let i = 0; i < nextTabs.length; i++) {
+        const tab = nextTabs[i];
+        if (tab.view !== "browser" || tab.browserTabId) continue;
+        if (!remaining.length) continue;
+        const pickIdx =
+          tab.id === state.activeInspectorTabId
+            ? Math.max(0, remaining.findIndex((r) => r.active))
+            : 0;
+        const [picked] = remaining.splice(pickIdx, 1);
+        nextTabs[i] = {
+          ...tab,
+          browserTabId: picked.id,
+          browserTitle: labelFor(picked) ?? tab.browserTitle,
+          browserUrl: picked.url && picked.url !== "about:blank" ? picked.url : tab.browserUrl,
+        };
+      }
+
+      let nextId = state.nextInspectorTabId;
+      if (remaining.length) {
+        let insertAt = -1;
+        for (let i = nextTabs.length - 1; i >= 0; i--) {
+          if (nextTabs[i].view === "browser") {
+            insertAt = i + 1;
+            break;
+          }
+        }
+        const added: InspectorTab[] = remaining.map((remote) => ({
+          id: nextId++,
+          view: "browser",
+          browserTabId: remote.id,
+          browserTitle: labelFor(remote),
+          browserUrl: remote.url && remote.url !== "about:blank" ? remote.url : undefined,
+        }));
+        if (insertAt >= 0) {
+          nextTabs.splice(insertAt, 0, ...added);
+        } else {
+          nextTabs.push(...added);
+        }
+      }
+
+      const prevActive = state.inspectorTabs.find((t) => t.id === state.activeInspectorTabId);
+      const activeRemote = action.tabs.find((r) => r.active);
+      const activeRemoteInspector = activeRemote
+        ? nextTabs.find((t) => t.view === "browser" && t.browserTabId === activeRemote.id)
+        : undefined;
+
+      let activeInspectorTabId = state.activeInspectorTabId;
+      const stillExists = nextTabs.some((t) => t.id === activeInspectorTabId);
+      if (!stillExists) {
+        activeInspectorTabId = activeRemoteInspector?.id ?? nextTabs[0]?.id ?? activeInspectorTabId;
+      } else if (action.focusActive && prevActive?.view === "browser" && activeRemoteInspector) {
+        activeInspectorTabId = activeRemoteInspector.id;
+      }
+
+      return {
+        ...state,
+        inspectorTabs: nextTabs,
+        activeInspectorTabId,
+        nextInspectorTabId: nextId,
+      };
+    }
+
     case "NEW_INSPECTOR_TAB":
     case "FOCUS_DIFF_IN_INSPECTOR":
     case "FOCUS_TERMINAL_IN_INSPECTOR": {
@@ -1155,8 +1281,8 @@ function reducer(state: WorkbenchState, action: Action): WorkbenchState {
           ? { view: "diffs", focusId: action.changeId }
           : action.type === "FOCUS_TERMINAL_IN_INSPECTOR"
             ? { view: "output", focusId: action.terminalId }
-            : action.browserUrl
-              ? { view: "browser", browserUrl: action.browserUrl }
+            : action.browserUrl !== undefined
+              ? { view: "browser", browserUrl: action.browserUrl || undefined }
               : { view: "launcher" };
       const existing = action.type !== "NEW_INSPECTOR_TAB" && state.inspectorTabs.find(
         (tab) => tab.view === target.view && tab.focusId === target.focusId,
@@ -1810,13 +1936,25 @@ export function useWorkbenchController(bridge: HostBridge) {
     [activeSession?.fileChanges],
   );
 
-  const openBrowserTab = useCallback((browserUrl: string) => {
+  const openBrowserTab = useCallback((browserUrl = "") => {
     dispatch({ type: "NEW_INSPECTOR_TAB", browserUrl });
   }, []);
 
   const setBrowserTitle = useCallback((id: number, title: string) => {
     dispatch({ type: "BROWSER_TITLE", id, title });
   }, []);
+
+  const syncBrowserTabs = useCallback(
+    (tabs: RemoteBrowserTab[], options?: { resetBindings?: boolean; focusActive?: boolean }) => {
+      dispatch({
+        type: "SYNC_BROWSER_TABS",
+        tabs,
+        resetBindings: options?.resetBindings,
+        focusActive: options?.focusActive,
+      });
+    },
+    [],
+  );
 
   const openTerminalInInspector = useCallback((terminalId: string) => {
     dispatch({ type: "FOCUS_TERMINAL_IN_INSPECTOR", terminalId });
@@ -1922,6 +2060,7 @@ export function useWorkbenchController(bridge: HostBridge) {
     jumpToDiff,
     openBrowserTab,
     setBrowserTitle,
+    syncBrowserTabs,
     openTerminalInInspector,
     rollbackChange,
     setInspectorOpen: (open: boolean) =>
@@ -1931,8 +2070,8 @@ export function useWorkbenchController(bridge: HostBridge) {
       dispatch({ type: "SELECT_INSPECTOR_TAB", id }),
     closeInspectorTab: (id: number) =>
       dispatch({ type: "CLOSE_INSPECTOR_TAB", id }),
-    setInspectorView: (view: InspectorView) =>
-      dispatch({ type: "SET_INSPECTOR_VIEW", view }),
+    setInspectorView: (view: InspectorView, browserUrl?: string) =>
+      dispatch({ type: "SET_INSPECTOR_VIEW", view, browserUrl }),
     clearBannerError: () =>
       dispatch({ type: "SET_BANNER_ERROR", message: null }),
   };

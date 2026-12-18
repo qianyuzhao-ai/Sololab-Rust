@@ -25,7 +25,11 @@ import type {
   PendingPermissionRequest,
   PromptAttachment,
 } from "@sololab/shared-types";
-import type { InspectorTab, InspectorView } from "../stores/workbenchStore";
+import type {
+  InspectorTab,
+  InspectorView,
+  RemoteBrowserTab,
+} from "../stores/workbenchStore";
 import { BrowserPane } from "./BrowserPane";
 import { usePaneWidth } from "./usePaneWidth";
 
@@ -35,8 +39,13 @@ interface ContentProps {
   activeWorkspaceId: string | null;
   activeWorkspaceName: string | null;
   onBrowserTitle: (id: number, title: string) => void;
+  onSyncBrowserTabs: (
+    tabs: RemoteBrowserTab[],
+    options?: { resetBindings?: boolean; focusActive?: boolean },
+  ) => void;
+  onNewBrowserTab: () => void;
   onInsertIntoChat: (payload: { text?: string; attachments?: PromptAttachment[] }) => void;
-  onSelectView: (view: InspectorView) => void;
+  onSelectView: (view: InspectorView, browserUrl?: string) => void;
   pendingPermissions: PendingPermissionRequest[];
   fileChanges: FileChangeRecord[];
   terminals: Record<string, TerminalLiveOutput>;
@@ -82,6 +91,10 @@ export function Inspector({
   }, [open]);
 
   const activeRef = useRef<HTMLDivElement>(null);
+  const closeRemoteTabRef = useRef<((browserTabId: string) => void) | null>(null);
+  const browserTabs = tabs.filter((t) => t.view === "browser");
+  const activeTab = tabs.find((t) => t.id === activeTabId) ?? null;
+  const isBrowserActive = open && activeTab?.view === "browser";
   const views = {
     launcher: { label: "新标签页", icon: null, badge: 0 },
     terminal: { label: "终端", icon: TerminalSquareIcon, badge: 0 },
@@ -90,6 +103,18 @@ export function Inspector({
     diffs: { label: "变更审查", icon: FileDiffIcon, badge: content.fileChanges.length },
     permissions: { label: "审批", icon: ShieldAlertIcon, badge: content.pendingPermissions.length },
   };
+
+  function handleCloseTab(id: number) {
+    const target = tabs.find((t) => t.id === id);
+    if (
+      target?.view === "browser" &&
+      target.browserTabId &&
+      browserTabs.length > 1
+    ) {
+      closeRemoteTabRef.current?.(target.browserTabId);
+    }
+    onCloseTab(id);
+  }
 
   useLayoutEffect(() => {
     if (open) activeRef.current?.scrollIntoView({ inline: "nearest", block: "nearest" });
@@ -150,7 +175,7 @@ export function Inspector({
                   <button
                     aria-label={`关闭${label}`}
                     className="inline-flex size-5 cursor-pointer items-center justify-center rounded text-oreo-tertiary hover:bg-oreo-subtle hover:text-foreground"
-                    onClick={() => onCloseTab(id)}
+                    onClick={() => handleCloseTab(id)}
                     type="button"
                   >
                     <XIcon className="size-3" />
@@ -189,14 +214,40 @@ export function Inspector({
         </Button>
       </div>
 
-      {tabs.map((tab) => (
-        <InspectorContent
-          key={tab.id}
-          active={open && tab.id === activeTabId}
-          item={tab}
-          {...content}
-        />
-      ))}
+      {tabs
+        .filter((tab) => tab.view !== "browser")
+        .map((tab) => (
+          <InspectorContent
+            key={tab.id}
+            active={open && tab.id === activeTabId}
+            item={tab}
+            {...content}
+          />
+        ))}
+
+      {browserTabs.length > 0 && (
+        <div
+          className={cn(
+            "min-h-0 flex-1 flex-col",
+            isBrowserActive ? "flex" : "hidden",
+          )}
+        >
+          <BrowserPane
+            active={isBrowserActive}
+            activeTab={activeTab?.view === "browser" ? activeTab : null}
+            browserTabCount={browserTabs.length}
+            workspaceId={content.activeWorkspaceId}
+            workspaceName={content.activeWorkspaceName}
+            onTitle={content.onBrowserTitle}
+            onSyncTabs={content.onSyncBrowserTabs}
+            onNewBrowserTab={content.onNewBrowserTab}
+            onInsertIntoChat={content.onInsertIntoChat}
+            registerCloseTab={(fn) => {
+              closeRemoteTabRef.current = fn;
+            }}
+          />
+        </div>
+      )}
     </aside>
   );
 }
@@ -204,10 +255,6 @@ export function Inspector({
 function InspectorContent({
   active,
   item,
-  activeWorkspaceId,
-  activeWorkspaceName,
-  onBrowserTitle,
-  onInsertIntoChat,
   onSelectView,
   pendingPermissions,
   fileChanges,
@@ -218,7 +265,6 @@ function InspectorContent({
 }: ContentProps & { active: boolean; item: InspectorTab }) {
   const { view: tab, focusId } = item;
   const [launcherQuery, setLauncherQuery] = useState("");
-  const [submittedUrl, setSubmittedUrl] = useState("");
   const terminalList = Object.values(terminals);
   const totalAdditions = fileChanges.reduce((acc, c) => acc + c.additions, 0);
   const totalDeletions = fileChanges.reduce((acc, c) => acc + c.deletions, 0);
@@ -232,8 +278,7 @@ function InspectorContent({
       /^(?:https?:\/\/|localhost(?:[:/]|$)|127\.|\[::1\])/i.test(raw) ||
       (/^(?:[\w-]+\.)+[a-z]{2,}(?:[:/?#]|$)/i.test(raw) &&
         !fileChanges.some((change) => change.filePath.toLowerCase().includes(raw.toLowerCase())));
-    if (isUrl) setSubmittedUrl(raw);
-    onSelectView(isUrl ? "browser" : "diffs");
+    onSelectView(isUrl ? "browser" : "diffs", isUrl ? raw : undefined);
   };
 
   const filteredFileChanges = !focusId && launcherQuery.trim()
@@ -424,16 +469,6 @@ function InspectorContent({
             })
           )}
         </div>
-      ) : tab === "browser" ? (
-        <BrowserPane
-          id={item.id}
-          active={active}
-          initialUrl={item.browserUrl ?? submittedUrl}
-          workspaceId={activeWorkspaceId}
-          workspaceName={activeWorkspaceName}
-          onTitle={onBrowserTitle}
-          onInsertIntoChat={onInsertIntoChat}
-        />
       ) : (
         <div className="flex flex-col gap-3 p-4">
           {pendingPermissions.length === 0 ? (

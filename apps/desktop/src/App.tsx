@@ -215,6 +215,8 @@ export function App() {
             activeWorkspaceId={wb.activeWorkspaceId}
             activeWorkspaceName={wb.activeWorkspace?.name ?? null}
             onBrowserTitle={wb.setBrowserTitle}
+            onSyncBrowserTabs={wb.syncBrowserTabs}
+            onNewBrowserTab={() => wb.openBrowserTab("")}
             onInsertIntoChat={handleInsertIntoChat}
             fileChanges={wb.activeSession?.fileChanges ?? []}
             activeTabId={wb.activeInspectorTabId}

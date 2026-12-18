@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PromptAttachment } from "@sololab/shared-types";
+import type { InspectorTab, RemoteBrowserTab } from "../stores/workbenchStore";
 import {
   attachBrowserStream,
   browserAddress,
@@ -28,14 +29,22 @@ import {
 import { isTauriRuntime } from "../bridge/tauriBridge";
 
 export interface BrowserProps {
-  id: number;
   active: boolean;
-  initialUrl: string;
+  activeTab: InspectorTab | null;
+  browserTabCount: number;
   workspaceId: string | null;
   workspaceName: string | null;
   onTitle: (id: number, title: string) => void;
+  onSyncTabs: (
+    tabs: RemoteBrowserTab[],
+    options?: { resetBindings?: boolean; focusActive?: boolean },
+  ) => void;
+  onNewBrowserTab: () => void;
   onInsertIntoChat: (payload: { text?: string; attachments?: PromptAttachment[] }) => void;
+  registerCloseTab: (fn: ((browserTabId: string) => void) | null) => void;
 }
+
+const STREAM_SLOT_ID = 0;
 
 export interface BrowserHistoryEntry {
   url: string;
@@ -88,9 +97,20 @@ function mouseButtonName(button: number): "left" | "middle" | "right" {
 }
 
 export function useBrowser(
-  { id, active, initialUrl, workspaceId, onTitle, onInsertIntoChat }: BrowserProps,
+  {
+    active,
+    activeTab,
+    browserTabCount,
+    workspaceId,
+    onTitle,
+    onSyncTabs,
+    onInsertIntoChat,
+    registerCloseTab,
+  }: BrowserProps,
   covered: boolean,
 ) {
+  const id = STREAM_SLOT_ID;
+  const initialUrlRef = useRef(activeTab?.browserUrl ?? "");
   const viewportHost = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const imeInput = useRef<HTMLTextAreaElement>(null);
@@ -105,6 +125,9 @@ export function useBrowser(
   const pendingMoveRef = useRef<{ x: number; y: number; modifiers: number } | null>(null);
   const consumedInitialUrlRef = useRef(false);
   const consoleSeqRef = useRef(0);
+  const prevSessionRef = useRef("");
+  const switchingTargetRef = useRef<string | null>(null);
+  const creatingForInspectorIdRef = useRef<number | null>(null);
 
   const [env, setEnv] = useState<AgentBrowserEnvStatus | null>(null);
   const [envLoading, setEnvLoading] = useState(true);
@@ -189,11 +212,11 @@ export function useBrowser(
       .catch(() => {});
   }, [refreshEnv]);
 
-  // Resolve workspace-shared session name (or isolated per-tab session).
+  // Resolve workspace-shared session name (or isolated session).
   useEffect(() => {
     if (!isTauriRuntime()) return;
     if (isolated) {
-      setSessionName(`sololab-iso-${id}`);
+      setSessionName("sololab-isolated");
       return;
     }
     let cancelled = false;
@@ -207,7 +230,7 @@ export function useBrowser(
     return () => {
       cancelled = true;
     };
-  }, [id, isolated, workspaceId]);
+  }, [isolated, workspaceId]);
 
   useEffect(() => {
     if (!notice) return;
@@ -298,10 +321,10 @@ export function useBrowser(
         : null;
 
     let normalizedInitial: string | null = null;
-    if (!consumedInitialUrlRef.current && initialUrl.trim()) {
+    if (!consumedInitialUrlRef.current && initialUrlRef.current.trim()) {
       consumedInitialUrlRef.current = true;
       try {
-        normalizedInitial = browserAddress(initialUrl);
+        normalizedInitial = browserAddress(initialUrlRef.current);
       } catch {
         normalizedInitial = null;
       }
@@ -320,7 +343,10 @@ export function useBrowser(
             .then((info) => {
               if (cancelled) return;
               if (info.title !== null) setTitle(info.title);
-              if (info.tabs) setTabs(info.tabs);
+              if (info.tabs) {
+                setTabs(info.tabs);
+                onSyncTabs(info.tabs);
+              }
             })
             .catch(() => {});
           break;
@@ -369,14 +395,19 @@ export function useBrowser(
             ].slice(0, 120);
           });
           if (
-            ["open", "navigate", "goto", "back", "forward", "reload", "tab"].includes(event.action)
+            ["open", "navigate", "goto", "back", "forward", "reload", "tab", "click"].includes(
+              event.action,
+            )
           ) {
             void runBrowserCommand(sessionName, { type: "getInfo" })
               .then((info) => {
                 if (cancelled) return;
                 if (info.url !== null) setUrl(info.url);
                 if (info.title !== null) setTitle(info.title);
-                if (info.tabs) setTabs(info.tabs);
+                if (info.tabs) {
+                  setTabs(info.tabs);
+                  onSyncTabs(info.tabs, { focusActive: event.action === "tab" });
+                }
               })
               .catch(() => {});
           }
@@ -405,6 +436,10 @@ export function useBrowser(
       }
     };
 
+    const sessionChanged =
+      prevSessionRef.current !== "" && prevSessionRef.current !== sessionName;
+    prevSessionRef.current = sessionName;
+
     attachBrowserStream(id, sessionName, normalizedInitial, initialViewport, handleEvent)
       .then((res) => {
         if (cancelled) return;
@@ -413,6 +448,7 @@ export function useBrowser(
         if (res.url) setUrl(res.url);
         if (res.title) setTitle(res.title);
         setTabs(res.tabs);
+        onSyncTabs(res.tabs, { resetBindings: sessionChanged, focusActive: true });
         setRecording(res.recording);
         setNetworkRoutes(res.routes);
         setHarRecording(res.harRecording);
@@ -433,7 +469,7 @@ export function useBrowser(
       }
       void detachBrowserStream(id).catch(() => {});
     };
-  }, [attachGeneration, drawFrame, envReady, id, initialUrl, sessionName]);
+  }, [attachGeneration, drawFrame, envReady, id, onSyncTabs, sessionName]);
 
   // Keep viewport synced with container size.
   useEffect(() => {
@@ -482,11 +518,11 @@ export function useBrowser(
         label = url;
       }
     }
-    onTitle(id, label);
+    if (activeTab) onTitle(activeTab.id, label);
     setHistory((items) =>
       [{ url, title: label }, ...items.filter((entry) => entry.url !== url)].slice(0, 80),
     );
-  }, [id, onTitle, title, url]);
+  }, [activeTab, onTitle, title, url]);
 
   const exec = useCallback(
     async (command: BrowserCommand) => {
@@ -495,7 +531,10 @@ export function useBrowser(
         const res = await runBrowserCommand(sessionName, command);
         if (res.url !== null) setUrl(res.url);
         if (res.title !== null) setTitle(res.title);
-        if (res.tabs !== null) setTabs(res.tabs);
+        if (res.tabs !== null) {
+          setTabs(res.tabs);
+          onSyncTabs(res.tabs);
+        }
         if (res.recording !== null) setRecording(res.recording);
         if (res.networkRoutes !== null) setNetworkRoutes(res.networkRoutes);
         if (res.harRecording !== null) setHarRecording(res.harRecording);
@@ -507,8 +546,67 @@ export function useBrowser(
         return null;
       }
     },
-    [sessionName],
+    [onSyncTabs, sessionName],
   );
+
+  // Register remote Chrome tab close handler for Inspector top bar `×` buttons.
+  useEffect(() => {
+    if (!connected || !sessionName) {
+      registerCloseTab(null);
+      return;
+    }
+    registerCloseTab((browserTabId: string) => {
+      void exec({ type: "closeTab", target: browserTabId });
+    });
+    return () => registerCloseTab(null);
+  }, [connected, exec, registerCloseTab, sessionName]);
+
+  // Keep Inspector top-bar browser tabs 1:1 synced with agent-browser Chrome tabs.
+  useEffect(() => {
+    if (!connected || !activeTab || !sessionName) return;
+
+    // Case 1: User selected a top-bar browser tab bound to a different Chrome tab -> switch.
+    if (activeTab.browserTabId) {
+      const activeRemote = tabs.find((t) => t.active)?.id;
+      if (
+        activeRemote &&
+        activeTab.browserTabId !== activeRemote &&
+        switchingTargetRef.current !== activeTab.browserTabId
+      ) {
+        const target = activeTab.browserTabId;
+        switchingTargetRef.current = target;
+        void exec({ type: "switchTab", target }).finally(() => {
+          if (switchingTargetRef.current === target) {
+            switchingTargetRef.current = null;
+          }
+        });
+      }
+      return;
+    }
+
+    // Case 2: Newly created additional browser tab (not yet bound) -> open new Chrome tab.
+    if (
+      browserTabCount > 1 &&
+      tabs.length > 0 &&
+      creatingForInspectorIdRef.current !== activeTab.id
+    ) {
+      const targetInspectorId = activeTab.id;
+      creatingForInspectorIdRef.current = targetInspectorId;
+      let targetUrl: string | undefined;
+      if (activeTab.browserUrl?.trim()) {
+        try {
+          targetUrl = browserAddress(activeTab.browserUrl);
+        } catch {
+          targetUrl = undefined;
+        }
+      }
+      void exec({ type: "newTab", url: targetUrl }).finally(() => {
+        if (creatingForInspectorIdRef.current === targetInspectorId) {
+          creatingForInspectorIdRef.current = null;
+        }
+      });
+    }
+  }, [activeTab, browserTabCount, connected, exec, sessionName, tabs]);
 
   const navigate = useCallback(
     async (input: string) => {
@@ -528,7 +626,10 @@ export function useBrowser(
         const res = await runBrowserCommand(sessionName, { type: "navigate", url: target });
         if (res.url) setUrl(res.url);
         if (res.title !== null) setTitle(res.title);
-        if (res.tabs) setTabs(res.tabs);
+        if (res.tabs) {
+          setTabs(res.tabs);
+          onSyncTabs(res.tabs);
+        }
         if (!connected) setAttachGeneration((n) => n + 1);
       } catch (reason) {
         setError(String(reason));
@@ -536,7 +637,7 @@ export function useBrowser(
         setLoading(false);
       }
     },
-    [connected, sessionName],
+    [connected, onSyncTabs, sessionName],
   );
 
   const install = useCallback(async (installChrome: boolean) => {

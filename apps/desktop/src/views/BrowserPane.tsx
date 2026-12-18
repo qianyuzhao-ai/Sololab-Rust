@@ -86,19 +86,6 @@ function Tool({
   );
 }
 
-function tabDisplayTitle(tab: { label: string | null; title: string; url: string; id: string }) {
-  if (tab.label) return tab.label;
-  if (tab.title.trim()) return tab.title.trim();
-  if (/^https?:\/\//i.test(tab.url)) {
-    try {
-      return new URL(tab.url).hostname;
-    } catch {
-      return tab.url;
-    }
-  }
-  return tab.url && tab.url !== "about:blank" ? tab.url : "新标签页";
-}
-
 export function BrowserPane(props: BrowserProps) {
   const [menu, setMenu] = useState(false);
   const [list, setList] = useState<"bookmarks" | "history">("bookmarks");
@@ -143,11 +130,14 @@ export function BrowserPane(props: BrowserProps) {
         event.preventDefault();
         setMenu(false);
         setFinding(true);
+      } else if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "t") {
+        event.preventDefault();
+        props.onNewBrowserTab();
       }
     };
     window.addEventListener("keydown", shortcut, true);
     return () => window.removeEventListener("keydown", shortcut, true);
-  }, [props.active, envReady, displayUrl, connecting, connected]);
+  }, [props.active, props.onNewBrowserTab, envReady, displayUrl, connecting, connected]);
 
   function bookmark(entry: Bookmark) {
     const items = readBookmarks();
@@ -178,14 +168,18 @@ export function BrowserPane(props: BrowserProps) {
   }
 
   const sessionScopeLabel = browser.isolated
-    ? "独立会话"
+    ? "独立隔离会话"
     : props.workspaceName
-      ? `共享 · ${props.workspaceName}`
-      : "共享 · 默认";
+      ? `工作区共享 · ${props.workspaceName}`
+      : "工作区共享 · 默认";
+
+  const statusTooltip = browser.activeAgentAction
+    ? `Agent 正在执行 ${browser.activeAgentAction}（点击查看操作流）`
+    : `${sessionScopeLabel}${browser.sessionName ? `\nAGENT_BROWSER_SESSION=${browser.sessionName}（点击复制）` : ""}`;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col text-xs">
-      {/* Navigation toolbar */}
+      {/* Unified navigation, address bar, status globe & quick tools */}
       <form
         className="flex shrink-0 items-center gap-0.5 border-b border-oreo-border-subtle px-2 py-2"
         onSubmit={(event) => {
@@ -221,13 +215,55 @@ export function BrowserPane(props: BrowserProps) {
             else void browser.exec({ type: "reload" });
           }}
         />
-        <div className="mx-1 flex h-7 min-w-0 flex-1 items-center gap-1.5 rounded-lg border border-oreo-border-subtle bg-oreo-elevated pl-2 focus-within:border-oreo-border-focus">
-          <GlobeIcon
-            className={cn(
-              "size-3.5 shrink-0 text-oreo-tertiary",
-              (browser.loading || connecting) && !browser.error && "animate-pulse",
+
+        <div className="mx-1 flex h-7 min-w-0 flex-1 items-center gap-1.5 rounded-lg border border-oreo-border-subtle bg-oreo-elevated pl-1.5 focus-within:border-oreo-border-focus">
+          <button
+            type="button"
+            title={statusTooltip}
+            aria-label={browser.activeAgentAction ? `Agent 正在执行 ${browser.activeAgentAction}` : sessionScopeLabel}
+            className="relative inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded text-oreo-tertiary transition-colors hover:bg-oreo-hover hover:text-foreground"
+            onClick={async () => {
+              if (browser.activeAgentAction) {
+                setMenu(false);
+                setDrawerTab("activity");
+                setDrawerOpen(true);
+                return;
+              }
+              if (!browser.sessionName) return;
+              try {
+                await navigator.clipboard.writeText(browser.sessionName);
+                browser.setNotice(`已复制会话名：${browser.sessionName}`);
+              } catch {
+                browser.setNotice(browser.sessionName);
+              }
+            }}
+          >
+            {browser.activeAgentAction ? (
+              <BotIcon className="size-3.5 animate-pulse text-status-info" strokeWidth={1.9} />
+            ) : (
+              <>
+                <GlobeIcon
+                  className={cn(
+                    "size-3.5",
+                    (browser.loading || connecting) && !browser.error && "animate-pulse",
+                  )}
+                  strokeWidth={1.8}
+                />
+                {envReady && (
+                  <span
+                    className={cn(
+                      "absolute right-0 bottom-0 size-1.5 rounded-full ring-1 ring-oreo-elevated",
+                      connected
+                        ? "bg-status-success"
+                        : connecting
+                          ? "animate-pulse bg-status-warning"
+                          : "bg-oreo-tertiary",
+                    )}
+                  />
+                )}
+              </>
             )}
-          />
+          </button>
           <input
             ref={address}
             aria-label="浏览器地址栏"
@@ -261,113 +297,15 @@ export function BrowserPane(props: BrowserProps) {
             onClick={() => bookmark({ url: displayUrl, title })}
           />
         </div>
-        <Tool
-          icon={menu ? XIcon : MoreHorizontalIcon}
-          label={menu ? "返回网页" : "浏览器菜单"}
-          selected={menu}
-          disabled={!envReady}
-          onClick={() => {
-            setMenu(!menu);
-            setFinding(false);
-          }}
-        />
-      </form>
 
-      {/* Chrome tab strip & agent-browser session status */}
-      {envReady && !menu && (
-        <div className="flex h-8 shrink-0 items-center justify-between gap-2 border-b border-oreo-border-subtle bg-oreo-base px-2">
-          <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
-            {browser.tabs.map((tab) => (
-              <div
-                key={tab.id}
-                className={cn(
-                  "inline-flex h-6 max-w-36 shrink-0 items-center rounded border pr-0.5 text-[11px] transition-colors",
-                  tab.active
-                    ? "border-oreo-border-subtle bg-oreo-elevated text-foreground"
-                    : "border-transparent text-oreo-secondary hover:bg-oreo-hover hover:text-foreground",
-                )}
-              >
-                <button
-                  type="button"
-                  title={tab.url || tab.id}
-                  className="min-w-0 truncate px-2 py-0.5 text-left"
-                  onClick={() => void browser.exec({ type: "switchTab", target: tab.id })}
-                >
-                  {tabDisplayTitle(tab)}
-                </button>
-                {browser.tabs.length > 1 && (
-                  <button
-                    type="button"
-                    aria-label={`关闭标签页 ${tabDisplayTitle(tab)}`}
-                    className="inline-flex size-4 shrink-0 items-center justify-center rounded text-oreo-tertiary hover:bg-oreo-subtle hover:text-foreground"
-                    onClick={() => void browser.exec({ type: "closeTab", target: tab.id })}
-                  >
-                    <XIcon className="size-2.5" />
-                  </button>
-                )}
-              </div>
-            ))}
-            <button
-              type="button"
-              aria-label="新建浏览器标签页"
-              title="新建浏览器标签页"
-              disabled={!connected}
-              className="inline-flex size-6 shrink-0 items-center justify-center rounded text-oreo-secondary hover:bg-oreo-hover hover:text-foreground disabled:opacity-40"
-              onClick={() => void browser.exec({ type: "newTab" })}
-            >
-              <PlusIcon className="size-3" />
-            </button>
-          </div>
-
-          <div className="flex shrink-0 items-center gap-1">
-            {browser.activeAgentAction ? (
-              <button
-                type="button"
-                className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-oreo-elevated px-2 py-0.5 font-mono text-[10.5px] text-foreground"
-                title={`Agent 正在执行 ${browser.activeAgentAction}（点击查看操作流）`}
-                onClick={() => {
-                  setDrawerTab("activity");
-                  setDrawerOpen(true);
-                }}
-              >
-                <BotIcon className="size-3 animate-pulse text-status-info" />
-                {browser.activeAgentAction}
-              </button>
-            ) : (
-              <button
-                type="button"
-                title={`AGENT_BROWSER_SESSION=${browser.sessionName}（点击复制）`}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-1.5 py-0.5 text-[11px] text-oreo-secondary transition-colors hover:bg-oreo-hover hover:text-foreground"
-                onClick={async () => {
-                  if (!browser.sessionName) return;
-                  try {
-                    await navigator.clipboard.writeText(browser.sessionName);
-                    browser.setNotice(`已复制会话名：${browser.sessionName}`);
-                  } catch {
-                    browser.setNotice(browser.sessionName);
-                  }
-                }}
-              >
-                <span
-                  className={cn(
-                    "size-1.5 rounded-full",
-                    connected
-                      ? "bg-status-success"
-                      : connecting
-                        ? "animate-pulse bg-status-warning"
-                        : "bg-oreo-tertiary",
-                  )}
-                />
-                <span className="max-w-24 truncate">{sessionScopeLabel}</span>
-              </button>
-            )}
-
+        {envReady && (
+          <div className="flex shrink-0 items-center gap-0.5">
             <button
               type="button"
               aria-label="截图插入对话"
               title="截图插入对话（按住 Shift 截取整页）"
               disabled={!connected || browser.capturingScreenshot}
-              className="inline-flex size-6 cursor-pointer items-center justify-center rounded text-oreo-secondary hover:bg-oreo-hover hover:text-foreground disabled:opacity-40"
+              className="inline-flex size-6 cursor-pointer items-center justify-center rounded-md text-oreo-secondary hover:bg-oreo-hover hover:text-foreground disabled:opacity-40"
               onClick={(event) => void browser.captureScreenshotToChat(event.shiftKey)}
             >
               {browser.capturingScreenshot ? (
@@ -382,7 +320,7 @@ export function BrowserPane(props: BrowserProps) {
               aria-label="页面快照插入对话"
               title="抓取页面快照 (@ref) 插入对话"
               disabled={!connected || browser.snapshotLoading}
-              className="inline-flex size-6 cursor-pointer items-center justify-center rounded text-oreo-secondary hover:bg-oreo-hover hover:text-foreground disabled:opacity-40"
+              className="inline-flex size-6 cursor-pointer items-center justify-center rounded-md text-oreo-secondary hover:bg-oreo-hover hover:text-foreground disabled:opacity-40"
               onClick={() => void browser.sendSnapshotToChat()}
             >
               <ScanTextIcon className="size-3.5" strokeWidth={1.8} />
@@ -400,7 +338,7 @@ export function BrowserPane(props: BrowserProps) {
               }
               disabled={!connected || browser.recordingBusy}
               className={cn(
-                "inline-flex size-6 cursor-pointer items-center justify-center rounded transition-colors disabled:opacity-40",
+                "inline-flex size-6 cursor-pointer items-center justify-center rounded-md transition-colors disabled:opacity-40",
                 browser.recording.active
                   ? "bg-status-error/15 text-status-error hover:bg-status-error/25"
                   : "text-oreo-secondary hover:bg-oreo-hover hover:text-foreground",
@@ -417,15 +355,18 @@ export function BrowserPane(props: BrowserProps) {
             <button
               type="button"
               aria-label={drawerOpen ? "收起调试抽屉" : "展开调试抽屉"}
-              title={drawerOpen ? "收起调试抽屉" : "展开操作流 / 控制台 / 快照 / 诊断"}
+              title={drawerOpen ? "收起调试抽屉" : "展开操作流 / 控制台 / 快照 / 网络 / 对比 / 诊断"}
               disabled={!connected}
               className={cn(
-                "relative inline-flex size-6 cursor-pointer items-center justify-center rounded transition-colors disabled:opacity-40",
+                "relative inline-flex size-6 cursor-pointer items-center justify-center rounded-md transition-colors disabled:opacity-40",
                 drawerOpen
                   ? "bg-oreo-elevated text-foreground"
                   : "text-oreo-secondary hover:bg-oreo-hover hover:text-foreground",
               )}
-              onClick={() => setDrawerOpen((v) => !v)}
+              onClick={() => {
+                setMenu(false);
+                setDrawerOpen((v) => !v);
+              }}
             >
               {drawerOpen ? (
                 <PanelBottomCloseIcon className="size-3.5" strokeWidth={1.8} />
@@ -437,8 +378,19 @@ export function BrowserPane(props: BrowserProps) {
               )}
             </button>
           </div>
-        </div>
-      )}
+        )}
+
+        <Tool
+          icon={menu ? XIcon : MoreHorizontalIcon}
+          label={menu ? "返回网页" : "浏览器菜单"}
+          selected={menu}
+          disabled={!envReady}
+          onClick={() => {
+            setMenu(!menu);
+            setFinding(false);
+          }}
+        />
+      </form>
 
       {/* Find bar */}
       {finding && (
