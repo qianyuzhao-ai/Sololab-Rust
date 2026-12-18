@@ -1,4 +1,3 @@
-pub mod notes;
 pub mod store;
 pub use store::*;
 

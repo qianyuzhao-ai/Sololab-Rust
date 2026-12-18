@@ -1,4 +1,3 @@
-import { SidebarPanel } from "./SidebarPanel";
 import { useEffect, useState } from "react";
 import {
   Archive,
@@ -13,13 +12,16 @@ import {
   Plus,
   RefreshCw,
   Scissors,
+  Search,
   Stethoscope,
   Sun,
+  X,
 } from "lucide-react";
 import {
   ActionMenu,
   Button,
   CliBrandLogo,
+  ScrollShadow,
   buildModelMenu,
   cn,
   matchesKey,
@@ -150,63 +152,111 @@ export function SettingsSidebar({
   );
 
   return (
-    <SidebarPanel
-      onBack={onBack}
-      search={search}
-      searchLabel="搜索设置"
-      onSearch={setSearch}
-      onSearchKeyDown={(event) => {
-        if (matchesKey("openSetting", event) && matches[0]) {
-          event.preventDefault();
-          onSelectTab(matches[0].id);
-        }
-      }}
-    >
-      <nav aria-label="设置导航" className="flex flex-col gap-0.5">
-        {matches.map(({ id, label, group, icon: Icon }, index) => {
-          const showGroup = matches[index - 1]?.group !== group;
-          const active = tab === id;
-          return (
-            <div key={id}>
-              {showGroup && (
-                <div
+    <div className="-mr-3 flex min-h-0 flex-1 flex-col overflow-hidden">
+      <div className="mb-1 h-7 shrink-0" data-tauri-drag-region />
+
+      <div className="mr-3 flex shrink-0 flex-col gap-3">
+        <button
+          type="button"
+          onClick={onBack}
+          className="flex h-[34px] w-full cursor-pointer items-center gap-[9px] rounded-lg px-2.5 text-[13.5px] font-medium text-foreground transition-colors hover:bg-oreo-hover focus-visible:bg-oreo-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20"
+        >
+          <ArrowLeft
+            className="size-[15px] shrink-0 text-oreo-secondary"
+            strokeWidth={1.85}
+            aria-hidden="true"
+          />
+          <span>返回应用</span>
+        </button>
+
+        <label className="flex h-[34px] items-center gap-2 rounded-full border border-oreo-border bg-oreo-surface/65 px-3 transition-colors focus-within:border-oreo-border-focus/50 focus-within:bg-oreo-surface">
+          <Search
+            className="size-[15px] shrink-0 text-oreo-tertiary"
+            strokeWidth={1.75}
+            aria-hidden="true"
+          />
+          <input
+            aria-label="搜索设置"
+            placeholder="搜索"
+            className="min-w-0 flex-1 bg-transparent text-[13px] text-foreground placeholder:text-oreo-tertiary outline-none"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing) return;
+              if (e.key === "Escape" && search) {
+                e.preventDefault();
+                setSearch("");
+                return;
+              }
+              if (matchesKey("openSetting", e) && matches[0]) {
+                e.preventDefault();
+                onSelectTab(matches[0].id);
+              }
+            }}
+          />
+          {search && (
+            <button
+              type="button"
+              aria-label="清空搜索"
+              onClick={() => setSearch("")}
+              className="inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-full text-oreo-tertiary hover:bg-oreo-subtle hover:text-foreground"
+            >
+              <X className="size-3" strokeWidth={2} />
+            </button>
+          )}
+        </label>
+      </div>
+
+      <ScrollShadow
+        className="sl-code-scroll mt-3 flex-1 pr-3"
+        contentClassName="flex flex-col pb-2"
+      >
+        <nav aria-label="设置导航" className="flex flex-col gap-0.5">
+          {matches.map(({ id, label, group, icon: Icon }, index) => {
+            const showGroup = matches[index - 1]?.group !== group;
+            const active = tab === id;
+            return (
+              <div key={id}>
+                {showGroup && (
+                  <div
+                    className={cn(
+                      "px-2.5 text-xs font-medium text-oreo-tertiary",
+                      index === 0 ? "mt-1 mb-1.5" : "mt-5 mb-1.5",
+                    )}
+                  >
+                    {group}
+                  </div>
+                )}
+                <button
+                  type="button"
+                  aria-current={active ? "page" : undefined}
+                  onClick={() => onSelectTab(id)}
                   className={cn(
-                    "px-2.5 text-xs font-medium text-oreo-tertiary",
-                    index === 0 ? "mt-1 mb-1.5" : "mt-5 mb-1.5",
+                    "flex h-[34px] w-full cursor-pointer items-center gap-[9px] rounded-lg px-2.5 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20",
+                    active
+                      ? "bg-oreo-subtle font-medium text-foreground"
+                      : "text-oreo-secondary hover:bg-oreo-hover hover:text-foreground",
                   )}
                 >
-                  {group}
-                </div>
-              )}
-              <button
-                type="button"
-                aria-current={active ? "page" : undefined}
-                onClick={() => onSelectTab(id)}
-                className={cn(
-                  "flex h-[34px] w-full cursor-pointer items-center gap-[9px] rounded-lg px-2.5 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20",
-                  active
-                    ? "bg-oreo-subtle font-medium text-foreground"
-                    : "text-oreo-secondary hover:bg-oreo-hover hover:text-foreground",
-                )}
-              >
-                <Icon
-                  className={cn(
-                    "size-[15px] shrink-0",
-                    active ? "text-foreground" : "text-oreo-secondary",
-                  )}
-                  strokeWidth={1.75}
-                  aria-hidden="true"
-                />
-                <span className="truncate">{label}</span>
-              </button>
-            </div>
-          );
-        })}
-        {!matches.length && (
-          <p className="px-2.5 py-3 text-xs text-oreo-tertiary">未找到设置</p>
-        )}
-      </nav>
-    </SidebarPanel>
+                  <Icon
+                    className={cn(
+                      "size-[15px] shrink-0",
+                      active ? "text-foreground" : "text-oreo-secondary",
+                    )}
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                  <span className="truncate">{label}</span>
+                </button>
+              </div>
+            );
+          })}
+          {!matches.length && (
+            <p className="px-2.5 py-3 text-xs text-oreo-tertiary">未找到设置</p>
+          )}
+        </nav>
+      </ScrollShadow>
+    </div>
   );
 }
 

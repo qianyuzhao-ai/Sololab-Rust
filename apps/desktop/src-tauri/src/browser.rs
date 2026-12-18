@@ -1271,7 +1271,24 @@ pub async fn browser_input(
 
 #[cfg(target_os = "macos")]
 fn pick_pdf_path(window: &tauri::Window) -> Result<Option<PathBuf>, String> {
-    crate::save_file::pick_path(window, "page.pdf".into())
+    let (tx, rx) = std::sync::mpsc::channel();
+    window
+        .run_on_main_thread(move || {
+            use objc2_app_kit::{NSModalResponseOK, NSSavePanel};
+            use objc2_foundation::{MainThreadMarker, NSString};
+            let picked = MainThreadMarker::new().and_then(|mtm| {
+                let panel = NSSavePanel::savePanel(mtm);
+                panel.setNameFieldStringValue(&NSString::from_str("page.pdf"));
+                if panel.runModal() == NSModalResponseOK {
+                    panel.URL().and_then(|u| u.to_file_path())
+                } else {
+                    None
+                }
+            });
+            let _ = tx.send(picked);
+        })
+        .map_err(|e| e.to_string())?;
+    rx.recv().map_err(|_| "保存对话框已取消".to_string())
 }
 
 #[cfg(not(target_os = "macos"))]

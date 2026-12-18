@@ -1,5 +1,5 @@
 import { listen } from "@tauri-apps/api/event";
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { PromptAttachment } from "@sololab/shared-types";
 import { matchesKey, NativeMenuContext } from "@sololab/ui";
 import {
@@ -18,18 +18,12 @@ import {
   type ScreenshotEvent,
 } from "./bridge/screenshot";
 import { Startup } from "./views/Startup";
-import { useNotes } from "./stores/useNotes";
-import { NotesSidebar } from "./views/NotesSidebar";
 import { Sidebar } from "./views/Sidebar";
 import { SessionStage } from "./views/SessionStage";
 import { Inspector } from "./views/Inspector";
 import { DoctorModal } from "./views/DoctorModal";
 
-const NotesView = lazy(() => import("./views/NotesView"));
-
 export function App() {
-  const [notesOpen, setNotesOpen] = useState(false);
-
   const wb = useWorkbenchController(tauriBridge);
   const [menuStyle, setMenuStyle] = useState(readMenuStyle);
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -55,11 +49,10 @@ export function App() {
     : undefined;
 
   const [settings, setSettings] = useState<SettingsTab | null>(null);
-  const notes = useNotes(notesOpen && !settings);
   const toggleInspectorRef = useRef<() => void>(() => {});
   toggleInspectorRef.current = () => wb.setInspectorOpen(!wb.inspectorOpen);
   useEffect(() => {
-    if (wb.startup || settings || notesOpen) return;
+    if (wb.startup || settings) return;
     function onKeyDown(event: KeyboardEvent) {
       if (
         event.isComposing ||
@@ -81,7 +74,7 @@ export function App() {
     }
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [wb.startup, settings, notesOpen]);
+  }, [wb.startup, settings]);
   const [settingsNavTick, setSettingsNavTick] = useState(0);
   function openSettings(tab: SettingsTab) {
     setSettings(tab);
@@ -146,10 +139,7 @@ export function App() {
     const ws = path
       ? await wb.addWorkspaceByPath(path)
       : await wb.pickAndAddWorkspace();
-    if (ws) {
-      setNotesOpen(false);
-      wb.newChat(ws.id);
-    }
+    if (ws) wb.newChat(ws.id);
     return ws;
   }
 
@@ -161,20 +151,19 @@ export function App() {
     >
       <div
         className="sl-workbench flex h-full w-full overflow-hidden text-foreground"
-        data-sidebar-open={sidebarOpen || !!settings || notesOpen}
+        data-sidebar-open={sidebarOpen || !!settings}
       >
         <Sidebar
           inspectorOpen={wb.inspectorOpen}
           activeSessionId={wb.activeSessionId}
-          onOpenNotes={() => setNotesOpen(true)}
           onAddWorkspacePath={openProject}
-          onCreateSession={(id) => { setNotesOpen(false); wb.newChat(id); }}
+          onCreateSession={(id) => wb.newChat(id)}
           onRefresh={wb.refreshSessions}
           syncing={wb.syncing}
           syncError={wb.syncError}
           onSettings={() => openSettings("appearance")}
           onScreenshot={supportsScreenshot ? handleScreenshot : undefined}
-          panelNav={
+          settingsNav={
             settings ? (
               <SettingsSidebar
                 tab={settings}
@@ -182,8 +171,6 @@ export function App() {
                 onBack={() => setSettings(null)}
                 agents={wb.agents}
               />
-            ) : notesOpen ? (
-              <NotesSidebar notes={notes} onBack={() => setNotesOpen(false)} />
             ) : undefined
           }
           onPickWorkspace={() => void openProject()}
@@ -193,12 +180,12 @@ export function App() {
           onRequestRemoveWorkspace={(ws) =>
             setProjectDialog({ mode: "remove", workspaceId: ws.id })
           }
-          onSelectSession={(id) => { setNotesOpen(false); wb.selectSession(id); }}
+          onSelectSession={wb.selectSession}
           onRenameSession={setRenaming}
-          onStartNewChat={() => { setNotesOpen(false); wb.newChat(null); }}
-          onOpenBrowser={() => { setNotesOpen(false); wb.openBrowserInInspector(); }}
+          onStartNewChat={() => wb.newChat(null)}
+          onOpenBrowser={wb.openBrowserInInspector}
           onToggleOpen={() => setSidebarOpen((v) => !v)}
-          open={sidebarOpen || !!settings || notesOpen}
+          open={sidebarOpen || !!settings}
           sessions={wb.orderedSessions}
           archivedSessions={wb.archivedSessions}
           archiveBusy={wb.archiveBusy}
@@ -206,22 +193,11 @@ export function App() {
           workspaces={wb.workspaces}
         />
 
-        {notesOpen && (
-          <div hidden={!!settings} className="min-w-0 flex-1 bg-oreo-base">
-            <Suspense fallback={<p className="p-12 text-sm text-oreo-secondary">正在打开笔记…</p>}>
-              <NotesView
-                notes={notes}
-                theme={wb.theme}
-                onSearch={() => document.getElementById("note-search")?.focus()}
-              />
-            </Suspense>
-          </div>
-        )}
         <div
-          hidden={!!settings || notesOpen}
-          inert={!!settings || notesOpen}
+          hidden={!!settings}
+          inert={!!settings}
           className={
-            settings || notesOpen
+            settings
               ? "sl-workarea hidden min-w-0 flex-1"
               : "sl-workarea flex min-w-0 flex-1"
           }

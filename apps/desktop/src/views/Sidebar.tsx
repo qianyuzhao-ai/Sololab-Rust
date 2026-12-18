@@ -19,7 +19,6 @@ import {
   FolderPlusIcon,
   GlobeIcon,
   MoreHorizontalIcon,
-  NotebookPenIcon,
   PanelLeftCloseIcon,
   PanelLeftOpenIcon,
   PinIcon,
@@ -67,7 +66,6 @@ export interface SidebarProps {
   onArchive: (ids: string[]) => void;
   activeSessionId: string | null;
   onStartNewChat: () => void;
-  onOpenNotes: () => void;
   onOpenBrowser: () => void;
   onPickWorkspace: () => void;
   onAddWorkspacePath: (path: string) => Promise<unknown>;
@@ -81,7 +79,7 @@ export interface SidebarProps {
   syncError: string;
   onSettings: () => void;
   onScreenshot?: () => void;
-  panelNav?: ReactNode;
+  settingsNav?: ReactNode;
 }
 
 const PINS_KEY = "sololab-sidebar-pins";
@@ -152,7 +150,6 @@ export function Sidebar({
   onArchive,
   activeSessionId,
   onStartNewChat,
-  onOpenNotes,
   onOpenBrowser,
   onPickWorkspace,
   onAddWorkspacePath,
@@ -166,7 +163,7 @@ export function Sidebar({
   syncError,
   onSettings,
   onScreenshot,
-  panelNav,
+  settingsNav,
 }: SidebarProps) {
   const shortcutKeys = useSyncExternalStore(subscribeKeys, getKeys);
   const [showPathInput, setShowPathInput] = useState(false);
@@ -190,10 +187,10 @@ export function Sidebar({
     };
   }, []);
 
-  const inPanel = Boolean(panelNav);
+  const inSettings = Boolean(settingsNav);
   useEffect(() => {
-    if (inPanel) setContext(null);
-  }, [inPanel]);
+    if (inSettings) setContext(null);
+  }, [inSettings]);
 
   const contextProject =
     context?.kind === "project" &&
@@ -506,7 +503,7 @@ export function Sidebar({
 
   return (
     <>
-      {!inPanel && (
+      {!inSettings && (
         <Button
           aria-label={open ? "收起左侧栏" : "展开左侧栏"}
           aria-expanded={open}
@@ -527,13 +524,13 @@ export function Sidebar({
         style={{ "--sidebar-width": `${width}px` } as CSSProperties}
         className="sl-sidebar relative flex h-full shrink-0 flex-col justify-between border-r border-oreo-border-subtle bg-oreo-elevated px-3 pt-2 pb-3 select-none"
       >
-        {panelNav}
+        {settingsNav}
         <div
-          hidden={inPanel}
-          inert={inPanel}
+          hidden={inSettings}
+          inert={inSettings}
           className={cn(
             "-mr-3 min-h-0 flex-1 flex-col gap-4 overflow-hidden",
-            inPanel ? "hidden" : "flex",
+            inSettings ? "hidden" : "flex",
           )}
         >
           <div className="mb-1 h-7 shrink-0" data-tauri-drag-region />
@@ -550,14 +547,6 @@ export function Sidebar({
                 <SquarePenIcon className="size-[15px]" strokeWidth={1.75} />
                 <span>新聊天</span>
               </span>
-            </button>
-            <button
-              type="button"
-              onClick={onOpenNotes}
-              className="flex h-[34px] w-full cursor-pointer items-center gap-[9px] rounded-oreo-control px-2.5 text-[13px] font-medium hover:bg-oreo-hover focus-visible:bg-oreo-hover"
-            >
-              <NotebookPenIcon className="size-[15px]" strokeWidth={1.75} />
-              笔记
             </button>
             <button
               type="button"
@@ -715,7 +704,7 @@ export function Sidebar({
             </section>
           </ScrollShadow>
         </div>
-        {!inPanel && (
+        {!inSettings && (
           <div className="mt-3 flex shrink-0 items-center gap-1">
             <Button
               type="button"
@@ -748,7 +737,7 @@ export function Sidebar({
         )}
         {handle}
       </aside>
-      {open && !inPanel && context && (contextProject || contextSession) && (
+      {open && !inSettings && context && (contextProject || contextSession) && (
         <DropdownMenu
           key={context.kind + context.id}
           modal={false}

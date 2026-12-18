@@ -4,7 +4,6 @@ pub mod commands;
 mod fullscreen;
 mod message_image;
 mod project_context;
-mod save_file;
 #[cfg(target_os = "macos")]
 mod screenshot;
 mod terminal;
@@ -133,10 +132,6 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            commands::list_notes,
-            commands::save_note,
-            commands::purge_note,
-            save_file::export_note_markdown,
             #[cfg(target_os = "macos")]
             commands::title_bar_double_click,
             #[cfg(target_os = "macos")]
