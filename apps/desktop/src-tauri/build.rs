@@ -42,6 +42,7 @@ fn build_macos() {
             "screenshot/ScreenshotOverlay.swift",
             "screenshot/ScreenshotAnnotations.swift",
             "screenshot/ScreenshotPin.swift",
+            "screenshot/ScreenshotTranslate.swift",
             "-o",
             &format!("{out}/libSoloVoice.a")
         ])

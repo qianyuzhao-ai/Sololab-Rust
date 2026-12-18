@@ -11,6 +11,7 @@ import {
   Moon,
   Plus,
   RefreshCw,
+  Scissors,
   Search,
   Stethoscope,
   Sun,
@@ -31,6 +32,7 @@ import type {
   ThemePreference,
 } from "@sololab/shared-types";
 import type { MenuStyle } from "../bridge/menu";
+import { supportsScreenshot } from "../bridge/screenshot";
 import { supportsVoice } from "../bridge/voice";
 import type { ChatOptions } from "../stores/useChatOptions";
 import {
@@ -38,6 +40,7 @@ import {
   type ArchivedSessionsProps,
 } from "./ArchivedSessions";
 import { ShortcutSettings } from "./ShortcutSettings";
+import { ScreenshotSettings } from "./ScreenshotSettings";
 import { UsageSettings } from "./usage/UsageSettings";
 import { VoiceSettings } from "./VoiceSettings";
 
@@ -47,6 +50,7 @@ export type SettingsTab =
   | "archive"
   | "usage"
   | "voice"
+  | "screenshot"
   | "shortcuts";
 
 const themes = [
@@ -101,6 +105,18 @@ function getSettingsNav(agents: AgentHealthStatus[]) {
             description: "用麦克风把语音转成文字，确认后自行发送。",
             icon: Mic,
             keywords: "听写 Gemini Google API Key 麦克风 快捷键",
+          },
+        ] as const)
+      : []),
+    ...(supportsScreenshot
+      ? ([
+          {
+            id: "screenshot",
+            group: "工作区",
+            label: "截屏",
+            description: "配置截图翻译所用的视觉模型、目标语言及录屏权限。",
+            icon: Scissors,
+            keywords: "截屏 截图 翻译 视觉模型 DeepSeek Flash OCR API Key 快捷键",
           },
         ] as const)
       : []),
@@ -246,6 +262,7 @@ export function SettingsSidebar({
 
 export interface SettingsContentProps {
   tab: SettingsTab;
+  onSelectTab: (tab: SettingsTab) => void;
   navTick: number;
   archive: ArchivedSessionsProps;
   menuStyle: MenuStyle;
@@ -260,6 +277,7 @@ export interface SettingsContentProps {
 
 export function SettingsContent({
   tab,
+  onSelectTab,
   navTick,
   archive,
   menuStyle,
@@ -374,6 +392,10 @@ export function SettingsContent({
               <ShortcutSettings />
             ) : tab === "voice" ? (
               <VoiceSettings />
+            ) : tab === "screenshot" ? (
+              <ScreenshotSettings
+                onOpenShortcuts={() => onSelectTab("shortcuts")}
+              />
             ) : tab === "archive" ? (
               <ArchivedSessions {...archive} />
             ) : tab === "appearance" ? (

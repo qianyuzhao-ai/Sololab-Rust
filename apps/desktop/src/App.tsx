@@ -50,6 +50,10 @@ export function App() {
   useEffect(() => {
     if (!supportsScreenshot) return;
     const off = listen<ScreenshotEvent>("sololab://screenshot", ({ payload }) => {
+      if (payload.phase === "openSettings") {
+        openSettings("screenshot");
+        return;
+      }
       if ((payload.phase === "error" || payload.phase === "permission") && payload.message) {
         setNotice({ text: payload.message, undo: [], error: true });
       }
@@ -219,6 +223,7 @@ export function App() {
         {settings && (
           <SettingsContent
             tab={settings}
+            onSelectTab={openSettings}
             navTick={settingsNavTick}
             archive={{
               sessions: wb.archivedSessions,

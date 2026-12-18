@@ -56,10 +56,27 @@ func screenshotAction(_ action: UnsafePointer<CChar>, _ argument: UnsafePointer<
         return 0
     case "closePins":
         ScreenshotPinManager.shared.closeAll()
+        ScreenshotTranslateManager.shared.closeAll()
+        return 0
+    case "setConfig":
+        return ScreenshotTranslateStore.saveConfigJSON(arg)
+    case "openPermissions":
+        guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"),
+              NSWorkspace.shared.open(url) else { return -3 }
         return 0
     default:
         return -1
     }
+}
+
+@_cdecl("screenshot_get_config")
+func screenshotGetConfig() -> UnsafeMutablePointer<CChar>? {
+    strdup(ScreenshotTranslateStore.loadConfigJSON())
+}
+
+@_cdecl("screenshot_free_string")
+func screenshotFreeString(_ ptr: UnsafeMutablePointer<CChar>?) {
+    if let ptr { free(ptr) }
 }
 
 // MARK: - Screenshot Controller
@@ -267,6 +284,20 @@ private final class ScreenshotController: NSObject, ScreenshotOverlayDelegate {
         closeOverlays()
         ScreenshotPinManager.shared.pin(cgImage: cgImage, nsImage: nsImage, screenFrame: screenFrame)
         emit("pinned")
+    }
+
+    func overlayDidTranslate(cgImage: CGImage, nsImage: NSImage, screenFrame: CGRect) {
+        closeOverlays()
+        ScreenshotTranslateManager.shared.translate(
+            cgImage: cgImage,
+            nsImage: nsImage,
+            anchorScreenFrame: screenFrame,
+            onOpenSettings: { [weak self] in
+                NSApp.activate(ignoringOtherApps: true)
+                self?.emit("openSettings")
+            }
+        )
+        emit("translating")
     }
 
     func overlayDidCancel() {

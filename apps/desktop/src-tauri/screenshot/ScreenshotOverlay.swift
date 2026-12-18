@@ -7,6 +7,7 @@ protocol ScreenshotOverlayDelegate: AnyObject {
     func overlayDidConfirm(cgImage: CGImage, nsImage: NSImage, on screen: NSScreen)
     func overlayDidSave(cgImage: CGImage, on screen: NSScreen)
     func overlayDidPin(cgImage: CGImage, nsImage: NSImage, screenFrame: CGRect)
+    func overlayDidTranslate(cgImage: CGImage, nsImage: NSImage, screenFrame: CGRect)
     func overlayDidCancel()
 }
 
@@ -225,6 +226,7 @@ final class ScreenshotCanvasView: NSView, NSTextViewDelegate {
     // MARK: - Toolbar Wiring
 
     private func wireToolbarCallbacks() {
+        toolbar.onTranslate = { [weak self] in self?.performTranslate() }
         toolbar.onSelectShapeGroup = { [weak self] in
             guard let self else { return }
             self.commitInlineTextIfNeeded()
@@ -757,6 +759,11 @@ final class ScreenshotCanvasView: NSView, NSTextViewDelegate {
                     performSave()
                     return
                 }
+            case "t":
+                if selectionLocked {
+                    performTranslate()
+                    return
+                }
             default:
                 break
             }
@@ -806,6 +813,17 @@ final class ScreenshotCanvasView: NSView, NSTextViewDelegate {
             height: result.rect.height
         )
         delegate?.overlayDidPin(cgImage: result.cgImage, nsImage: result.nsImage, screenFrame: globalRect)
+    }
+
+    private func performTranslate() {
+        guard let result = renderSelection() else { return }
+        let globalRect = CGRect(
+            x: screen.frame.origin.x + result.rect.origin.x,
+            y: screen.frame.origin.y + result.rect.origin.y,
+            width: result.rect.width,
+            height: result.rect.height
+        )
+        delegate?.overlayDidTranslate(cgImage: result.cgImage, nsImage: result.nsImage, screenFrame: globalRect)
     }
 
     private func clampToBounds(_ pt: CGPoint) -> CGPoint {
@@ -1153,6 +1171,7 @@ private final class InlineTextEditor: NSView, NSTextViewDelegate {
 // MARK: - Floating Toolbar View
 
 private enum ToolbarIcon {
+    case translate
     case rectangle
     case ellipse
     case arrow
@@ -1271,6 +1290,25 @@ private final class ToolbarIconButton: NSView {
         ctx.setLineJoin(.round)
 
         switch icon {
+        case .translate:
+            // Crisp rounded badge with "译" glyph matching the WeChat toolbar style
+            let box = CGRect(x: c.x - 8, y: c.y - 8, width: 16, height: 16)
+            ctx.addPath(CGPath(roundedRect: box, cornerWidth: 3.5, cornerHeight: 3.5, transform: nil))
+            ctx.strokePath()
+            let glyph = "译" as NSString
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: NSFont.systemFont(ofSize: 10.5, weight: .semibold),
+                .foregroundColor: color,
+            ]
+            let size = glyph.size(withAttributes: attrs)
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+            glyph.draw(
+                at: NSPoint(x: c.x - size.width / 2, y: c.y - size.height / 2 + 0.3),
+                withAttributes: attrs
+            )
+            NSGraphicsContext.restoreGraphicsState()
+
         case .rectangle:
             let r = CGRect(x: c.x - 7.5, y: c.y - 6.5, width: 15, height: 13)
             ctx.addPath(CGPath(roundedRect: r, cornerWidth: 1.5, cornerHeight: 1.5, transform: nil))
@@ -1376,6 +1414,7 @@ private final class ScreenshotToolbarView: NSView {
     var preferredStroke: AnnotationTool = .arrow
     var canUndo: Bool = false
 
+    var onTranslate: (() -> Void)?
     var onSelectShapeGroup: (() -> Void)?
     var onSelectStrokeGroup: (() -> Void)?
     var onSelectText: (() -> Void)?
@@ -1386,6 +1425,7 @@ private final class ScreenshotToolbarView: NSView {
     var onCancel: (() -> Void)?
     var onConfirm: (() -> Void)?
 
+    private let translateBtn = ToolbarIconButton(icon: .translate, tooltip: "翻译选中文字 (⌘T)")
     private let shapeBtn = ToolbarIconButton(icon: .rectangle, hasChevron: true, tooltip: "矩形 / 椭圆")
     private let strokeBtn = ToolbarIconButton(icon: .arrow, hasChevron: true, tooltip: "箭头 / 画笔")
     private let textBtn = ToolbarIconButton(icon: .text, tooltip: "文字")
@@ -1396,10 +1436,11 @@ private final class ScreenshotToolbarView: NSView {
     private let cancelBtn = ToolbarIconButton(icon: .cancel, tooltip: "取消 (Esc)", tint: ScreenshotPalette.red)
     private let confirmBtn = ToolbarIconButton(icon: .confirm, tooltip: "复制到剪贴板 (↵)", tint: ScreenshotPalette.green)
 
+    private var leftDividerX: CGFloat = 0
     private var dividerX: CGFloat = 0
 
     var intrinsicSize: CGSize {
-        CGSize(width: 368, height: 42)
+        CGSize(width: 416, height: 42)
     }
 
     override init(frame: NSRect) {
@@ -1415,6 +1456,7 @@ private final class ScreenshotToolbarView: NSView {
         shadow?.shadowBlurRadius = 14
         shadow?.shadowColor = NSColor.black.withAlphaComponent(0.18)
 
+        translateBtn.onClick = { [weak self] in self?.onTranslate?() }
         shapeBtn.onClick = { [weak self] in self?.onSelectShapeGroup?() }
         strokeBtn.onClick = { [weak self] in self?.onSelectStrokeGroup?() }
         textBtn.onClick = { [weak self] in self?.onSelectText?() }
@@ -1425,7 +1467,7 @@ private final class ScreenshotToolbarView: NSView {
         cancelBtn.onClick = { [weak self] in self?.onCancel?() }
         confirmBtn.onClick = { [weak self] in self?.onConfirm?() }
 
-        for btn in [shapeBtn, strokeBtn, textBtn, mosaicBtn, undoBtn, saveBtn, pinBtn, cancelBtn, confirmBtn] {
+        for btn in [translateBtn, shapeBtn, strokeBtn, textBtn, mosaicBtn, undoBtn, saveBtn, pinBtn, cancelBtn, confirmBtn] {
             addSubview(btn)
         }
         layoutButtons()
@@ -1442,6 +1484,12 @@ private final class ScreenshotToolbarView: NSView {
             btn.frame = NSRect(x: x, y: 0, width: width, height: h)
             x += width + 2
         }
+
+        place(translateBtn, width: 36)
+
+        x += 4
+        leftDividerX = x
+        x += 7
 
         place(shapeBtn, width: 42)
         place(strokeBtn, width: 42)
@@ -1479,6 +1527,7 @@ private final class ScreenshotToolbarView: NSView {
         super.draw(dirtyRect)
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         ctx.setFillColor(NSColor(srgbRed: 0.89, green: 0.89, blue: 0.89, alpha: 1).cgColor)
+        ctx.fill(CGRect(x: leftDividerX, y: 10, width: 1, height: bounds.height - 20))
         ctx.fill(CGRect(x: dividerX, y: 10, width: 1, height: bounds.height - 20))
     }
 }

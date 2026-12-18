@@ -135,6 +135,8 @@ pub fn run() {
             voice::voice,
             #[cfg(target_os = "macos")]
             screenshot::screenshot,
+            #[cfg(target_os = "macos")]
+            screenshot::screenshot_config,
             usage::read_usage,
             usage::open_usage_settings,
             usage::hide_usage_panel,
