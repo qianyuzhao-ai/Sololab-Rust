@@ -179,7 +179,7 @@ export function App() {
             loading={wb.loading}
             projects={wb.workspaces}
             onProject={(id) =>
-              id === undefined ? void openProject() : wb.newChat(id)
+              id === undefined ? void openProject() : wb.selectDraftWorkspace(id)
             }
             activeSession={wb.activeSession}
             sessionOpenCount={wb.sessionOpenCount}

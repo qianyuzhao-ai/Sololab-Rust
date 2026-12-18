@@ -119,13 +119,21 @@ export const tauriBridge: HostBridge = {
     return invoke<AcpSessionInfo[]>("list_acp_sessions", { provider });
   },
 
-  async loadSession(provider, sessionId, acpSessionId, cwd, preview = false) {
+  async loadSession(
+    provider,
+    sessionId,
+    acpSessionId,
+    cwd,
+    preview = false,
+    modeId,
+  ) {
     return invoke<LoadedSession>("load_acp_session", {
       provider,
       sessionId,
       acpSessionId,
       cwd,
       preview,
+      modeId,
     });
   },
 

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { providerKey } from "@sololab/ui";
 import type {
   ActiveSessionSummary,
@@ -7,30 +7,25 @@ import type {
   HostBridge,
   SessionModelInfo,
 } from "@sololab/shared-types";
+import {
+  isPermissionModeProvider,
+  readChatDefaults,
+  resolveDraftMode,
+  saveProviderMode,
+  writeChatDefaults,
+} from "./sessionModePreferences";
 
-type Defaults = { provider?: string; models: Record<string, SessionModelInfo> };
 type Catalog = Pick<ActiveSessionSummary, "models" | "modes"> & {
   loading?: boolean;
   requestedModel?: string;
   error?: string;
 };
-const storageKey = "sololab-chat-defaults";
-
-function readDefaults(): Defaults {
-  try {
-    const value = JSON.parse(localStorage.getItem(storageKey) ?? "null");
-    if (value?.models && typeof value.models === "object") return value;
-  } catch {
-    /* Ignore invalid local preferences. */
-  }
-  return { models: {} };
-}
 
 export function useChatOptions(
   bridge: HostBridge,
   agents: AgentHealthStatus[],
 ) {
-  const [defaults, setDefaults] = useState(readDefaults);
+  const [defaults, setDefaults] = useState(() => readChatDefaults());
   const [catalogs, setCatalogs] = useState<Record<string, Catalog>>({});
   const pending = useRef(new Set<string>());
   const [override, setOverride] = useState<AgentProviderId>();
@@ -46,6 +41,9 @@ export function useChatOptions(
   const key = providerKey(provider);
   const catalog = catalogs[key];
   const savedModel = defaults.models[key];
+  const savedMode = isPermissionModeProvider(provider)
+    ? defaults.modes[key]
+    : undefined;
   const models =
     catalog?.models?.availableModels ?? (savedModel ? [savedModel] : []);
 
@@ -100,18 +98,36 @@ export function useChatOptions(
     setModel(undefined);
     setMode(undefined);
   }
+
+  const rememberMode = useCallback((target: AgentProviderId, modeId: string) => {
+    if (!isPermissionModeProvider(target)) return;
+    setDefaults(saveProviderMode(target, modeId));
+  }, []);
+
+  function selectMode(modeId: string) {
+    setMode(modeId);
+    if (isPermissionModeProvider(provider)) {
+      setDefaults(saveProviderMode(provider, modeId));
+    }
+  }
+
   function save(
     target: AgentProviderId,
     selection: SessionModelInfo | undefined,
     primary: boolean,
   ) {
     const id = providerKey(target);
-    const next = { ...defaults, models: { ...defaults.models } };
+    const current = readChatDefaults();
+    const next = {
+      ...current,
+      models: { ...current.models },
+      modes: { ...current.modes },
+    };
     if (primary) next.provider = id;
     if (selection)
       next.models[id] = { modelId: selection.modelId, name: selection.name };
     else delete next.models[id];
-    localStorage.setItem(storageKey, JSON.stringify(next));
+    writeChatDefaults(next);
     setDefaults(next);
     if (primary) reset();
   }
@@ -123,12 +139,18 @@ export function useChatOptions(
     models,
     catalog,
     modelId: model ?? savedModel?.modelId,
-    modeId: mode,
+    modeId: resolveDraftMode(
+      provider,
+      mode,
+      savedMode,
+      catalog?.modes?.availableModes,
+    ),
     selectModel(modelId: string, modeId?: string) {
       setModel(modelId);
       if (modeId !== undefined) setMode(modeId);
     },
-    setMode,
+    setMode: selectMode,
+    rememberMode,
     reset,
     load,
     save,

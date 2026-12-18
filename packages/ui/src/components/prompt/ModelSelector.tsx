@@ -157,6 +157,14 @@ export function ModeSelector({
 }: PromptComposerProps) {
   const isAgy = provider === "agy";
   const activeMode = modes.find((m) => m.id === currentModeId) ?? modes[0];
+  const effectiveModeId = activeMode?.id ?? currentModeId ?? undefined;
+  const effectiveLabel = activeMode
+    ? modeLabel(activeMode.name)
+    : effectiveModeId === agyFullAccess
+      ? "完全访问"
+      : effectiveModeId
+        ? modeLabel(effectiveModeId)
+        : "默认权限";
   return (
     <div className="-mx-1 min-w-0 max-w-[35%] shrink-0">
       <ActionMenu
@@ -188,14 +196,12 @@ export function ModeSelector({
         >
           <span
             className={
-              isAgy && activeMode?.id === agyFullAccess
+              isAgy && effectiveModeId === agyFullAccess
                 ? "truncate text-status-error"
                 : "truncate"
             }
           >
-            {switchingMode
-              ? "切换权限中…"
-              : activeMode ? modeLabel(activeMode.name) : "默认权限"}
+            {switchingMode ? "切换权限中…" : effectiveLabel}
           </span>
         </button>
       </ActionMenu>

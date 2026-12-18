@@ -264,7 +264,16 @@ impl AcpSessionManager {
         req: StartSessionRequest,
         native_id: String,
     ) -> Result<(ActiveSessionSummary, Vec<WorkbenchEvent>), TransportError> {
-        self.open_session(req, Some(native_id), false, false, None)
+        self.load_session_with_access(req, native_id, false).await
+    }
+
+    pub async fn load_session_with_access(
+        &self,
+        req: StartSessionRequest,
+        native_id: String,
+        full_access: bool,
+    ) -> Result<(ActiveSessionSummary, Vec<WorkbenchEvent>), TransportError> {
+        self.open_session(req, Some(native_id), false, full_access, None)
             .await
     }
 
@@ -1452,5 +1461,53 @@ async fn agy_full_access_reloads_only_the_selected_session_and_restores_permissi
         command(&full.session_id),
         "agy acp --dangerously-skip-permissions"
     );
+    manager.shutdown_all().await;
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn load_session_with_access_restores_agy_full_access_and_ignores_replayed_mode() {
+    let script = r#"
+        id=0
+        while IFS= read -r line; do
+            id=$((id+1))
+            case "$line" in
+                *initialize*) result='{"agentInfo":{"name":"agy '"$*"'"}}' ;;
+                *session/load*native*)
+                    printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"native","update":{"sessionUpdate":"current_mode_update","currentModeId":"default"}}}\n'
+                    printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"native","update":{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"hi"}}}}\n'
+                    result='{"modes":{"currentModeId":"default","availableModes":[{"id":"default","name":"Default"},{"id":"plan","name":"Plan"}]}}'
+                    ;;
+                *) exit 1 ;;
+            esac
+            printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$id" "$result"
+        done
+    "#;
+    let request = StartSessionRequest {
+        workbench_session_id: Some("agy:native".into()),
+        provider: AgentProviderId::Agy,
+        transport: AcpTransportConfig {
+            program: "/bin/sh".into(),
+            args: vec!["-c".into(), script.into(), "mock".into(), "acp".into()],
+            cwd: None,
+            env: HashMap::new(),
+        },
+        workspace_root: std::env::temp_dir(),
+        auto_approve: false,
+    };
+    let manager = AcpSessionManager::default();
+    let (summary, history) = manager
+        .load_session_with_access(request, "native".into(), true)
+        .await
+        .unwrap();
+    assert_eq!(
+        summary.agent_info.as_ref().unwrap().name,
+        "agy acp --dangerously-skip-permissions"
+    );
+    assert_eq!(summary.modes.unwrap().current_mode_id, AGY_FULL_ACCESS);
+    assert!(!history
+        .iter()
+        .any(|ev| matches!(ev, WorkbenchEvent::ModeChanged { .. })));
+    assert_eq!(history.len(), 1);
     manager.shutdown_all().await;
 }

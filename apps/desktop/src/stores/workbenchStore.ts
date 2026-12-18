@@ -4,6 +4,10 @@ import { archiveTime, canArchive, setHidden } from "./sessionArchive";
 import { workspaceActiveSessions } from "./workspaceRemoval";
 import { useChatOptions } from "./useChatOptions";
 import {
+  resolveRestoreMode,
+  saveSessionMode,
+} from "./sessionModePreferences";
+import {
   useCallback,
   useEffect,
   useMemo,
@@ -337,8 +341,8 @@ function reduceAcpEvent(
         acpSessionId: event.acpSessionId,
         live: true,
         starting: false,
-        modes: event.modes ?? session.modes,
-        models: event.models ?? session.models,
+        modes: session.modes ?? event.modes ?? null,
+        models: session.models ?? event.models ?? null,
       });
 
     case "thought_delta": {
@@ -811,6 +815,7 @@ function restoreHistory(
       ...state.sessions,
       [id]: {
         ...restored,
+        modes: summary.modes ?? restored.modes,
         updatedAt: original.updatedAt,
         timeline: stopStreamingBlocks(restored.timeline),
       },
@@ -1661,6 +1666,11 @@ export function useWorkbenchController(bridge: HostBridge) {
     dispatch({ type: "SELECT_WORKSPACE", workspaceId });
   }
 
+  function selectDraftWorkspace(workspaceId: string | null) {
+    navigation.current++;
+    dispatch({ type: "SELECT_WORKSPACE", workspaceId });
+  }
+
   const activeWorkspace = useMemo(
     () =>
       state.workspaces.find((w) => w.id === state.activeWorkspaceId) ?? null,
@@ -1703,6 +1713,7 @@ export function useWorkbenchController(bridge: HostBridge) {
       restoring.current.add(id);
       dispatch({ type: "LOAD_START", sessionId: id });
       try {
+        const modeId = preview ? undefined : resolveRestoreMode(session);
         if (session.live) await bridge.closeSession(id);
         const result = await bridge.loadSession(
           provider,
@@ -1710,6 +1721,7 @@ export function useWorkbenchController(bridge: HostBridge) {
           acpSessionId,
           cwd,
           preview,
+          modeId,
         );
         dispatch({ type: "LOAD_SUCCESS", result, preview });
       } catch (error) {
@@ -1852,6 +1864,13 @@ export function useWorkbenchController(bridge: HostBridge) {
             modelId: options.modelId,
             modeId: options.modeId,
           });
+          if (summary.modes?.currentModeId) {
+            saveSessionMode(
+              summary.provider,
+              summary.acpSessionId,
+              summary.modes.currentModeId,
+            );
+          }
           targetSessionId = summary.sessionId;
           dispatch({
             type: "UPSERT_LIVE_SESSION",
@@ -1914,6 +1933,12 @@ export function useWorkbenchController(bridge: HostBridge) {
       dispatch({ type: "SWITCHING_MODE", sessionId, pending: true });
       try {
         await bridge.setMode(sessionId, modeId);
+        saveSessionMode(
+          activeSession.provider,
+          activeSession.acpSessionId,
+          modeId,
+        );
+        options.rememberMode(activeSession.provider, modeId);
         dispatch({
           type: "SET_SESSION_MODE",
           sessionId,
@@ -1928,7 +1953,7 @@ export function useWorkbenchController(bridge: HostBridge) {
         dispatch({ type: "SWITCHING_MODE", sessionId, pending: false });
       }
     },
-    [activeSession, bridge],
+    [activeSession, bridge, options.rememberMode],
   );
 
   const changeModel = useCallback(
@@ -2133,6 +2158,7 @@ export function useWorkbenchController(bridge: HostBridge) {
     addWorkspaceByPath,
     removeWorkspace,
     newChat,
+    selectDraftWorkspace,
     selectSession,
     disconnectSession,
     refreshSessions,

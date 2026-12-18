@@ -204,6 +204,7 @@ pub async fn load_acp_session(
     acp_session_id: String,
     cwd: String,
     preview: Option<bool>,
+    mode_id: Option<String>,
     state: State<'_, DesktopHostState>,
 ) -> Result<LoadedSession, String> {
     let workspace_root = PathBuf::from(&cwd);
@@ -232,20 +233,43 @@ pub async fn load_acp_session(
     );
     let agent = builtin_agent(&provider)?;
     let transport = build_transport_for_agent(&agent, Some(cwd), extra_env)?;
+    let preview = preview.unwrap_or(false);
+    let full_access =
+        !preview && provider == AgentProviderId::Agy && mode_id.as_deref() == Some(AGY_FULL_ACCESS);
     let request = StartSessionRequest {
         workbench_session_id: Some(session_id),
-        provider,
+        provider: provider.clone(),
         transport,
         workspace_root,
         auto_approve: false,
     };
     let manager = &state.session_manager;
-    let (summary, history) = if preview.unwrap_or(false) {
+    let (mut summary, history) = if preview {
         manager.preview_history(request, acp_session_id).await
     } else {
-        manager.load_session(request, acp_session_id).await
+        manager
+            .load_session_with_access(request, acp_session_id, full_access)
+            .await
     }
     .map_err(|e| e.to_string())?;
+    if !preview && !summary.read_only && provider != AgentProviderId::Pi {
+        if let Some(mode) = mode_id.filter(|mode| mode != AGY_FULL_ACCESS) {
+            if let Some(modes) = summary.modes.as_mut() {
+                let supported = modes.available_modes.is_empty()
+                    || modes.available_modes.iter().any(|m| m.id == mode);
+                if supported && modes.current_mode_id != mode {
+                    if let Ok(Ok(())) = tokio::time::timeout(
+                        std::time::Duration::from_secs(10),
+                        manager.set_mode(&summary.session_id, mode.clone()),
+                    )
+                    .await
+                    {
+                        modes.current_mode_id = mode;
+                    }
+                }
+            }
+        }
+    }
     state
         .images
         .register(&summary.session_id, &summary.cwd, &history);

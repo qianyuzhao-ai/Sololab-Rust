@@ -12,7 +12,7 @@
 
 在输入框右侧的权限菜单选择「完全访问」后，Sololab 使用 `agy acp --dangerously-skip-permissions`。此参数会关闭内置沙箱并自动批准工具请求，仅适合可信的隔离环境。参见 [官方 ACP 权限说明](https://antigravity.google/docs/ide/extensions/acp/)。
 
-`sololab-agy-full-access` 是 Sololab 的本地模式标识。进入或退出该模式时，宿主以原会话 ID 调用 `session/load`，恢复模型并在退出时设置目标原生模式。新进程就绪后才替换原进程。切换失败时原权限继续生效。预览、新开其他会话和从历史重新加载均不继承完全访问。
+`sololab-agy-full-access` 是 Sololab 的本地模式标识。进入或退出该模式时，宿主以原会话 ID 调用 `session/load`，恢复模型并在退出时设置目标原生模式。新进程就绪后才替换原进程。切换失败时原权限继续生效。只读预览始终不启用完全访问；新会话与从历史/自动同步重新加载的活跃会话会沿用已保存的权限选择。
 
 ---
 
