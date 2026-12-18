@@ -1099,8 +1099,9 @@ export function useBrowser(
     imeInput.current?.focus({ preventScroll: true });
   }, []);
 
-  const onPointerDown = useCallback(
-    (event: React.PointerEvent<HTMLCanvasElement>) => {
+  const onMouseDown = useCallback(
+    (event: React.MouseEvent<HTMLCanvasElement>) => {
+      event.preventDefault();
       focusViewport();
       const pt = mapPoint(event.clientX, event.clientY);
       if (!pt) return;
@@ -1117,8 +1118,8 @@ export function useBrowser(
     [focusViewport, id, mapPoint],
   );
 
-  const onPointerUp = useCallback(
-    (event: React.PointerEvent<HTMLCanvasElement>) => {
+  const onMouseUp = useCallback(
+    (event: React.MouseEvent<HTMLCanvasElement>) => {
       const pt = mapPoint(event.clientX, event.clientY);
       if (!pt) return;
       void sendBrowserInput(id, {
@@ -1134,8 +1135,8 @@ export function useBrowser(
     [id, mapPoint],
   );
 
-  const onPointerMove = useCallback(
-    (event: React.PointerEvent<HTMLCanvasElement>) => {
+  const onMouseMove = useCallback(
+    (event: React.MouseEvent<HTMLCanvasElement>) => {
       const pt = mapPoint(event.clientX, event.clientY);
       if (!pt) return;
       pendingMoveRef.current = { x: pt.x, y: pt.y, modifiers: modifierBitmask(event) };
@@ -1350,9 +1351,9 @@ export function useBrowser(
     reconnect,
     closeSession,
     handlers: {
-      onPointerDown,
-      onPointerUp,
-      onPointerMove,
+      onMouseDown,
+      onMouseUp,
+      onMouseMove,
       onWheel,
       onKeyDown,
       onKeyUp,

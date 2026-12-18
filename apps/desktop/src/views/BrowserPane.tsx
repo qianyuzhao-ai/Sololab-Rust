@@ -645,9 +645,9 @@ export function BrowserPane(props: BrowserProps) {
               !browser.hasFrame && "opacity-0",
             )}
             onContextMenu={(event) => event.preventDefault()}
-            onPointerDown={browser.handlers.onPointerDown}
-            onPointerUp={browser.handlers.onPointerUp}
-            onPointerMove={browser.handlers.onPointerMove}
+            onMouseDown={browser.handlers.onMouseDown}
+            onMouseUp={browser.handlers.onMouseUp}
+            onMouseMove={browser.handlers.onMouseMove}
             onWheel={browser.handlers.onWheel}
           />
 

@@ -315,7 +315,11 @@ fn default_scale() -> f64 {
 }
 
 #[derive(Debug, Clone, Serialize)]
-#[serde(tag = "type", rename_all = "camelCase")]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 pub enum BrowserStreamEvent {
     Frame {
         seq: u64,
@@ -359,7 +363,11 @@ pub enum BrowserStreamEvent {
 }
 
 #[derive(Debug, Clone, Deserialize)]
-#[serde(tag = "type", rename_all = "camelCase")]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 pub enum BrowserInput {
     Mouse {
         event_type: String,
@@ -474,7 +482,11 @@ impl BrowserInput {
 }
 
 #[derive(Debug, Clone, Deserialize)]
-#[serde(tag = "type", rename_all = "camelCase")]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 pub enum BrowserCommand {
     Navigate {
         url: String,
@@ -2182,6 +2194,80 @@ mod tests {
 
         let ack = BrowserInput::Ack { seq: 42 };
         assert_eq!(ack.to_wire_json(), json!({ "type": "ack", "seq": 42 }));
+
+        // Verify camelCase IPC payloads from TypeScript deserialize cleanly
+        let parsed_mouse: BrowserInput = serde_json::from_value(json!({
+            "type": "mouse",
+            "eventType": "mousePressed",
+            "x": 100.0,
+            "y": 200.0,
+            "button": "left",
+            "clickCount": 1,
+            "modifiers": 0
+        }))
+        .unwrap();
+        assert_eq!(parsed_mouse.to_wire_json()["eventType"], "mousePressed");
+
+        let parsed_wheel: BrowserInput = serde_json::from_value(json!({
+            "type": "mouse",
+            "eventType": "mouseWheel",
+            "x": 50.0,
+            "y": 60.0,
+            "deltaX": 0.0,
+            "deltaY": 120.0
+        }))
+        .unwrap();
+        assert_eq!(parsed_wheel.to_wire_json()["deltaY"], 120.0);
+
+        let parsed_key: BrowserInput = serde_json::from_value(json!({
+            "type": "keyboard",
+            "eventType": "char",
+            "text": "你好"
+        }))
+        .unwrap();
+        assert_eq!(parsed_key.to_wire_json()["text"], "你好");
+
+        let parsed_cfg: BrowserInput = serde_json::from_value(json!({
+            "type": "config",
+            "maxFps": 30,
+            "pacing": "ack"
+        }))
+        .unwrap();
+        assert_eq!(parsed_cfg.to_wire_json()["maxFps"], 30);
+
+        let parsed_cmd: BrowserCommand = serde_json::from_value(json!({
+            "type": "screenshot",
+            "fullPage": true
+        }))
+        .unwrap();
+        assert!(matches!(
+            parsed_cmd,
+            BrowserCommand::Screenshot { full_page: true }
+        ));
+
+        let parsed_route: BrowserCommand = serde_json::from_value(json!({
+            "type": "networkRouteAdd",
+            "urlPattern": "**/api/**",
+            "abort": false,
+            "body": "{}",
+            "resourceType": "fetch",
+            "allowOrigin": "https://example.com"
+        }))
+        .unwrap();
+        assert!(matches!(
+            parsed_route,
+            BrowserCommand::NetworkRouteAdd { .. }
+        ));
+
+        let stream_evt = serde_json::to_value(BrowserStreamEvent::Result {
+            id: "r1".into(),
+            action: "click".into(),
+            success: true,
+            duration_ms: 45,
+            timestamp: 100,
+        })
+        .unwrap();
+        assert_eq!(stream_evt["durationMs"], 45);
     }
 
     #[test]
