@@ -1,32 +1,24 @@
 import { matchesKey } from "@sololab/ui";
 import { useEffect, useRef, useState } from "react";
 import {
-  ArrowDownIcon,
   ArrowLeftIcon,
   ArrowRightIcon,
-  ArrowUpIcon,
-  BookMarkedIcon,
   BotIcon,
   CameraIcon,
   CopyIcon,
   DownloadIcon,
   FileDownIcon,
   GlobeIcon,
-  HistoryIcon,
   LayersIcon,
   Loader2Icon,
-  MinusIcon,
   MoreHorizontalIcon,
   PanelBottomCloseIcon,
   PanelBottomOpenIcon,
-  PlusIcon,
   PowerOffIcon,
   RefreshCwIcon,
   ScanTextIcon,
-  SearchIcon,
   ShieldIcon,
   SquareIcon,
-  StarIcon,
   VideoIcon,
   WifiOffIcon,
   XIcon,
@@ -36,23 +28,6 @@ import { Button, cn } from "@sololab/ui";
 import { isTauriRuntime } from "../bridge/tauriBridge";
 import { BrowserDevDrawer, type DevDrawerTab } from "./BrowserDevDrawer";
 import { useBrowser, type BrowserProps } from "./useBrowser";
-
-interface Bookmark {
-  url: string;
-  title: string;
-}
-const key = "sololab-browser-bookmarks";
-
-function readBookmarks(): Bookmark[] {
-  try {
-    const list = JSON.parse(localStorage.getItem(key) ?? "[]");
-    return list.filter(
-      (entry: Bookmark) => typeof entry?.title === "string" && /^https?:\/\//i.test(entry.url),
-    );
-  } catch {
-    return [];
-  }
-}
 
 function Tool({
   icon: Icon,
@@ -88,10 +63,6 @@ function Tool({
 
 export function BrowserPane(props: BrowserProps) {
   const [menu, setMenu] = useState(false);
-  const [list, setList] = useState<"bookmarks" | "history">("bookmarks");
-  const [bookmarks, setBookmarks] = useState(readBookmarks);
-  const [finding, setFinding] = useState(false);
-  const [query, setQuery] = useState("");
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerTab, setDrawerTab] = useState<DevDrawerTab>("activity");
   const [secDomains, setSecDomains] = useState("");
@@ -107,10 +78,8 @@ export function BrowserPane(props: BrowserProps) {
     setSecMaxOutput(browser.security.maxOutput ? String(browser.security.maxOutput) : "");
     setSecDenyActions(browser.security.denyActions);
   }, [browser.security]);
-  const { url, title, connected, connecting, env, envLoading, envReady, zoom, changeZoom } = browser;
+  const { url, connected, connecting, env, envLoading, envReady } = browser;
   const displayUrl = url === "about:blank" ? "" : url;
-  const saved = !!displayUrl && bookmarks.some((item) => item.url === displayUrl);
-  const entries = list === "bookmarks" ? bookmarks : browser.history;
   const ready = !!displayUrl && connected && !browser.error;
   const issueCount =
     browser.pageErrors.length +
@@ -118,49 +87,30 @@ export function BrowserPane(props: BrowserProps) {
 
   useEffect(() => {
     if (!props.active) return;
-    setBookmarks(readBookmarks());
     if (envReady && !displayUrl && !connecting) address.current?.focus();
     const shortcut = (event: KeyboardEvent) => {
       if (event.isComposing || event.defaultPrevented || document.querySelector('[role="dialog"]')) return;
       if (matchesKey("address", event)) {
         event.preventDefault();
         address.current?.select();
-      } else if (matchesKey("find", event) && connected) {
-        if (event.target instanceof Element && event.target.closest("[data-message-search-scope]")) return;
-        event.preventDefault();
-        setMenu(false);
-        setFinding(true);
-      } else if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "t") {
+      } else if (
+        (event.metaKey || event.ctrlKey) &&
+        !event.shiftKey &&
+        !event.altKey &&
+        event.key.toLowerCase() === "t"
+      ) {
         event.preventDefault();
         props.onNewBrowserTab();
       }
     };
     window.addEventListener("keydown", shortcut, true);
     return () => window.removeEventListener("keydown", shortcut, true);
-  }, [props.active, props.onNewBrowserTab, envReady, displayUrl, connecting, connected]);
-
-  function bookmark(entry: Bookmark) {
-    const items = readBookmarks();
-    const next = items.some((item) => item.url === entry.url)
-      ? items.filter((item) => item.url !== entry.url)
-      : [{ url: entry.url, title: entry.title || entry.url }, ...items];
-    try {
-      localStorage.setItem(key, JSON.stringify(next));
-      setBookmarks(next);
-    } catch {
-      browser.setNotice("无法保存书签");
-    }
-  }
+  }, [props.active, props.onNewBrowserTab, envReady, displayUrl, connecting]);
 
   function visit(value: string) {
     setMenu(false);
-    setFinding(false);
     void browser.navigate(value);
     address.current?.blur();
-  }
-
-  function find(backwards: boolean) {
-    if (query) void browser.exec({ type: "find", text: query, backwards });
   }
 
   if (!isTauriRuntime()) {
@@ -216,7 +166,7 @@ export function BrowserPane(props: BrowserProps) {
           }}
         />
 
-        <div className="mx-1 flex h-7 min-w-0 flex-1 items-center gap-1.5 rounded-lg border border-oreo-border-subtle bg-oreo-elevated pl-1.5 focus-within:border-oreo-border-focus">
+        <div className="mx-1 flex h-7 min-w-0 flex-1 items-center gap-1.5 rounded-lg border border-oreo-border-subtle bg-oreo-elevated px-1.5 focus-within:border-oreo-border-focus">
           <button
             type="button"
             title={statusTooltip}
@@ -268,7 +218,7 @@ export function BrowserPane(props: BrowserProps) {
             ref={address}
             aria-label="浏览器地址栏"
             className="min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-oreo-tertiary"
-            placeholder="搜索或输入网址"
+            placeholder="输入网址，如 http://localhost:3000"
             spellCheck={false}
             autoComplete="off"
             autoCapitalize="off"
@@ -288,13 +238,6 @@ export function BrowserPane(props: BrowserProps) {
                 event.currentTarget.blur();
               } else if (event.key === "Enter") event.preventDefault();
             }}
-          />
-          <Tool
-            icon={StarIcon}
-            label={saved ? "移除书签" : "添加书签"}
-            selected={saved}
-            disabled={!ready}
-            onClick={() => bookmark({ url: displayUrl, title })}
           />
         </div>
 
@@ -385,46 +328,9 @@ export function BrowserPane(props: BrowserProps) {
           label={menu ? "返回网页" : "浏览器菜单"}
           selected={menu}
           disabled={!envReady}
-          onClick={() => {
-            setMenu(!menu);
-            setFinding(false);
-          }}
+          onClick={() => setMenu(!menu)}
         />
       </form>
-
-      {/* Find bar */}
-      {finding && (
-        <form
-          className="flex items-center gap-1 border-b border-oreo-border-subtle px-3 py-1"
-          onSubmit={(event) => {
-            event.preventDefault();
-            find(false);
-          }}
-        >
-          <SearchIcon className="size-3.5 text-oreo-secondary" />
-          <input
-            autoFocus
-            aria-label="在页面中查找"
-            placeholder="在页面中查找"
-            className="min-w-0 flex-1 bg-transparent outline-none"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.nativeEvent.isComposing) return;
-              if (matchesKey("closeFind", event)) {
-                event.preventDefault();
-                setFinding(false);
-              } else if (matchesKey("previous", event) || matchesKey("next", event)) {
-                event.preventDefault();
-                find(matchesKey("previous", event));
-              } else if (event.key === "Enter") event.preventDefault();
-            }}
-          />
-          <Tool icon={ArrowUpIcon} label="上一个匹配项" onClick={() => find(true)} />
-          <Tool icon={ArrowDownIcon} label="下一个匹配项" onClick={() => find(false)} />
-          <Tool icon={XIcon} label="关闭查找" onClick={() => setFinding(false)} />
-        </form>
-      )}
 
       {browser.notice && (
         <div role="status" className="border-b border-oreo-border-subtle px-3 py-1.5 text-oreo-secondary">
@@ -507,69 +413,41 @@ export function BrowserPane(props: BrowserProps) {
       ) : menu ? (
         <div className="min-h-0 flex-1 overflow-y-auto">
           <div className="mx-auto max-w-xl px-4 py-4">
-            <div className="mb-4 flex items-center gap-1 border-b border-oreo-border-subtle pb-3">
-              <Tool
-                icon={MinusIcon}
-                label="缩小网页"
-                disabled={!connected || zoom <= 50}
-                onClick={() => changeZoom(zoom - 10)}
-              />
-              <button
-                type="button"
-                className="w-12 cursor-pointer font-mono"
-                title="恢复默认缩放"
-                disabled={!connected}
-                onClick={() => changeZoom(100)}
-              >
-                {zoom}%
-              </button>
-              <Tool
-                icon={PlusIcon}
-                label="放大网页"
-                disabled={!connected || zoom >= 200}
-                onClick={() => changeZoom(zoom + 10)}
-              />
-              <div className="flex-1" />
-              <Tool
-                icon={SearchIcon}
-                label="页内查找"
-                disabled={!connected}
-                onClick={() => {
-                  setMenu(false);
-                  setFinding(true);
-                }}
-              />
-              <Tool
-                icon={CopyIcon}
-                label="复制网址"
-                disabled={!ready}
-                onClick={async () => {
-                  try {
-                    await navigator.clipboard.writeText(displayUrl);
-                    browser.setNotice("网址已复制");
-                  } catch {
-                    browser.setNotice("无法复制网址");
-                  }
-                }}
-              />
-              <Tool
-                icon={FileDownIcon}
-                label="导出为 PDF"
-                disabled={!ready}
-                onClick={() => {
-                  setMenu(false);
-                  void browser.exec({ type: "exportPdf" });
-                }}
-              />
-              <Tool
-                icon={PowerOffIcon}
-                label="停止当前浏览器会话"
-                disabled={!connected}
-                onClick={() => {
-                  setMenu(false);
-                  void browser.closeSession();
-                }}
-              />
+            <div className="mb-4 flex items-center justify-between gap-2 border-b border-oreo-border-subtle pb-3">
+              <span className="font-medium text-oreo-secondary">页面与会话操作</span>
+              <div className="flex items-center gap-1">
+                <Tool
+                  icon={CopyIcon}
+                  label="复制网址"
+                  disabled={!ready}
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(displayUrl);
+                      browser.setNotice("网址已复制");
+                    } catch {
+                      browser.setNotice("无法复制网址");
+                    }
+                  }}
+                />
+                <Tool
+                  icon={FileDownIcon}
+                  label="导出为 PDF"
+                  disabled={!ready}
+                  onClick={() => {
+                    setMenu(false);
+                    void browser.exec({ type: "exportPdf" });
+                  }}
+                />
+                <Tool
+                  icon={PowerOffIcon}
+                  label="停止当前浏览器会话"
+                  disabled={!connected}
+                  onClick={() => {
+                    setMenu(false);
+                    void browser.closeSession();
+                  }}
+                />
+              </div>
             </div>
 
             {/* Session mode switch */}
@@ -724,55 +602,6 @@ export function BrowserPane(props: BrowserProps) {
                   保存并重启当前会话
                 </Button>
               </div>
-            </div>
-
-            <div className="flex items-center gap-3">
-              {(["bookmarks", "history"] as const).map((kind) => {
-                const Icon = kind === "bookmarks" ? BookMarkedIcon : HistoryIcon;
-                return (
-                  <button
-                    key={kind}
-                    type="button"
-                    aria-pressed={list === kind}
-                    className={cn(
-                      "flex cursor-pointer items-center gap-1.5 py-1 font-medium",
-                      list !== kind && "text-oreo-tertiary",
-                    )}
-                    onClick={() => setList(kind)}
-                  >
-                    <Icon className="size-3.5" />
-                    {kind === "bookmarks" ? "书签" : "本页历史"}
-                  </button>
-                );
-              })}
-            </div>
-            <div className="mt-3 flex flex-col gap-1">
-              {entries.map((entry) => (
-                <div
-                  key={entry.url}
-                  className="flex min-w-0 items-center gap-2 rounded-lg px-2 hover:bg-oreo-hover"
-                >
-                  <button
-                    type="button"
-                    className="min-w-0 flex-1 cursor-pointer py-2 text-left"
-                    title={entry.url}
-                    onClick={() => visit(entry.url)}
-                  >
-                    <div className="truncate font-medium">{entry.title || entry.url}</div>
-                    <div className="mt-1 truncate text-[11px] text-oreo-tertiary">{entry.url}</div>
-                  </button>
-                  {list === "bookmarks" && (
-                    <Tool icon={XIcon} label="删除书签" onClick={() => bookmark(entry)} />
-                  )}
-                </div>
-              ))}
-              {!entries.length && (
-                <p className="py-2 leading-5 text-oreo-tertiary">
-                  {list === "bookmarks"
-                    ? "点击地址栏的星标，将常用网页保存到这里。"
-                    : "这个标签页还没有浏览记录。"}
-                </p>
-              )}
             </div>
           </div>
         </div>

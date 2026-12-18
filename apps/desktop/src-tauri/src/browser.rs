@@ -279,7 +279,6 @@ pub struct BrowserCommandResult {
     pub title: Option<String>,
     pub tabs: Option<Vec<BrowserTabInfo>>,
     pub notice: Option<String>,
-    pub matched: Option<bool>,
     pub snapshot: Option<String>,
     pub errors: Option<Vec<String>>,
     pub screenshot: Option<BrowserScreenshotPayload>,
@@ -499,13 +498,6 @@ pub enum BrowserCommand {
         target: Option<String>,
     },
     GetInfo,
-    Find {
-        text: String,
-        backwards: bool,
-    },
-    Zoom {
-        factor: f64,
-    },
     ExportPdf,
     CloseSession,
     Snapshot {
@@ -1714,30 +1706,6 @@ pub async fn browser_command(
                 tabs: Some(tabs),
                 ..Default::default()
             })
-        }
-        BrowserCommand::Find { text, backwards } => {
-            let encoded = serde_json::to_string(&text).map_err(|e| e.to_string())?;
-            let script = format!("window.find({encoded}, false, {backwards}, true)");
-            let val = run_cli_json(&manager, &session_name, &["eval", &script]).await?;
-            let matched = val
-                .as_bool()
-                .or_else(|| val.get("result").and_then(Value::as_bool))
-                .unwrap_or(true);
-            Ok(BrowserCommandResult {
-                notice: if matched {
-                    None
-                } else {
-                    Some("未找到匹配文字".into())
-                },
-                matched: Some(matched),
-                ..Default::default()
-            })
-        }
-        BrowserCommand::Zoom { factor } => {
-            let clamped = factor.clamp(0.5, 2.0);
-            let script = format!("document.documentElement.style.zoom = '{clamped:.2}'");
-            run_cli_json(&manager, &session_name, &["eval", &script]).await?;
-            Ok(BrowserCommandResult::default())
         }
         BrowserCommand::ExportPdf => {
             let Some(path) = pick_pdf_path(&window)? else {

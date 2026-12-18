@@ -127,7 +127,6 @@ export interface BrowserCommandResult {
   title: string | null;
   tabs: BrowserTabInfo[] | null;
   notice: string | null;
-  matched: boolean | null;
   snapshot: string | null;
   errors: string[] | null;
   screenshot: BrowserScreenshotPayload | null;
@@ -199,8 +198,6 @@ export type BrowserCommand =
   | { type: "switchTab"; target: string }
   | { type: "closeTab"; target?: string }
   | { type: "getInfo" }
-  | { type: "find"; text: string; backwards: boolean }
-  | { type: "zoom"; factor: number }
   | { type: "exportPdf" }
   | { type: "closeSession" }
   | { type: "snapshot"; interactive: boolean; compact: boolean }
@@ -291,9 +288,8 @@ export function browserAddress(input: string): string {
   const host = /^[^\s/?#:]+\.[^\s/?#:]+(?=[:/?#]|$)/.test(value);
   const port = /^[\w-]+:\d+(?:[/?#]|$)/.test(value);
   const explicit = /^[a-z][\w+.-]*:/i.test(value);
-  if (!value || /^[~/]/.test(value)) throw new Error("请输入网址或搜索关键词");
-  if (!local && !host && !port && !explicit) {
-    return "https://www.bing.com/search?q=" + encodeURIComponent(value);
+  if (!value || /^[~/]/.test(value) || (!local && !host && !port && !explicit)) {
+    throw new Error("请输入有效的 HTTP 或 HTTPS 网址");
   }
   const prefix = local || port ? "http://" : explicit ? "" : "https://";
   let url: URL;

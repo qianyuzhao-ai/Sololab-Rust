@@ -10,7 +10,7 @@ export const shortcuts = {
   down: ["消息编辑", "下一条候选项", "ArrowDown"],
   choose: ["消息编辑", "选中候选项", "Enter"],
   complete: ["消息编辑", "选中候选项（备用）", "Tab"],
-  find: ["查找", "查找消息或网页内容", "Mod+KeyF"],
+  find: ["查找", "查找消息内容", "Mod+KeyF"],
   next: ["查找", "下一个匹配项", "Enter"],
   previous: ["查找", "上一个匹配项", "Shift+Enter"],
   closeFind: ["查找", "关闭查找或取消引用选择", "Escape"],

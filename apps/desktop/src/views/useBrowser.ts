@@ -46,11 +46,6 @@ export interface BrowserProps {
 
 const STREAM_SLOT_ID = 0;
 
-export interface BrowserHistoryEntry {
-  url: string;
-  title: string;
-}
-
 export interface BrowserActivityEntry {
   id: string;
   action: string;
@@ -149,8 +144,6 @@ export function useBrowser(
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [draft, setDraft] = useState<string | null>(null);
-  const [history, setHistory] = useState<BrowserHistoryEntry[]>([]);
-  const [zoom, setZoom] = useState(100);
   const [activeAgentAction, setActiveAgentAction] = useState<string | null>(null);
 
   // Phase 2 observable & tooling states
@@ -507,7 +500,7 @@ export function useBrowser(
     };
   }, [connected, isVisible, sessionName]);
 
-  // Sync tab title and per-pane history when URL/title changes.
+  // Sync tab title when URL/title changes.
   useEffect(() => {
     if (!/^https?:\/\//i.test(url)) return;
     let label = title;
@@ -519,9 +512,6 @@ export function useBrowser(
       }
     }
     if (activeTab) onTitle(activeTab.id, label);
-    setHistory((items) =>
-      [{ url, title: label }, ...items.filter((entry) => entry.url !== url)].slice(0, 80),
-    );
   }, [activeTab, onTitle, title, url]);
 
   const exec = useCallback(
@@ -662,15 +652,6 @@ export function useBrowser(
     setError("");
     setAttachGeneration((n) => n + 1);
   }, []);
-
-  const changeZoom = useCallback(
-    (value: number) => {
-      const clamped = Math.max(50, Math.min(200, value));
-      setZoom(clamped);
-      void exec({ type: "zoom", factor: clamped / 100 });
-    },
-    [exec],
-  );
 
   // Phase 2 actions
   const captureSnapshot = useCallback(
@@ -1313,8 +1294,6 @@ export function useBrowser(
     error,
     notice,
     draft,
-    history,
-    zoom,
     activeAgentAction,
     // Phase 2 observable state & actions
     activities,
@@ -1369,7 +1348,6 @@ export function useBrowser(
     navigate,
     exec,
     reconnect,
-    changeZoom,
     closeSession,
     handlers: {
       onPointerDown,
