@@ -38,7 +38,7 @@ export interface BrowserProps {
   workspaceName: string | null;
   onSyncTabs: (
     tabs: RemoteBrowserTab[],
-    options?: { resetBindings?: boolean; focusActive?: boolean },
+    options?: { resetBindings?: boolean; focusActive?: boolean; isolated?: boolean },
   ) => void;
   onNewBrowserTab: () => void;
   onInsertIntoChat: (payload: { text?: string; attachments?: PromptAttachment[] }) => void;
@@ -114,6 +114,7 @@ export function useBrowser(
   const requestRefresh = useRef<(delay?: number) => void>(() => {});
   const navigationSeq = useRef(0);
   const remoteId = useRef<string | undefined>(undefined);
+  const existingOnly = useRef(!privateSession && activeTab?.existingOnly === true);
   const initialUrlRef = useRef(
     !privateSession && !activeTab?.browserTabId && activeTab?.workspaceId === workspaceId
       ? activeTab.browserUrl ?? ""
@@ -125,11 +126,11 @@ export function useBrowser(
 
   useLayoutEffect(() => {
     mounted.current = true;
-    onSyncTabs([], { resetBindings: true });
+    onSyncTabs([], { resetBindings: true, isolated: !!privateSession });
     return () => {
       mounted.current = false;
     };
-  }, [onSyncTabs]);
+  }, [onSyncTabs, privateSession]);
   const viewportHost = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const imeInput = useRef<HTMLTextAreaElement>(null);
@@ -596,7 +597,10 @@ export function useBrowser(
       }
     };
 
-    const pending = attachBrowserStream(id, sessionName, normalizedInitial, initialViewport, handleEvent);
+    const pending = attachBrowserStream(
+      id, sessionName, normalizedInitial, initialViewport, handleEvent,
+      existingOnly.current && attachGeneration === 0,
+    );
     attachPending.current = pending;
     void pending
       .then((res) => {
@@ -1267,9 +1271,9 @@ export function useBrowser(
     setNetworkRequests([]);
     setDiffSnapshot(null);
     setDiffScreenshot(null);
-    onSyncTabs([], { resetBindings: true });
+    onSyncTabs([], { resetBindings: true, isolated: !!privateSession });
     return true;
-  }, [exec, onSyncTabs, sessionName]);
+  }, [exec, onSyncTabs, privateSession, sessionName]);
 
   const saveSecurity = useCallback(
     async (next: BrowserSecurityConfig, restartSession = false) => {

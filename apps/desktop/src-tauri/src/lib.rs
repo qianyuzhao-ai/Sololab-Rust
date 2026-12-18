@@ -146,6 +146,7 @@ pub fn run() {
             browser::browser_env_status,
             browser::browser_install,
             browser::browser_resolve_session,
+            browser::browser_has_active_page,
             browser::browser_get_security,
             browser::browser_set_security,
             browser::browser_attach,

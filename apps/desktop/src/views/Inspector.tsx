@@ -42,7 +42,7 @@ interface ContentProps {
   activeWorkspaceName: string | null;
   onSyncBrowserTabs: (
     tabs: RemoteBrowserTab[],
-    options?: { resetBindings?: boolean; focusActive?: boolean },
+    options?: { resetBindings?: boolean; focusActive?: boolean; isolated?: boolean },
   ) => void;
   onNewBrowserTab: () => void;
   onInsertIntoChat: (payload: { text?: string; attachments?: PromptAttachment[] }) => void;

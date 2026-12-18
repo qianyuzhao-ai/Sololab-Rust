@@ -251,12 +251,19 @@ export function setBrowserSecurityConfig(
   return invoke<BrowserSecurityConfig>("browser_set_security", { config });
 }
 
+export async function hasWorkspaceBrowserPage(workspaceId: string | null, requested?: string) {
+  const sessionName = await resolveWorkspaceBrowserSession(workspaceId);
+  if (requested && requested !== sessionName) return false;
+  return invoke<boolean>("browser_has_active_page", { sessionName });
+}
+
 export function attachBrowserStream(
   tabId: string,
   sessionName: string,
   initialUrl: string | null,
   viewport: ViewportSpec | null,
   onEvent: (event: BrowserStreamEvent) => void,
+  existingOnly = false,
 ): Promise<BrowserAttachResult> {
   const channel = new Channel<BrowserStreamEvent>();
   channel.onmessage = onEvent;
@@ -264,6 +271,7 @@ export function attachBrowserStream(
     tabId,
     sessionName,
     initialUrl,
+    existingOnly,
     viewport,
     onEvent: channel,
   });

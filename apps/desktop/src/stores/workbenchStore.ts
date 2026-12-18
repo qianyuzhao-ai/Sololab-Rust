@@ -1,3 +1,5 @@
+import { hasWorkspaceBrowserPage } from "../bridge/browser";
+import { browserAction, completedBrowserAction, type BrowserAction } from "./browserReveal";
 import { syncBrowserTabs as reconcileBrowserTabs } from "./browserTabs";
 import { useSessionTitles } from "./useSessionTitles";
 import { streamFrames } from "./streamFrames";
@@ -62,6 +64,7 @@ export interface SessionViewModel {
   starting: boolean;
   switchingMode?: boolean;
   runningTurn: boolean;
+  browserRevealMuted?: boolean;
   stopReason?: string;
   autoApprove: boolean;
   thinkingEffort: ThinkingEffortLevel;
@@ -98,10 +101,19 @@ export interface InspectorTab {
   browserUrl?: string;
   browserTitle?: string;
   browserTabId?: string;
+  existingOnly?: boolean;
   workspaceId?: string | null;
 }
 
+interface BrowserProbe extends BrowserAction {
+  sessionId: string;
+  workspaceId: string | null;
+}
+
 interface WorkbenchState {
+  browserProbe?: BrowserProbe;
+  browserIsolated?: boolean;
+  activeBrowserTabId?: string;
   loading: boolean;
   agents: AgentHealthStatus[];
   workspaces: WorkspaceProject[];
@@ -175,6 +187,7 @@ type Action =
       type: "SYNC_BROWSER_TABS";
       tabs: RemoteBrowserTab[];
       resetBindings?: boolean;
+      isolated?: boolean;
       focusActive?: boolean;
     }
   | { type: "SELECT_INSPECTOR_TAB"; id: number }
@@ -182,12 +195,13 @@ type Action =
   | { type: "SET_INSPECTOR_VIEW"; view: InspectorView; browserUrl?: string }
   | { type: "FOCUS_DIFF_IN_INSPECTOR"; changeId: string | null }
   | { type: "FOCUS_TERMINAL_IN_INSPECTOR"; terminalId: string | null }
+  | { type: "BROWSER_PROBED"; probe: BrowserProbe; ready: boolean }
   | { type: "OPEN_BROWSER_IN_INSPECTOR" }
   | { type: "SET_ROLLING_BACK"; changeId: string; active: boolean }
   | { type: "SET_BANNER_ERROR"; message: string | null }
   | { type: "ACP_EVENT"; event: WorkbenchEvent };
 
-const initialState: WorkbenchState = {
+export const initialState: WorkbenchState = {
   loading: true,
   agents: [],
   workspaces: [],
@@ -248,43 +262,26 @@ function attachmentLabel(src: string) {
   }
 }
 
-function extractCommandText(rawInput: unknown): string {
-  if (typeof rawInput === "string") return rawInput;
-  if (!rawInput || typeof rawInput !== "object") return "";
-  const record = rawInput as Record<string, unknown>;
-  const parts: string[] = [];
-  for (const key of ["command", "cmd", "commandLine", "CommandLine", "script", "input", "bash", "shell"]) {
-    const val = record[key];
-    if (typeof val === "string" && val.trim()) parts.push(val);
+function requestBrowserReveal(state: WorkbenchState, sessionId: string, action: BrowserAction | null) {
+  if (!action || sessionId !== state.activeSessionId || state.browserIsolated) return state;
+  const session = state.sessions[sessionId];
+  if (!session.runningTurn || session.browserRevealMuted || session.workspaceId !== state.activeWorkspaceId) {
+    return state;
   }
-  for (const key of ["args", "argv"]) {
-    const arr = record[key];
-    if (Array.isArray(arr)) {
-      const joined = arr.filter((v): v is string => typeof v === "string").join(" ");
-      if (joined) parts.push(joined);
-    }
-  }
-  return parts.join(" ");
+  if (state.inspectorOpen && state.inspectorTabs.some(
+    (tab) => tab.id === state.activeInspectorTabId && tab.view === "browser",
+  )) return state;
+  if (state.browserProbe && state.browserProbe.session === action.session) return state;
+  return { ...state, browserProbe: { ...action, sessionId, workspaceId: session.workspaceId } };
 }
 
-function isAgentBrowserCommand(text: string): boolean {
-  if (!/\bagent-browser\b/i.test(text)) return false;
-  if (/\bagent-browser\b[^;&|\n]*\b(?:--version|--help|-h|-V|install|doctor|close|skills)\b/i.test(text)) {
-    return false;
-  }
-  return true;
-}
-
-function isAgentBrowserToolCall(toolCall: ToolCallSnapshot): boolean {
-  const combined = `${toolCall.title ?? ""} ${extractCommandText(toolCall.rawInput)}`;
-  return isAgentBrowserCommand(combined);
-}
-
-function focusOrOpenBrowserInspector(state: WorkbenchState): WorkbenchState {
+function focusOrOpenBrowserInspector(state: WorkbenchState, existingOnly = false): WorkbenchState {
   const activeTab = state.inspectorTabs.find((t) => t.id === state.activeInspectorTabId);
   if (state.inspectorOpen && activeTab?.view === "browser") return state;
 
-  const existingBrowser = state.inspectorTabs.find((t) => t.view === "browser");
+  const existingBrowser = state.inspectorTabs.find(
+    (t) => t.view === "browser" && t.browserTabId && t.browserTabId === state.activeBrowserTabId,
+  ) ?? (activeTab?.view === "browser" ? activeTab : state.inspectorTabs.find((t) => t.view === "browser"));
   if (existingBrowser) {
     return {
       ...state,
@@ -298,7 +295,7 @@ function focusOrOpenBrowserInspector(state: WorkbenchState): WorkbenchState {
       ...state,
       inspectorOpen: true,
       inspectorTabs: state.inspectorTabs.map((t) =>
-        t.id === activeTab.id ? { id: activeTab.id, view: "browser" } : t,
+        t.id === activeTab.id ? { id: activeTab.id, view: "browser", existingOnly } : t,
       ),
     };
   }
@@ -307,7 +304,7 @@ function focusOrOpenBrowserInspector(state: WorkbenchState): WorkbenchState {
   return {
     ...state,
     inspectorOpen: true,
-    inspectorTabs: [...state.inspectorTabs, { id, view: "browser" }],
+    inspectorTabs: [...state.inspectorTabs, { id, view: "browser", existingOnly }],
     activeInspectorTabId: id,
     nextInspectorTabId: id + 1,
   };
@@ -496,13 +493,8 @@ function reduceAcpEvent(
         });
       }
       const nextState = updateSession({ timeline: tl });
-      if (
-        !replay &&
-        event.sessionId === state.activeSessionId &&
-        !(prevTool && isAgentBrowserToolCall(prevTool)) &&
-        isAgentBrowserToolCall(mergedTool)
-      ) {
-        return focusOrOpenBrowserInspector(nextState);
+      if (!replay && !(prevTool && completedBrowserAction(prevTool))) {
+        return requestBrowserReveal(nextState, event.sessionId, completedBrowserAction(mergedTool));
       }
       return nextState;
     }
@@ -658,7 +650,7 @@ function reduceAcpEvent(
     }
 
     case "terminal_output_updated": {
-      const isNew = !session.terminals[event.terminalId];
+      const finished = session.terminals[event.terminalId]?.exitStatus;
       const nextState = updateSession({
         terminals: {
           ...session.terminals,
@@ -670,13 +662,8 @@ function reduceAcpEvent(
           },
         },
       });
-      if (
-        !replay &&
-        isNew &&
-        event.sessionId === state.activeSessionId &&
-        isAgentBrowserCommand(event.command)
-      ) {
-        return focusOrOpenBrowserInspector(nextState);
+      if (!replay && !finished && event.exitStatus?.exitCode === 0 && !event.exitStatus.signal) {
+        return requestBrowserReveal(nextState, event.sessionId, browserAction(event.command));
       }
       return nextState;
     }
@@ -824,7 +811,59 @@ function restoreHistory(
   };
 }
 
-function reducer(state: WorkbenchState, action: Action): WorkbenchState {
+function cancelsBrowserProbe(probe: BrowserProbe, action: Action): boolean {
+  switch (action.type) {
+    case "APPEND_USER_TURN":
+      return action.sessionId === probe.sessionId;
+    case "SELECT_INSPECTOR_TAB":
+    case "NEW_INSPECTOR_TAB":
+    case "OPEN_BROWSER_IN_INSPECTOR":
+    case "SET_INSPECTOR_VIEW":
+    case "SET_INSPECTOR_OPEN":
+    case "CLOSE_INSPECTOR_TAB":
+    case "FOCUS_TERMINAL_IN_INSPECTOR":
+      return true;
+    case "ACP_EVENT": {
+      const event = action.event;
+      return event.sessionId === probe.sessionId && (
+        event.type === "session_closed" || event.type === "session_error" ||
+        (event.type === "turn_completed" && event.stopReason === "cancelled")
+      );
+    }
+    default:
+      return false;
+  }
+}
+
+export function reducer(state: WorkbenchState, action: Action): WorkbenchState {
+  let next = reduceWorkbench(state, action);
+  if (next.browserIsolated && !next.inspectorTabs.some((tab) => tab.view === "browser")) {
+    next = { ...next, browserIsolated: false };
+  }
+
+  const id = state.activeSessionId;
+  const hidBrowser = (action.type === "SET_INSPECTOR_OPEN" && !action.open) ||
+    (action.type === "CLOSE_INSPECTOR_TAB" &&
+      state.inspectorTabs.some((t) => t.id === action.id && t.view === "browser"));
+  if (hidBrowser && id && next.sessions[id]?.runningTurn) {
+    const session = { ...next.sessions[id], browserRevealMuted: true };
+    return {
+      ...next,
+      browserProbe: undefined,
+      sessions: { ...next.sessions, [id]: session },
+    };
+  }
+
+  // Discard late probe results when the user changes context during IPC.
+  const probe = next.browserProbe;
+  if (probe && (probe.sessionId !== next.activeSessionId || probe.workspaceId !== next.activeWorkspaceId ||
+      next.browserIsolated || cancelsBrowserProbe(probe, action))) {
+    return { ...next, browserProbe: undefined };
+  }
+  return next;
+}
+
+function reduceWorkbench(state: WorkbenchState, action: Action): WorkbenchState {
   switch (action.type) {
     case "BOOTSTRAPPED": {
       return {
@@ -1095,6 +1134,7 @@ function reducer(state: WorkbenchState, action: Action): WorkbenchState {
             ...s,
             title: autoTitle,
             runningTurn: true,
+            browserRevealMuted: false,
             stopReason: undefined,
             timeline: [
               ...s.timeline,
@@ -1253,7 +1293,20 @@ function reducer(state: WorkbenchState, action: Action): WorkbenchState {
     }
 
     case "SYNC_BROWSER_TABS": {
-      return reconcileBrowserTabs(state, action);
+      const next = reconcileBrowserTabs(state, action);
+      // The agent can switch pages while another inspector view is selected.
+      const activeBrowserTabId = action.tabs.find((tab) => tab.active)?.id;
+      const browserIsolated = action.isolated ?? state.browserIsolated;
+      if (activeBrowserTabId === state.activeBrowserTabId && browserIsolated === state.browserIsolated) {
+        return next;
+      }
+      return { ...next, activeBrowserTabId, browserIsolated };
+    }
+
+    case "BROWSER_PROBED": {
+      if (state.browserProbe !== action.probe) return state;
+      const next = { ...state, browserProbe: undefined };
+      return action.ready ? focusOrOpenBrowserInspector(next, true) : next;
     }
 
     case "OPEN_BROWSER_IN_INSPECTOR":
@@ -1327,6 +1380,21 @@ function applyDocumentTheme(theme: ThemePreference) {
 
 export function useWorkbenchController(bridge: HostBridge) {
   const [state, dispatch] = useReducer(reducer, initialState);
+  useEffect(() => {
+    const probe = state.browserProbe;
+    if (!probe) return;
+    let cancelled = false;
+    // Coalesce the tool and terminal notifications of a single command.
+    const timer = window.setTimeout(async () => {
+      const ready = await hasWorkspaceBrowserPage(probe.workspaceId, probe.session).catch(() => false);
+      if (!cancelled) dispatch({ type: "BROWSER_PROBED", probe, ready });
+    }, 100);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [state.browserProbe]);
+
   const options = useChatOptions(bridge, state.agents);
   const navigation = useRef(0);
   const latestSessions = useRef(state.sessions);
@@ -1951,11 +2019,12 @@ export function useWorkbenchController(bridge: HostBridge) {
   }, []);
 
   const syncBrowserTabs = useCallback(
-    (tabs: RemoteBrowserTab[], options?: { resetBindings?: boolean; focusActive?: boolean }) => {
+    (tabs: RemoteBrowserTab[], options?: { resetBindings?: boolean; focusActive?: boolean; isolated?: boolean }) => {
       dispatch({
         type: "SYNC_BROWSER_TABS",
         tabs,
         resetBindings: options?.resetBindings,
+        isolated: options?.isolated,
         focusActive: options?.focusActive,
       });
     },

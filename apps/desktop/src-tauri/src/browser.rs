@@ -876,6 +876,57 @@ fn parse_ws_event(text: &str) -> Option<BrowserStreamEvent> {
     }
 }
 
+// "tab" and "open" both start Chrome on a cold session. Only inspect
+// the initial tab snapshot sent by an already connected stream.
+async fn connected_stream_port(manager: &AgentBrowserManager, session: &str) -> Option<u16> {
+    let result = run_cli_json(manager, session, &["stream", "status"])
+        .await
+        .ok()?;
+    let status = parse_stream_status(&result);
+    status.port.filter(|_| status.enabled && status.connected)
+}
+
+fn has_active_page(snapshot: &Value) -> bool {
+    parse_tab_list(snapshot)
+        .iter()
+        .any(|tab| tab.active && allowed(&tab.url))
+}
+
+async fn probe_active_page(manager: &AgentBrowserManager, session: &str) -> Option<bool> {
+    let port = connected_stream_port(manager, session).await?;
+    let (mut stream, _) = connect_async(format!("ws://127.0.0.1:{port}/?pacing=ack&maxFps=1"))
+        .await
+        .ok()?;
+    while let Some(message) = stream.next().await {
+        if let Message::Text(text) = message.ok()? {
+            let snapshot: Value = serde_json::from_str(&text).ok()?;
+            if snapshot["type"] == "tabs" {
+                let _ = stream.close(None).await;
+                return Some(has_active_page(&snapshot));
+            }
+        }
+    }
+    None
+}
+
+#[tauri::command]
+pub async fn browser_has_active_page(
+    state: State<'_, DesktopHostState>,
+    manager: State<'_, AgentBrowserManager>,
+    session_name: String,
+) -> Result<bool, String> {
+    require_session_name(&session_name)?;
+    manager.sync_security_env(&state);
+    Ok(matches!(
+        tokio::time::timeout(
+            Duration::from_secs(3),
+            probe_active_page(&manager, &session_name)
+        )
+        .await,
+        Ok(Some(true))
+    ))
+}
+
 async fn ensure_stream_port(
     manager: &AgentBrowserManager,
     session_name: &str,
@@ -1054,6 +1105,7 @@ pub async fn browser_attach(
     tab_id: String,
     session_name: String,
     initial_url: Option<String>,
+    existing_only: Option<bool>,
     viewport: Option<ViewportSpec>,
     on_event: Channel<BrowserStreamEvent>,
 ) -> Result<BrowserAttachResult, String> {
@@ -1069,7 +1121,13 @@ pub async fn browser_attach(
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty());
-    let port = ensure_stream_port(&manager, &session_name, url_arg).await?;
+    let port = if existing_only == Some(true) {
+        connected_stream_port(&manager, &session_name)
+            .await
+            .ok_or("浏览器会话已结束")?
+    } else {
+        ensure_stream_port(&manager, &session_name, url_arg).await?
+    };
 
     if let Some(vp) = viewport.as_ref() {
         let _ = apply_viewport(&manager, &session_name, vp).await;
@@ -2216,6 +2274,55 @@ mod tests {
         ] {
             assert!(!allowed(url));
         }
+    }
+
+    #[tokio::test]
+    #[ignore = "requires agent-browser and Chrome"]
+    async fn auto_reveal_probes_existing_pages_without_launching_chrome() {
+        let manager = AgentBrowserManager::default();
+        let session = format!("sololab-probe-{}", std::process::id());
+        let cold = probe_active_page(&manager, &session).await;
+        let status = connected_stream_port(&manager, &session).await;
+        let blank = run_cli_json(&manager, &session, &["open"]).await;
+        let empty_page = probe_active_page(&manager, &session).await;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            use std::io::{Read, Write};
+            if let Ok((mut stream, _)) = listener.accept() {
+                let _ = stream.read(&mut [0; 4096]);
+                let _ = stream.write_all(
+                    b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok",
+                );
+            }
+        });
+        let opened = run_cli_json(&manager, &session, &["open", &url]).await;
+        let active = probe_active_page(&manager, &session).await;
+        let _ = run_cli_json(&manager, &session, &["close"]).await;
+        assert_eq!((cold, status), (None, None));
+        blank.unwrap();
+        assert_eq!(empty_page, Some(false));
+        opened.unwrap();
+        assert_eq!(active, Some(true));
+    }
+
+    #[test]
+    fn auto_reveal_requires_an_active_web_page() {
+        for url in [
+            "about:blank",
+            "",
+            "chrome-error://chromewebdata/",
+            "file:///tmp/test",
+        ] {
+            assert!(!has_active_page(&json!({"tabs":[
+                {"active":true, "url":url},
+                {"active":false, "url":"https://example.org/"}
+            ]})));
+        }
+        assert!(has_active_page(
+            &json!({"tabs":[{"active":true, "url":"http://localhost:1420/"}]})
+        ));
+        assert!(!has_active_page(&json!({"tabs":[]})));
     }
 
     #[test]
