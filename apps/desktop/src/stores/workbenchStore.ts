@@ -1289,6 +1289,11 @@ export function useWorkbenchController(bridge: HostBridge) {
 
   useEffect(() => {
     applyDocumentTheme(state.theme);
+    if (state.theme !== "system" || typeof window === "undefined") return;
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const onChange = () => applyDocumentTheme("system");
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
   }, [state.theme]);
 
   const [indexed, setIndexed] = useState(false);
@@ -1379,6 +1384,12 @@ export function useWorkbenchController(bridge: HostBridge) {
       dispatch({ type: "SET_THEME", theme });
       try {
         await bridge.setThemePreference(theme);
+        if (
+          theme === "system" &&
+          !document.documentElement.hasAttribute("data-theme")
+        ) {
+          applyDocumentTheme("system");
+        }
       } catch {
         // Ignore in browser-only preview
       }

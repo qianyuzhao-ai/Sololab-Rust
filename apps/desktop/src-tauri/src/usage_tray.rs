@@ -1,7 +1,7 @@
 use objc2::{msg_send, rc::Retained, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
-    NSBackingStoreType, NSColor, NSPanel, NSPopUpMenuWindowLevel, NSWindowCollectionBehavior,
-    NSWindowStyleMask,
+    NSAppearance, NSAppearanceCustomization, NSAppearanceNameDarkAqua, NSBackingStoreType, NSColor,
+    NSPanel, NSPopUpMenuWindowLevel, NSWindowCollectionBehavior, NSWindowStyleMask,
 };
 use objc2_app_kit::{NSEvent, NSScreen, NSWindow};
 use objc2_foundation::{NSPoint, NSRect, NSSize};
@@ -9,7 +9,7 @@ use std::cell::RefCell;
 use tauri::{
     tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent},
     utils::{config::WindowEffectsConfig, WindowEffect, WindowEffectState},
-    App, Emitter, Theme, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+    App, Emitter, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
 
 const PANEL_WIDTH: f64 = 522.;
@@ -59,6 +59,12 @@ fn make_panel(mtm: MainThreadMarker, frame: NSRect) -> Retained<UsagePanel> {
     };
     unsafe {
         panel.setReleasedWhenClosed(false);
+        // Scope dark vibrancy to this NSPanel alone; tao's window `.theme(...)`
+        // mutates NSApplication.appearance globally and breaks the main window's
+        // system-appearance tracking.
+        if let Some(dark) = NSAppearance::appearanceNamed(NSAppearanceNameDarkAqua) {
+            panel.setAppearance(Some(&dark));
+        }
     }
     panel.setFloatingPanel(true);
     panel.setHidesOnDeactivate(false);
@@ -89,7 +95,6 @@ pub fn setup(app: &App) -> tauri::Result<()> {
         .inner_size(PANEL_WIDTH, PANEL_HEIGHT)
         .decorations(false)
         .transparent(true)
-        .theme(Some(Theme::Dark))
         .effects(WindowEffectsConfig {
             effects: vec![WindowEffect::Popover],
             state: Some(WindowEffectState::Active),
