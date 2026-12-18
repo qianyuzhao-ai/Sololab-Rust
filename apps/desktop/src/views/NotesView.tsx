@@ -4,9 +4,11 @@ import { zh } from "@blocknote/core/locales";
 import { BlockNoteView } from "@blocknote/mantine";
 import { SuggestionMenuController, useCreateBlockNote } from "@blocknote/react";
 import {
-  ArrowLeft, ChevronRight, FolderInput, Heading1, Heading2, Heading3, List, ListChecks,
+  ArrowLeft, ChevronRight, Download, FolderInput, Heading1, Heading2, Heading3, List, ListChecks,
   ListOrdered, Minus, NotebookPen, Plus, Quote, SquareCode, Star, Trash2, Type,
 } from "lucide-react";
+import { useImperativeHandle, useRef, useState, type Ref } from "react";
+import { exportMarkdown } from "../bridge/noteExport";
 import { Button } from "@sololab/ui";
 import type { ThemePreference } from "@sololab/shared-types";
 import { pathTo, type Note, type Notes } from "../stores/useNotes";
@@ -28,7 +30,12 @@ const icons = {
   check_list: ListChecks, quote: Quote, code_block: SquareCode, divider: Minus,
 };
 
-function Editor({ note, update, theme }: { note: Note; update: Notes["update"]; theme: ThemePreference }) {
+function Editor({ note, update, theme, ref }: {
+  note: Note;
+  update: Notes["update"];
+  theme: ThemePreference;
+  ref: Ref<() => string>;
+}) {
   const editor = useCreateBlockNote({
     schema,
     initialContent: note.blocks.length ? note.blocks : undefined,
@@ -37,6 +44,15 @@ function Editor({ note, update, theme }: { note: Note; update: Notes["update"]; 
       placeholders: { ...zh.placeholders, default: "输入文字，或按 / 插入内容" },
     },
   });
+  useImperativeHandle(ref, () => () => {
+    const title = note.title.trim();
+    const markdown = editor.blocksToMarkdownLossy([
+      ...(title ? [{ type: "heading" as const, props: { level: 1 as const }, content: title }] : []),
+      ...editor.document,
+    ]);
+    return markdown.trimEnd() + "\n";
+  }, [editor, note.title]);
+
   return (
     <article className="sl-note mx-auto w-full max-w-[880px] pt-[8vh] pb-[35vh]">
       <input
@@ -80,6 +96,22 @@ export default function NotesView({ notes, theme, onBack }: {
   onBack: () => void;
 }) {
   const { active, visible, update, select, create, error, saving } = notes;
+  const getMarkdown = useRef<() => string>(null);
+  const [exporting, setExporting] = useState(false);
+  const [message, setMessage] = useState("");
+
+  async function download() {
+    if (!active || !getMarkdown.current || exporting) return;
+    setExporting(true);
+    setMessage("");
+    try {
+      setMessage(await exportMarkdown(active.title, getMarkdown.current()));
+    } catch (err) {
+      setMessage(`导出失败 · ${String(err)}`);
+    } finally {
+      setExporting(false);
+    }
+  }
   return (
     <main className="flex h-full min-w-0 flex-col">
       <header data-tauri-drag-region className="sl-chat-titlebar flex h-14 shrink-0 items-center gap-1 pr-5 pb-3 text-xs text-oreo-secondary">
@@ -116,6 +148,8 @@ export default function NotesView({ notes, theme, onBack }: {
                 })}
               </select>
             </label>
+            <Button size="icon-sm" variant="ghost" title="导出 Markdown" disabled={exporting}
+              onClick={() => void download()}><Download size={15} /></Button>
             <Button size="icon-sm" variant="ghost" title="移动到最近删除"
               onClick={() => update(active, { deletedAt: Date.now() }, true)}><Trash2 size={15} /></Button>
           </>
@@ -123,13 +157,19 @@ export default function NotesView({ notes, theme, onBack }: {
         <Button size="icon-sm" variant="ghost" title="新建笔记" disabled={!notes.loaded}
           onClick={() => create()}><Plus size={16} /></Button>
       </header>
+      {message && (
+        <div role="status" className="flex items-center gap-3 bg-oreo-subtle px-6 py-2 text-xs">
+          <span className="min-w-0 flex-1 break-all">{message}</span>
+          <button className="cursor-pointer text-oreo-secondary" onClick={() => setMessage("")}>关闭</button>
+        </div>
+      )}
       {error && <div role="alert" className="bg-oreo-subtle px-6 py-2 text-sm">
         {notes.loaded ? "笔记未保存" : "笔记读取失败"} · {error}
         <button className="ml-3 cursor-pointer underline" onClick={notes.retry}>重试</button>
       </div>}
       {active ? (
         <div key={active.id} className="min-h-0 flex-1 overflow-auto">
-          <Editor note={active} update={update} theme={theme} />
+          <Editor ref={getMarkdown} note={active} update={update} theme={theme} />
         </div>
       ) : notes.loaded && (
         <div className="m-auto flex flex-col items-center gap-4 pb-16">
