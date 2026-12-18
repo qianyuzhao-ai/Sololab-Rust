@@ -821,7 +821,10 @@ final class VoiceHud {
         case .preview(let text):
             orbView.setMood(.speaking)
             borderLayer.strokeColor = (dark ? NSColor.white.withAlphaComponent(0.28) : NSColor.white.withAlphaComponent(0.92)).cgColor
-            primaryLabel.stringValue = text
+            primaryLabel.stringValue = singleLineText(text)
+            primaryLabel.maximumNumberOfLines = 1
+            primaryLabel.usesSingleLineMode = true
+            primaryLabel.lineBreakMode = .byTruncatingHead
             primaryLabel.isHidden = false
             timerLabel.isHidden = false
             dividerView.isHidden = false
@@ -867,6 +870,12 @@ final class VoiceHud {
         }
     }
 
+    private func singleLineText(_ text: String) -> String {
+        text.replacingOccurrences(of: "\r\n", with: " ")
+            .replacingOccurrences(of: "\n", with: " ")
+            .replacingOccurrences(of: "\r", with: " ")
+    }
+
     private func measureTextWidth(_ text: String, font: NSFont) -> CGFloat {
         ceil((text as NSString).size(withAttributes: [.font: font]).width) + 6
     }
@@ -885,20 +894,9 @@ final class VoiceHud {
             return NSSize(width: width, height: 48)
 
         case .preview(let text):
-            let singleW = measureTextWidth(text, font: font)
-            let maxSingleTextW: CGFloat = 310
-            if singleW <= maxSingleTextW {
-                primaryLabel.maximumNumberOfLines = 1
-                primaryLabel.usesSingleLineMode = true
-                primaryLabel.lineBreakMode = .byTruncatingHead
-                let w = max(248, min(444, 9 + 34 + 11 + singleW + 12 + 1 + 10 + 38 + 16))
-                return NSSize(width: w, height: 50)
-            } else {
-                primaryLabel.maximumNumberOfLines = 2
-                primaryLabel.usesSingleLineMode = false
-                primaryLabel.lineBreakMode = .byTruncatingHead
-                return NSSize(width: 456, height: 68)
-            }
+            let singleW = measureTextWidth(singleLineText(text), font: font)
+            let w = max(248, min(456, 9 + 34 + 11 + singleW + 12 + 1 + 10 + 38 + 16))
+            return NSSize(width: w, height: 50)
 
         case .transcribing:
             let textW = measureTextWidth("正在转写…", font: font)
@@ -929,7 +927,7 @@ final class VoiceHud {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
 
-        let radius: CGFloat = bounds.height > 58 ? 24 : bounds.height / 2
+        let radius: CGFloat = bounds.height / 2
         glassContainer.frame = bounds
         if let visual = legacyBackdrop {
             visual.layer?.cornerRadius = radius
@@ -989,7 +987,7 @@ final class VoiceHud {
 
             let textX = orbView.frame.maxX + 11
             let textW = max(60, dividerView.frame.minX - textX - 11)
-            let textH: CGFloat = bounds.height > 58 ? 40 : 20
+            let textH: CGFloat = 20
             primaryLabel.frame = NSRect(x: textX, y: round((bounds.height - textH) / 2), width: textW, height: textH)
 
         case .transcribing, .error, .warning:
