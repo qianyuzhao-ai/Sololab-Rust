@@ -9,6 +9,7 @@ use uuid::Uuid;
 pub struct Note {
     pub id: Uuid,
     pub parent_id: Option<Uuid>,
+    pub position: Option<i64>,
     pub title: String,
     pub created_at: i64,
     pub updated_at: i64,
@@ -37,6 +38,32 @@ impl LocalStore {
         }
         notes.sort_by_key(|n| n.created_at);
         Ok(notes)
+    }
+
+    /// Only a trashed page can be purged. Delete children first so an
+    /// interrupted operation never leaves a page pointing to a missing parent.
+    pub fn purge_note(&self, id: Uuid) -> Result<Vec<Uuid>> {
+        let pages = self.list_notes()?;
+        ensure!(
+            pages.iter().any(|n| n.id == id && n.deleted_at.is_some()),
+            "只能彻底删除回收站中的笔记"
+        );
+        let mut ids = vec![id];
+        let mut seen = std::collections::HashSet::from([id]);
+        let mut cursor = 0;
+        while cursor < ids.len() {
+            let parent = ids[cursor];
+            for child in pages.iter().filter(|n| n.parent_id == Some(parent)) {
+                ensure!(seen.insert(child.id), "笔记层级异常");
+                ids.push(child.id);
+            }
+            cursor += 1;
+        }
+        let dir = self.root_dir().join("notes");
+        for page in ids.iter().rev() {
+            fs::remove_file(dir.join(format!("{page}.json")))?;
+        }
+        Ok(ids)
     }
 
     pub fn save_note(&self, note: &Note) -> Result<()> {
@@ -68,6 +95,7 @@ mod tests {
         let mut note = Note {
             id: Uuid::new_v4(),
             parent_id: None,
+            position: Some(1024),
             title: "设计".into(),
             created_at: 1,
             updated_at: 2,
@@ -88,6 +116,12 @@ mod tests {
         loaded[0].parent_id = Some(note.id);
         assert!(store.save_note(&loaded[0]).is_err());
         assert_eq!(store.list_notes().unwrap()[0].parent_id, None);
+        assert!(store.purge_note(root).is_err());
+        let mut parent = store.list_notes().unwrap().remove(0);
+        parent.deleted_at = Some(5);
+        store.save_note(&parent).unwrap();
+        assert_eq!(store.purge_note(root).unwrap(), vec![root, note.id]);
+        assert!(store.list_notes().unwrap().is_empty());
         fs::remove_dir_all(dir).unwrap();
     }
 }

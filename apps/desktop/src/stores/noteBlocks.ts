@@ -1,3 +1,4 @@
+import { createCallout } from "../views/NoteCallout";
 import { BlockNoteEditor, BlockNoteSchema, createHeadingBlockSpec, defaultBlockSpecs } from "@blocknote/core";
 
 const { paragraph, bulletListItem, numberedListItem, checkListItem, quote, codeBlock, divider } = defaultBlockSpecs;
@@ -5,6 +6,8 @@ export const schema = BlockNoteSchema.create({
   blockSpecs: {
     paragraph, heading: createHeadingBlockSpec({ levels: [1, 2, 3], allowToggleHeadings: false }),
     bulletListItem, numberedListItem, checkListItem, quote, codeBlock, divider,
+    toggleListItem: defaultBlockSpecs.toggleListItem,
+    callout: createCallout(),
   },
 });
 export type NoteBlock = typeof schema.Block;

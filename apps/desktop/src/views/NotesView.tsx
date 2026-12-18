@@ -1,24 +1,25 @@
 import { parseMarkdown, schema } from "../stores/noteBlocks";
-import { filterSuggestionItems, getDefaultSlashMenuItems } from "@blocknote/core/extensions";
+import { filterSuggestionItems, getDefaultSlashMenuItems, insertOrUpdateBlockForSlashMenu } from "@blocknote/core/extensions";
 import { zh } from "@blocknote/core/locales";
 import { BlockNoteView } from "@blocknote/mantine";
 import { SuggestionMenuController, useCreateBlockNote } from "@blocknote/react";
 import {
-  ArrowLeft, ChevronRight, Download, FolderInput, Heading1, Heading2, Heading3, List, ListChecks,
+  ArrowLeft, ChevronRight, Download, FolderInput, Heading1, Heading2, Heading3, Keyboard, Lightbulb, List, ListChecks,
   ListOrdered, Minus, NotebookPen, Plus, Quote, SquareCode, Star, Trash2, Type, Upload,
 } from "lucide-react";
-import { useImperativeHandle, useRef, useState, type Ref } from "react";
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { exportMarkdown } from "../bridge/noteExport";
-import { Button } from "@sololab/ui";
+import { Button, Dialog, DialogContent, DialogTitle, DialogDescription } from "@sololab/ui";
 import type { ThemePreference } from "@sololab/shared-types";
-import { pathTo, type Note, type Notes } from "../stores/useNotes";
+import type { Note, Notes } from "../stores/useNotes";
+import { pathTo } from "../stores/noteTree";
 import "@blocknote/mantine/style.css";
 import "./notes.css";
 
 const icons = {
   heading: Heading1, heading_2: Heading2, heading_3: Heading3,
   paragraph: Type, bullet_list: List, numbered_list: ListOrdered,
-  check_list: ListChecks, quote: Quote, code_block: SquareCode, divider: Minus,
+  toggle_list: ChevronRight, check_list: ListChecks, quote: Quote, code_block: SquareCode, divider: Minus,
 };
 
 function Editor({ note, update, theme, ref }: {
@@ -32,6 +33,7 @@ function Editor({ note, update, theme, ref }: {
     initialContent: note.blocks.length ? note.blocks : undefined,
     dictionary: {
       ...zh,
+      toggle_blocks: { toggle_button: "展开或收起", add_block_button: "点击添加折叠内容" },
       placeholders: { ...zh.placeholders, default: "输入文字，或按 / 插入内容" },
     },
   });
@@ -45,7 +47,18 @@ function Editor({ note, update, theme, ref }: {
   }, [editor, note.title]);
 
   return (
-    <article className="sl-note mx-auto w-full max-w-[880px] pt-[8vh] pb-[35vh]">
+    <article
+      className="sl-note mx-auto w-full max-w-[880px] pt-[8vh] pb-[35vh]"
+      onKeyDownCapture={(event) => {
+        if (event.nativeEvent.isComposing || !event.altKey || !(event.metaKey || event.ctrlKey)
+          || !editor.isFocused() || !["Digit4", "Digit5"].includes(event.code)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const block = editor.getTextCursorPosition().block;
+        const type = event.code === "Digit4" ? "toggleListItem" : "callout";
+        editor.updateBlock(block, { type: block.type === type ? "paragraph" : type });
+      }}
+    >
       <input
         className="mb-5 w-full bg-transparent text-[36px] leading-tight font-bold tracking-tight outline-none placeholder:text-oreo-tertiary"
         aria-label="笔记标题"
@@ -69,22 +82,32 @@ function Editor({ note, update, theme, ref }: {
             const Icon = icons[item.key as keyof typeof icons];
             return [{
               ...item,
+              title: item.key === "toggle_list" ? "折叠块" : item.title,
+              subtext: item.key === "toggle_list" ? "展开或收起嵌套内容" : item.subtext,
               group: item.key.startsWith("heading") ? "标题" : "基础块",
               aliases: [...(item.aliases ?? []), item.key.replaceAll("_", " ")],
               icon: <Icon size={18} />,
             }];
           });
-          return filterSuggestionItems(items, query);
+          return filterSuggestionItems([...items, {
+            title: "提示块",
+            group: "基础块",
+            subtext: "突出提示、信息、注意事项或完成状态",
+            aliases: ["callout", "tip", "提示", "注意", "信息"],
+            icon: <Lightbulb size={18} />,
+            onItemClick: () => insertOrUpdateBlockForSlashMenu(editor, { type: "callout" }),
+          }], query);
         }} />
       </BlockNoteView>
     </article>
   );
 }
 
-export default function NotesView({ notes, theme, onBack }: {
+export default function NotesView({ notes, theme, onBack, onSearch }: {
   notes: Notes;
   theme: ThemePreference;
   onBack: () => void;
+  onSearch: () => void;
 }) {
   const { active, visible, update, select, create, error, saving } = notes;
   const getMarkdown = useRef<() => string>(null);
@@ -92,6 +115,27 @@ export default function NotesView({ notes, theme, onBack }: {
   const [importing, setImporting] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [message, setMessage] = useState("");
+  const [help, setHelp] = useState(false);
+
+  useEffect(() => {
+    if (!notes.open || !notes.loaded) return;
+    function shortcut(event: KeyboardEvent) {
+      if (!(event.metaKey || event.ctrlKey) || event.isComposing || event.repeat
+        || document.querySelector('[role="dialog"]')) return;
+      const action = event.altKey && !event.shiftKey ? {
+        KeyN: () => create(),
+        KeyF: onSearch,
+        KeyD: () => active && update(active, { favorite: !active.favorite }, true),
+        KeyT: () => document.querySelector<HTMLInputElement>(".sl-note > input")?.select(),
+        Slash: () => setHelp(true),
+      }[event.code] : undefined;
+      if (!action) return;
+      event.preventDefault();
+      action();
+    }
+    window.addEventListener("keydown", shortcut);
+    return () => window.removeEventListener("keydown", shortcut);
+  }, [active, create, update, onSearch, notes.loaded, notes.open]);
 
   async function importFiles(files: File[]) {
     if (!files.length || importing) return;
@@ -150,7 +194,7 @@ export default function NotesView({ notes, theme, onBack }: {
                 aria-label="移动笔记"
                 className="absolute inset-0 w-full cursor-pointer opacity-0"
                 value={active.parentId ?? ""}
-                onChange={(event) => update(active, { parentId: event.target.value || null }, true)}
+                onChange={(event) => notes.move(active, visible.find((page) => page.id === event.target.value) ?? null, "inside")}
               >
                 <option value="">全部笔记</option>
                 {visible.map((page) => {
@@ -162,10 +206,13 @@ export default function NotesView({ notes, theme, onBack }: {
             </label>
             <Button size="icon-sm" variant="ghost" title="导出 Markdown" disabled={exporting}
               onClick={() => void download()}><Download size={15} /></Button>
-            <Button size="icon-sm" variant="ghost" title="移动到最近删除"
+            <Button size="icon-sm" variant="ghost" title="移到回收站"
               onClick={() => update(active, { deletedAt: Date.now() }, true)}><Trash2 size={15} /></Button>
           </>
         )}
+        <Button size="icon-sm" variant="ghost" title="笔记快捷键" onClick={() => setHelp(true)}>
+          <Keyboard size={16} />
+        </Button>
         <input
           hidden
           ref={picker}
@@ -183,6 +230,28 @@ export default function NotesView({ notes, theme, onBack }: {
         <Button size="icon-sm" variant="ghost" title="新建笔记" disabled={!notes.loaded}
           onClick={() => create()}><Plus size={16} /></Button>
       </header>
+      {help && (
+        <Dialog open onOpenChange={setHelp}>
+          <DialogContent className="w-[400px] rounded-[18px] bg-oreo-base p-6">
+            <DialogTitle>笔记快捷键</DialogTitle>
+            <DialogDescription>在正文中按 / 打开块菜单，点击提示块图标切换样式。</DialogDescription>
+            <dl className="space-y-2 text-[13px]">
+              {[
+                ["新建笔记", "Alt N"], ["搜索标题或正文", "Alt F"], ["编辑标题", "Alt T"],
+                ["收藏或取消收藏", "Alt D"], ["保存", "S"], ["正文", "Alt 0"],
+                ["标题", "Alt 1 / 2 / 3"], ["切换折叠块", "Alt 4"], ["切换提示块", "Alt 5"],
+                ["显示快捷键", "Alt /"],
+              ].map(([name, keys]) => (
+                <div className="flex justify-between" key={name}>
+                  <dt>{name}</dt>
+                  <dd><kbd className="text-oreo-secondary">{navigator.platform.startsWith("Mac")
+                    ? "⌘ " + keys.replace("Alt", "⌥") : "Ctrl " + keys}</kbd></dd>
+                </div>
+              ))}
+            </dl>
+          </DialogContent>
+        </Dialog>
+      )}
       {message && (
         <div role="status" className="flex items-center gap-3 bg-oreo-subtle px-6 py-2 text-xs">
           <span className="min-w-0 flex-1 break-all">{message}</span>

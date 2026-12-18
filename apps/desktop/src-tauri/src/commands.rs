@@ -696,3 +696,16 @@ pub async fn save_note(
         .save_note(&note)
         .map_err(|e| format!("{e:#}"))
 }
+
+#[tauri::command]
+pub async fn purge_note(
+    state: State<'_, DesktopHostState>,
+    id: uuid::Uuid,
+) -> Result<Vec<uuid::Uuid>, String> {
+    state
+        .store
+        .lock()
+        .map_err(|e| e.to_string())?
+        .purge_note(id)
+        .map_err(|e| format!("{e:#}"))
+}

@@ -2,6 +2,7 @@ import type { NotePage } from "@sololab/shared-types";
 import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { isTauriRuntime } from "../bridge/tauriBridge";
+import { comparePages, pathTo, planMove, position, type Placement } from "./noteTree";
 import type { NoteBlock } from "./noteBlocks";
 
 export type Note = NotePage<NoteBlock>;
@@ -29,16 +30,6 @@ async function loadNotes(): Promise<Note[]> {
   }
   localStorage.removeItem(pendingKey);
   return pages;
-}
-
-export function pathTo(pages: Note[], note: Note) {
-  const path = [note];
-  while (path[0].parentId) {
-    const parent = pages.find((page) => page.id === path[0].parentId);
-    if (!parent || path.includes(parent)) break;
-    path.unshift(parent);
-  }
-  return path;
 }
 
 export function useNotes(open: boolean) {
@@ -108,7 +99,7 @@ export function useNotes(open: boolean) {
     };
   }, [open, flush]);
 
-  const visible = pages.filter((note) => !pathTo(pages, note).some((page) => page.deletedAt));
+  const visible = pages.filter((note) => !pathTo(pages, note).some((page) => page.deletedAt)).sort(comparePages);
   const active = visible.find((note) => note.id === selected) ?? visible[0];
 
   function select(id: string) {
@@ -138,20 +129,41 @@ export function useNotes(open: boolean) {
     else timer.current = window.setTimeout(flush, 500);
   }
 
+  function move(source: Note, target: Note | null, placement: Placement) {
+    const changes = planMove(visible, source, target, placement);
+    for (const { page, parentId, position } of changes) {
+      update(page, { parentId, position });
+    }
+    void flush();
+  }
+
+  async function purge(note: Note) {
+    if (!note.deletedAt || dirty.current.size || writing.current) throw new Error("请等待笔记保存后重试");
+    const ids = isTauriRuntime()
+      ? await invoke<string[]>("purge_note", { id: note.id })
+      : pages.filter((page) => pathTo(pages, page).includes(note)).map((page) => page.id).reverse();
+    if (!isTauriRuntime()) {
+      for (const id of ids) localStorage.removeItem(webKey + id);
+    }
+    setPages((prev) => prev.filter((page) => !ids.includes(page.id)));
+  }
+
   function create(
     parentId: string | null = null,
     content: Pick<Note, "title" | "blocks"> = { title: "", blocks: [] },
   ) {
     const id = crypto.randomUUID();
+    const last = visible.filter((page) => page.parentId === parentId).at(-1);
     update({
       id, parentId, ...content, favorite: false,
+      position: Math.max(Date.now(), last ? position(last) + 1024 : 0),
       createdAt: Date.now(), updatedAt: Date.now(), deletedAt: null,
     }, {}, true);
     select(id);
   }
 
   return {
-    pages, visible, active, select, update, create, loaded, saving, error,
+    open, pages, visible, active, select, update, create, move, purge, loaded, saving, error,
     retry: () => loaded ? void flush() : setAttempt((n) => n + 1),
   };
 }

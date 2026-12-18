@@ -30,3 +30,41 @@
 .sl-note .bn-editor [data-content-type="heading"][data-level="3"] {
   --level: 1.25em;
 }
+
+.sl-note-row[data-drop="inside"] {
+  background: var(--oreo-bg-subtle);
+  outline: 1px solid var(--oreo-text-tertiary);
+  outline-offset: -1px;
+}
+
+.sl-note-row[data-drop="before"] {
+  box-shadow: inset 0 2px var(--foreground);
+}
+
+.sl-note-row[data-drop="after"] {
+  box-shadow: inset 0 -2px var(--foreground);
+}
+
+.sl-note-callout {
+  --accent: #ce8d12;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  padding: 12px 16px;
+  margin-block: 4px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 11%, transparent);
+}
+
+.sl-note-callout[data-tone="info"] { --accent: #4284dc; }
+.sl-note-callout[data-tone="warning"] { --accent: #de624d; }
+.sl-note-callout[data-tone="success"] { --accent: #269b78; }
+
+.sl-note-callout > button {
+  display: grid;
+  place-items: center;
+  height: 1.75em;
+  color: var(--accent);
+  cursor: pointer;
+}

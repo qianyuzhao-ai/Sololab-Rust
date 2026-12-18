@@ -406,6 +406,7 @@ export type WorkbenchEvent =
     };
 
 export interface NotePage<Block = unknown> {
+  position?: number | null;
   id: string;
   title: string;
   parentId: string | null;

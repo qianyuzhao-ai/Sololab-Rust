@@ -135,6 +135,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::list_notes,
             commands::save_note,
+            commands::purge_note,
             save_file::export_note_markdown,
             #[cfg(target_os = "macos")]
             commands::title_bar_double_click,

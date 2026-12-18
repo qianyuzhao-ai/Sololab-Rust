@@ -182,7 +182,15 @@ export function App() {
         {notesOpen && (
           <div hidden={!!settings} className="min-w-0 flex-1 bg-oreo-base">
             <Suspense fallback={<p className="p-12 text-sm text-oreo-secondary">正在打开笔记…</p>}>
-              <NotesView notes={notes} theme={wb.theme} onBack={() => setNotesOpen(false)} />
+              <NotesView
+                notes={notes}
+                theme={wb.theme}
+                onBack={() => setNotesOpen(false)}
+                onSearch={() => {
+                  setSidebarOpen(true);
+                  requestAnimationFrame(() => document.getElementById("note-search")?.focus());
+                }}
+              />
             </Suspense>
           </div>
         )}
