@@ -62,6 +62,21 @@ function Tool({
 }
 
 export function BrowserPane(props: BrowserProps) {
+  const [privateSession, setPrivateSession] = useState<string | null>(null);
+  return (
+    <BrowserSession
+      key={privateSession ?? "shared"}
+      {...props}
+      privateSession={privateSession}
+      onChangeSession={setPrivateSession}
+    />
+  );
+}
+
+function BrowserSession(props: BrowserProps & {
+  privateSession: string | null;
+  onChangeSession: (session: string | null) => void;
+}) {
   const [menu, setMenu] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerTab, setDrawerTab] = useState<DevDrawerTab>("activity");
@@ -70,7 +85,7 @@ export function BrowserPane(props: BrowserProps) {
   const [secMaxOutput, setSecMaxOutput] = useState("");
   const [secDenyActions, setSecDenyActions] = useState<string[]>([]);
   const address = useRef<HTMLInputElement>(null);
-  const browser = useBrowser(props, menu);
+  const browser = useBrowser(props, menu, props.privateSession);
 
   useEffect(() => {
     setSecDomains(browser.security.allowedDomains.join(", "));
@@ -117,7 +132,7 @@ export function BrowserPane(props: BrowserProps) {
     return <p className="p-4 text-xs text-oreo-secondary">请在 Sololab 桌面端打开内置浏览器。</p>;
   }
 
-  const sessionScopeLabel = browser.isolated
+  const sessionScopeLabel = props.privateSession
     ? "独立隔离会话"
     : props.workspaceName
       ? `工作区共享 · ${props.workspaceName}`
@@ -455,7 +470,7 @@ export function BrowserPane(props: BrowserProps) {
               <div className="min-w-0 space-y-0.5">
                 <div className="flex items-center gap-1.5 font-medium text-foreground">
                   <LayersIcon className="size-3.5 text-oreo-secondary" />
-                  <span>{browser.isolated ? "独立隔离会话" : "工作区共享会话"}</span>
+                  <span>{props.privateSession ? "独立隔离会话" : "工作区共享会话"}</span>
                 </div>
                 <div className="truncate font-mono text-[11px] text-oreo-tertiary">
                   AGENT_BROWSER_SESSION={browser.sessionName}
@@ -464,12 +479,14 @@ export function BrowserPane(props: BrowserProps) {
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() => {
-                  browser.setIsolated((v) => !v);
+                disabled={browser.connecting}
+                onClick={async () => {
+                  if (props.privateSession && !(await browser.closeSession())) return;
+                  props.onChangeSession(props.privateSession ? null : `sololab-isolated-${crypto.randomUUID()}`);
                   setMenu(false);
                 }}
               >
-                {browser.isolated ? "切回工作区共享" : "新建独立会话"}
+                {props.privateSession ? "切回工作区共享" : "新建独立会话"}
               </Button>
             </div>
 

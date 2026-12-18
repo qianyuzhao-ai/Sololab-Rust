@@ -143,6 +143,7 @@ export interface BrowserCommandResult {
 
 export type BrowserStreamEvent =
   | { type: "frame"; seq: number; data: string; metadata: FrameMetadata }
+  | { type: "tabs"; tabs: BrowserTabInfo[] }
   | { type: "url"; url: string; timestamp: number }
   | {
       type: "status";
@@ -250,7 +251,7 @@ export function setBrowserSecurityConfig(
 }
 
 export function attachBrowserStream(
-  tabId: number,
+  tabId: string,
   sessionName: string,
   initialUrl: string | null,
   viewport: ViewportSpec | null,
@@ -267,11 +268,11 @@ export function attachBrowserStream(
   });
 }
 
-export function detachBrowserStream(tabId: number): Promise<void> {
+export function detachBrowserStream(tabId: string): Promise<void> {
   return invoke<void>("browser_detach", { tabId });
 }
 
-export function sendBrowserInput(tabId: number, input: BrowserInput): Promise<void> {
+export function sendBrowserInput(tabId: string, input: BrowserInput): Promise<void> {
   return invoke<void>("browser_input", { tabId, input });
 }
 

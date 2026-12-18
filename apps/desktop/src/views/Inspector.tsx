@@ -38,7 +38,6 @@ const TerminalPane = lazy(() => import("./TerminalPane"));
 interface ContentProps {
   activeWorkspaceId: string | null;
   activeWorkspaceName: string | null;
-  onBrowserTitle: (id: number, title: string) => void;
   onSyncBrowserTabs: (
     tabs: RemoteBrowserTab[],
     options?: { resetBindings?: boolean; focusActive?: boolean },
@@ -238,7 +237,7 @@ export function Inspector({
             browserTabCount={browserTabs.length}
             workspaceId={content.activeWorkspaceId}
             workspaceName={content.activeWorkspaceName}
-            onTitle={content.onBrowserTitle}
+            key={content.activeWorkspaceId ?? "default"}
             onSyncTabs={content.onSyncBrowserTabs}
             onNewBrowserTab={content.onNewBrowserTab}
             onInsertIntoChat={content.onInsertIntoChat}

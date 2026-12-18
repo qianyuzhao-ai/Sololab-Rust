@@ -30,7 +30,7 @@ const CLI_TIMEOUT: Duration = Duration::from_secs(25);
 
 #[derive(Default)]
 pub struct AgentBrowserManager {
-    streams: Mutex<HashMap<u32, StreamHandle>>,
+    streams: Mutex<HashMap<String, StreamHandle>>,
     managed_sessions: Mutex<HashSet<String>>,
     recordings: Mutex<HashMap<String, PathBuf>>,
     routes: Mutex<HashMap<String, Vec<BrowserNetworkRoute>>>,
@@ -117,10 +117,10 @@ impl AgentBrowserManager {
 
     fn detach_streams_for_session(&self, session_name: &str) {
         let mut guard = self.streams.lock().unwrap();
-        let ids: Vec<u32> = guard
+        let ids: Vec<String> = guard
             .iter()
             .filter(|(_, h)| h.session_name == session_name)
-            .map(|(id, _)| *id)
+            .map(|(id, _)| id.clone())
             .collect();
         for id in ids {
             if let Some(handle) = guard.remove(&id) {
@@ -323,6 +323,9 @@ pub enum BrowserStreamEvent {
         seq: u64,
         data: String,
         metadata: FrameMetadata,
+    },
+    Tabs {
+        tabs: Vec<BrowserTabInfo>,
     },
     Url {
         url: String,
@@ -595,6 +598,7 @@ async fn run_cli_json(
     let output = tokio::time::timeout(
         CLI_TIMEOUT,
         Command::new(&binary)
+            .kill_on_drop(true)
             .arg("--session")
             .arg(session_name)
             .arg("--json")
@@ -641,7 +645,9 @@ async fn run_cli_json(
                 });
             return Err(msg);
         }
-        return Ok(parsed.get("data").cloned().unwrap_or(parsed));
+        if output.status.success() {
+            return Ok(parsed.get("data").cloned().unwrap_or(parsed));
+        }
     }
 
     if !output.status.success() {
@@ -687,19 +693,6 @@ fn parse_stream_status(value: &Value) -> StreamStatus {
             .and_then(Value::as_bool)
             .unwrap_or(false),
     }
-}
-
-fn parse_string_field(value: &Value, keys: &[&str]) -> String {
-    if let Some(s) = value.as_str() {
-        return s.trim().to_string();
-    }
-    let root = value.get("data").unwrap_or(value);
-    for key in keys {
-        if let Some(s) = root.get(*key).and_then(Value::as_str) {
-            return s.trim().to_string();
-        }
-    }
-    String::new()
 }
 
 fn parse_tab_list(value: &Value) -> Vec<BrowserTabInfo> {
@@ -772,6 +765,9 @@ fn parse_ws_event(text: &str) -> Option<BrowserStreamEvent> {
                 metadata,
             })
         }
+        "tabs" if value.get("tabs")?.is_array() => Some(BrowserStreamEvent::Tabs {
+            tabs: parse_tab_list(&value),
+        }),
         "url" => Some(BrowserStreamEvent::Url {
             url: value.get("url")?.as_str()?.to_string(),
             timestamp: value.get("timestamp").and_then(Value::as_u64).unwrap_or(0),
@@ -907,22 +903,15 @@ async fn fetch_session_info(
     manager: &AgentBrowserManager,
     session_name: &str,
 ) -> (String, String, Vec<BrowserTabInfo>) {
-    let (url_res, title_res, tabs_res) = tokio::join!(
-        run_cli_json(manager, session_name, &["get", "url"]),
-        run_cli_json(manager, session_name, &["get", "title"]),
-        run_cli_json(manager, session_name, &["tab"]),
-    );
-    let url = url_res
-        .ok()
-        .map(|v| parse_string_field(&v, &["url", "result", "value"]))
+    // A single snapshot keeps the title and URL tied to the same active tab.
+    let tabs = run_cli_json(manager, session_name, &["tab"])
+        .await
+        .map(|value| parse_tab_list(&value))
         .unwrap_or_default();
-    let title = title_res
-        .ok()
-        .map(|v| parse_string_field(&v, &["title", "result", "value"]))
-        .unwrap_or_default();
-    let tabs = tabs_res
-        .ok()
-        .map(|v| parse_tab_list(&v))
+    let (url, title) = tabs
+        .iter()
+        .find(|tab| tab.active)
+        .map(|tab| (tab.url.clone(), tab.title.clone()))
         .unwrap_or_default();
     (url, title, tabs)
 }
@@ -966,14 +955,17 @@ pub fn browser_resolve_session(
     workspace_id: Option<String>,
 ) -> Result<String, String> {
     let root_path = match workspace_id {
-        Some(wid) => state
-            .store
-            .lock()
-            .map_err(|_| "无法读取项目配置".to_string())?
-            .list_workspaces()
-            .into_iter()
-            .find(|w| w.id == wid)
-            .map(|w| w.root_path),
+        Some(wid) => Some(
+            state
+                .store
+                .lock()
+                .map_err(|_| "无法读取项目配置".to_string())?
+                .list_workspaces()
+                .into_iter()
+                .find(|w| w.id == wid)
+                .ok_or_else(|| "找不到浏览器所属工作区".to_string())?
+                .root_path,
+        ),
         None => None,
     };
     Ok(workspace_browser_session(root_path.as_deref()))
@@ -1013,7 +1005,7 @@ pub fn browser_set_security(
 pub async fn browser_attach(
     state: State<'_, DesktopHostState>,
     manager: State<'_, AgentBrowserManager>,
-    tab_id: u32,
+    tab_id: String,
     session_name: String,
     initial_url: Option<String>,
     viewport: Option<ViewportSpec>,
@@ -1022,7 +1014,7 @@ pub async fn browser_attach(
     require_session_name(&session_name)?;
     manager.sync_security_env(&state);
 
-    // Detach any existing stream for this UI tab before connecting a new one.
+    // Each attach attempt has its own ID, including retries for the same UI pane.
     if let Some(prev) = manager.streams.lock().unwrap().remove(&tab_id) {
         prev.abort();
     }
@@ -1134,7 +1126,10 @@ pub async fn browser_attach(
 }
 
 #[tauri::command]
-pub fn browser_detach(manager: State<'_, AgentBrowserManager>, tab_id: u32) -> Result<(), String> {
+pub fn browser_detach(
+    manager: State<'_, AgentBrowserManager>,
+    tab_id: String,
+) -> Result<(), String> {
     if let Some(handle) = manager.streams.lock().unwrap().remove(&tab_id) {
         handle.abort();
     }
@@ -1144,7 +1139,7 @@ pub fn browser_detach(manager: State<'_, AgentBrowserManager>, tab_id: u32) -> R
 #[tauri::command]
 pub async fn browser_input(
     manager: State<'_, AgentBrowserManager>,
-    tab_id: u32,
+    tab_id: String,
     input: BrowserInput,
 ) -> Result<(), String> {
     let sender = manager
@@ -1735,10 +1730,14 @@ pub async fn browser_command(
                 .recordings
                 .lock()
                 .unwrap()
-                .remove(&session_name)
-                .is_some();
+                .contains_key(&session_name);
             if had_recording {
-                let _ = run_cli_json(&manager, &session_name, &["record", "stop"]).await;
+                run_cli_json(&manager, &session_name, &["record", "stop"]).await?;
+                manager.recordings.lock().unwrap().remove(&session_name);
+            }
+            let result = run_cli_json(&manager, &session_name, &["close"]).await?;
+            if result.get("closed") == Some(&Value::Bool(false)) {
+                return Err("浏览器会话未能关闭".into());
             }
             let baseline = manager.diff_baselines.lock().unwrap().remove(&session_name);
             if let Some(base) = baseline {
@@ -1748,7 +1747,6 @@ pub async fn browser_command(
             manager.har_sessions.lock().unwrap().remove(&session_name);
             manager.detach_streams_for_session(&session_name);
             manager.untrack_session(&session_name);
-            let _ = run_cli_json(&manager, &session_name, &["close"]).await;
             Ok(BrowserCommandResult {
                 notice: Some("已停止当前浏览器会话".into()),
                 recording: Some(BrowserRecordingState {
@@ -2298,6 +2296,18 @@ mod tests {
             url,
             Some(BrowserStreamEvent::Url { ref url, .. }) if url == "https://example.com"
         ));
+    }
+
+    #[test]
+    fn forwards_stream_tabs_with_stable_ids_and_active_state() {
+        let event = parse_ws_event(r#"{"type":"tabs","tabs":[{"tabId":"t7","active":false},{"tabId":"t9","active":true,"url":"https://example.com","title":"Example"}]}"#).unwrap();
+        let wire = serde_json::to_value(event).unwrap();
+        assert_eq!(wire["type"], "tabs");
+        assert_eq!(wire["tabs"][0]["id"], "t7");
+        assert_eq!(wire["tabs"][1]["id"], "t9");
+        assert_eq!(wire["tabs"][1]["active"], true);
+        assert_eq!(wire["tabs"][1]["title"], "Example");
+        assert!(parse_ws_event(r#"{"type":"tabs","tabs":null}"#).is_none());
     }
 
     #[test]
