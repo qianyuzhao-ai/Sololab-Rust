@@ -5,6 +5,8 @@ import type {
   ElicitationResult,
 } from "@sololab/shared-types";
 import {
+  ChevronLeft,
+  ChevronRight,
   Circle,
   CircleDot,
   CircleHelp,
@@ -296,11 +298,18 @@ function QuestionForm({ request, onSubmit }: QuestionFormCardProps) {
   const [drafts, setDrafts] = useState<Record<string, FieldDraft>>(() =>
     createInitialDrafts(request.fields),
   );
+  const [currentIndex, setCurrentIndex] = useState(0);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
 
   const fields = request.fields;
   const count = fields.length;
+  const isMultiStep = count > 1;
+  const activeIndex = Math.min(currentIndex, Math.max(0, count - 1));
+  const activeField = count > 0 ? fields[activeIndex] : undefined;
+  const isFirst = activeIndex === 0;
+  const isLast = activeIndex >= count - 1;
+
   const hasRequired = fields.some((f) => f.required);
   const requiredSatisfied = fields
     .filter((f) => f.required)
@@ -314,6 +323,20 @@ function QuestionForm({ request, onSubmit }: QuestionFormCardProps) {
     !numberInvalid &&
     requiredSatisfied &&
     (hasRequired || anyFilled);
+
+  const activeDraft = activeField ? drafts[activeField.key] : undefined;
+  const activeNumberBad = Boolean(
+    activeField &&
+      activeDraft &&
+      activeField.kind === "number" &&
+      activeDraft.text.trim().length > 0 &&
+      parseNumberValue(activeField, activeDraft.text) === null,
+  );
+  const canAdvance =
+    !sending &&
+    !activeNumberBad &&
+    (!activeField?.required ||
+      (activeDraft ? isFieldFilled(activeField, activeDraft) : false));
 
   function updateField(key: string, patch: Partial<FieldDraft>) {
     setDrafts((prev) => ({
@@ -335,6 +358,15 @@ function QuestionForm({ request, onSubmit }: QuestionFormCardProps) {
     }
   }
 
+  function goPrev() {
+    setCurrentIndex((idx) => Math.max(0, idx - 1));
+  }
+
+  function goNext() {
+    if (!canAdvance) return;
+    setCurrentIndex((idx) => Math.min(count - 1, idx + 1));
+  }
+
   async function send(response: ElicitationResult) {
     if (!onSubmit || sending) return;
     setSending(true);
@@ -349,235 +381,249 @@ function QuestionForm({ request, onSubmit }: QuestionFormCardProps) {
 
   function handleFormSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (isMultiStep && !isLast) {
+      goNext();
+      return;
+    }
     if (!canSubmit) return;
     void send({ action: "accept", content: buildContent(fields, drafts) });
   }
 
   function handleShortcut(event: KeyboardEvent) {
-    if ((event.metaKey || event.ctrlKey) && event.key === "Enter" && canSubmit) {
+    if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
       event.preventDefault();
-      void send({ action: "accept", content: buildContent(fields, drafts) });
+      if (isMultiStep && !isLast) {
+        goNext();
+      } else if (canSubmit) {
+        void send({ action: "accept", content: buildContent(fields, drafts) });
+      }
     }
   }
 
   const headerTitle = isCustomMessage(request.message)
     ? request.message
-    : count > 1
-      ? `需要你回答（${count} 题）`
-      : "需要你确认";
+    : "需要你确认";
+
+  const options = activeField?.options ?? [];
+  const isMulti = activeField?.kind === "multi_select";
+  const isSelect =
+    activeField?.kind === "single_select" ||
+    activeField?.kind === "multi_select";
 
   return (
     <form
       onSubmit={handleFormSubmit}
       className="overflow-hidden rounded-xl border border-border bg-background text-sm"
     >
-      <div className="flex items-center gap-1.5 border-b border-border/60 px-3.5 py-2.5 text-xs font-medium text-muted-foreground">
-        <CircleHelp className="size-3.5 shrink-0" />
-        <span className="min-w-0 break-words">{headerTitle}</span>
+      <div className="flex items-center justify-between gap-2 border-b border-border/60 px-3.5 py-2.5 text-xs font-medium text-muted-foreground">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <CircleHelp className="size-3.5 shrink-0" />
+          <span className="min-w-0 break-words">{headerTitle}</span>
+        </div>
+        {isMultiStep && (
+          <span
+            aria-label={`第 ${activeIndex + 1} 题，共 ${count} 题`}
+            className="shrink-0 tabular-nums text-[11px] font-medium text-muted-foreground"
+          >
+            {activeIndex + 1} / {count}
+          </span>
+        )}
       </div>
 
-      {count > 0 && (
-        <div className="divide-y divide-border/60">
-          {fields.map((field, index) => {
-            const draft = drafts[field.key];
-            const options = field.options ?? [];
-            const isMulti = field.kind === "multi_select";
-            const isSelect =
-              field.kind === "single_select" || field.kind === "multi_select";
-            const numberBad =
-              field.kind === "number" &&
-              draft.text.trim().length > 0 &&
-              parseNumberValue(field, draft.text) === null;
+      {activeField && activeDraft && (
+        <div
+          key={activeField.key}
+          className="flex flex-col gap-2.5 px-3.5 py-3"
+        >
+          <div className="flex flex-col gap-0.5">
+            <p className="font-medium leading-snug text-foreground">
+              {activeField.label}
+              {isMulti && (
+                <span className="ml-1.5 text-xs font-normal text-muted-foreground">
+                  可多选
+                </span>
+              )}
+              {activeField.required && (
+                <span className="ml-1 text-xs font-normal text-muted-foreground">
+                  *
+                </span>
+              )}
+            </p>
+            {activeField.description && (
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                {activeField.description}
+              </p>
+            )}
+          </div>
 
-            return (
-              <div key={field.key} className="flex flex-col gap-2.5 px-3.5 py-3">
-                <div className="flex flex-col gap-0.5">
-                  <p className="font-medium leading-snug text-foreground">
-                    {count > 1 ? `${index + 1}. ` : ""}
-                    {field.label}
-                    {isMulti && (
-                      <span className="ml-1.5 text-xs font-normal text-muted-foreground">
-                        可多选
-                      </span>
-                    )}
-                    {field.required && (
-                      <span className="ml-1 text-xs font-normal text-muted-foreground">
-                        *
-                      </span>
-                    )}
-                  </p>
-                  {field.description && (
-                    <p className="text-xs leading-relaxed text-muted-foreground">
-                      {field.description}
-                    </p>
-                  )}
-                </div>
-
-                {isSelect && options.length > 0 && (
-                  <div
-                    role={isMulti ? "group" : "radiogroup"}
-                    aria-label={field.label}
-                    className="flex flex-col gap-1.5"
-                  >
-                    {options.map((option) => {
-                      const checked = draft.selected.includes(option.id);
-                      const Icon = isMulti
-                        ? checked
-                          ? SquareCheck
-                          : Square
-                        : checked
-                          ? CircleDot
-                          : Circle;
-                      return (
-                        <button
-                          key={option.id}
-                          type="button"
-                          role={isMulti ? "checkbox" : "radio"}
-                          aria-checked={checked}
-                          disabled={sending || !onSubmit}
-                          onClick={() => toggleOption(field, option.id)}
-                          className={cn(
-                            "flex w-full cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2 text-left text-[13.5px] leading-snug transition-colors disabled:cursor-not-allowed disabled:opacity-60",
-                            checked
-                              ? "border-border bg-muted text-foreground"
-                              : "border-transparent bg-transparent text-foreground hover:bg-muted/50",
-                          )}
-                        >
-                          <Icon
-                            className={cn(
-                              "mt-0.5 size-4 shrink-0",
-                              checked
-                                ? "text-foreground"
-                                : "text-muted-foreground",
-                            )}
-                          />
-                          <span className="flex min-w-0 flex-col gap-0.5">
-                            <span className="wrap-anywhere">
-                              {option.label}
-                              {option.recommended && (
-                                <span className="ml-1.5 inline-flex items-center rounded-md bg-green-500/10 px-1.5 py-0.5 text-[11px] font-medium text-green-700 dark:text-green-400">
-                                  推荐
-                                </span>
-                              )}
-                            </span>
-                            {option.description && (
-                              <span className="text-xs font-normal text-muted-foreground">
-                                {option.description}
-                              </span>
-                            )}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-
-                {isSelect && field.otherKey && (
-                  <Textarea
-                    rows={1}
-                    aria-label={`${field.label} - 其他或补充说明`}
-                    placeholder={
-                      field.otherPlaceholder || "其他想法或补充说明（可选）"
-                    }
+          {isSelect && options.length > 0 && (
+            <div
+              role={isMulti ? "group" : "radiogroup"}
+              aria-label={activeField.label}
+              className="flex flex-col gap-1.5"
+            >
+              {options.map((option) => {
+                const checked = activeDraft.selected.includes(option.id);
+                const Icon = isMulti
+                  ? checked
+                    ? SquareCheck
+                    : Square
+                  : checked
+                    ? CircleDot
+                    : Circle;
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    role={isMulti ? "checkbox" : "radio"}
+                    aria-checked={checked}
                     disabled={sending || !onSubmit}
-                    value={draft.other}
-                    onKeyDown={handleShortcut}
-                    onChange={(event) =>
-                      updateField(field.key, { other: event.currentTarget.value })
-                    }
-                    className="min-h-9 resize-y text-[13.5px]"
-                  />
-                )}
-
-                {field.kind === "text" && (
-                  <Textarea
-                    rows={2}
-                    aria-label={field.label}
-                    placeholder={field.required ? "请输入回答" : "请输入回答（可选）"}
-                    disabled={sending || !onSubmit}
-                    value={draft.text}
-                    onKeyDown={handleShortcut}
-                    onChange={(event) =>
-                      updateField(field.key, { text: event.currentTarget.value })
-                    }
-                    className="min-h-16 resize-y text-[13.5px]"
-                  />
-                )}
-
-                {field.kind === "boolean" && (
-                  <div
-                    role="radiogroup"
-                    aria-label={field.label}
-                    className="flex items-center gap-2"
+                    onClick={() => toggleOption(activeField, option.id)}
+                    className={cn(
+                      "flex w-full cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2 text-left text-[13.5px] leading-snug transition-colors disabled:cursor-not-allowed disabled:opacity-60",
+                      checked
+                        ? "border-border bg-muted text-foreground"
+                        : "border-transparent bg-transparent text-foreground hover:bg-muted/50",
+                    )}
                   >
-                    {[
-                      { label: "是", val: true },
-                      { label: "否", val: false },
-                    ].map(({ label, val }) => {
-                      const checked = draft.boolValue === val;
-                      return (
-                        <button
-                          key={label}
-                          type="button"
-                          role="radio"
-                          aria-checked={checked}
-                          disabled={sending || !onSubmit}
-                          onClick={() =>
-                            updateField(field.key, {
-                              boolValue: checked ? null : val,
-                            })
-                          }
-                          className={cn(
-                            "inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-[13.5px] transition-colors disabled:cursor-not-allowed disabled:opacity-60",
-                            checked
-                              ? "border-border bg-muted font-medium text-foreground"
-                              : "border-border/60 text-muted-foreground hover:bg-muted/50 hover:text-foreground",
-                          )}
-                        >
-                          {checked ? (
-                            <CircleDot className="size-3.5" />
-                          ) : (
-                            <Circle className="size-3.5" />
-                          )}
-                          {label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-
-                {field.kind === "number" && (
-                  <div className="flex flex-col gap-1">
-                    <input
-                      type="number"
-                      step={field.integerOnly ? 1 : "any"}
-                      min={field.minimum ?? undefined}
-                      max={field.maximum ?? undefined}
-                      aria-label={field.label}
-                      disabled={sending || !onSubmit}
-                      value={draft.text}
-                      onKeyDown={handleShortcut}
-                      onChange={(event) =>
-                        updateField(field.key, { text: event.currentTarget.value })
-                      }
-                      placeholder={
-                        field.integerOnly ? "请输入整数" : "请输入数字"
-                      }
-                      className="h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-[13.5px] shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50"
+                    <Icon
+                      className={cn(
+                        "mt-0.5 size-4 shrink-0",
+                        checked ? "text-foreground" : "text-muted-foreground",
+                      )}
                     />
-                    {numberBad && (
-                      <p role="alert" className="text-xs text-destructive">
-                        请输入有效{field.integerOnly ? "整数" : "数字"}
-                        {field.minimum != null || field.maximum != null
-                          ? `（范围 ${field.minimum ?? "-∞"} ~ ${field.maximum ?? "+∞"}）`
-                          : ""}
-                      </p>
+                    <span className="flex min-w-0 flex-col gap-0.5">
+                      <span className="wrap-anywhere">
+                        {option.label}
+                        {option.recommended && (
+                          <span className="ml-1.5 inline-flex items-center rounded-md bg-green-500/10 px-1.5 py-0.5 text-[11px] font-medium text-green-700 dark:text-green-400">
+                            推荐
+                          </span>
+                        )}
+                      </span>
+                      {option.description && (
+                        <span className="text-xs font-normal text-muted-foreground">
+                          {option.description}
+                        </span>
+                      )}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {isSelect && activeField.otherKey && (
+            <Textarea
+              rows={1}
+              aria-label={`${activeField.label} - 其他或补充说明`}
+              placeholder={
+                activeField.otherPlaceholder || "其他想法或补充说明（可选）"
+              }
+              disabled={sending || !onSubmit}
+              value={activeDraft.other}
+              onKeyDown={handleShortcut}
+              onChange={(event) =>
+                updateField(activeField.key, {
+                  other: event.currentTarget.value,
+                })
+              }
+              className="min-h-9 resize-y text-[13.5px]"
+            />
+          )}
+
+          {activeField.kind === "text" && (
+            <Textarea
+              rows={2}
+              aria-label={activeField.label}
+              placeholder={
+                activeField.required ? "请输入回答" : "请输入回答（可选）"
+              }
+              disabled={sending || !onSubmit}
+              value={activeDraft.text}
+              onKeyDown={handleShortcut}
+              onChange={(event) =>
+                updateField(activeField.key, {
+                  text: event.currentTarget.value,
+                })
+              }
+              className="min-h-16 resize-y text-[13.5px]"
+            />
+          )}
+
+          {activeField.kind === "boolean" && (
+            <div
+              role="radiogroup"
+              aria-label={activeField.label}
+              className="flex items-center gap-2"
+            >
+              {[
+                { label: "是", val: true },
+                { label: "否", val: false },
+              ].map(({ label, val }) => {
+                const checked = activeDraft.boolValue === val;
+                return (
+                  <button
+                    key={label}
+                    type="button"
+                    role="radio"
+                    aria-checked={checked}
+                    disabled={sending || !onSubmit}
+                    onClick={() =>
+                      updateField(activeField.key, {
+                        boolValue: checked ? null : val,
+                      })
+                    }
+                    className={cn(
+                      "inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-[13.5px] transition-colors disabled:cursor-not-allowed disabled:opacity-60",
+                      checked
+                        ? "border-border bg-muted font-medium text-foreground"
+                        : "border-border/60 text-muted-foreground hover:bg-muted/50 hover:text-foreground",
                     )}
-                  </div>
-                )}
-              </div>
-            );
-          })}
+                  >
+                    {checked ? (
+                      <CircleDot className="size-3.5" />
+                    ) : (
+                      <Circle className="size-3.5" />
+                    )}
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {activeField.kind === "number" && (
+            <div className="flex flex-col gap-1">
+              <input
+                type="number"
+                step={activeField.integerOnly ? 1 : "any"}
+                min={activeField.minimum ?? undefined}
+                max={activeField.maximum ?? undefined}
+                aria-label={activeField.label}
+                disabled={sending || !onSubmit}
+                value={activeDraft.text}
+                onKeyDown={handleShortcut}
+                onChange={(event) =>
+                  updateField(activeField.key, {
+                    text: event.currentTarget.value,
+                  })
+                }
+                placeholder={
+                  activeField.integerOnly ? "请输入整数" : "请输入数字"
+                }
+                className="h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-[13.5px] shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50"
+              />
+              {activeNumberBad && (
+                <p role="alert" className="text-xs text-destructive">
+                  请输入有效{activeField.integerOnly ? "整数" : "数字"}
+                  {activeField.minimum != null || activeField.maximum != null
+                    ? `（范围 ${activeField.minimum ?? "-∞"} ~ ${activeField.maximum ?? "+∞"}）`
+                    : ""}
+                </p>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -587,19 +633,52 @@ function QuestionForm({ request, onSubmit }: QuestionFormCardProps) {
         </p>
       )}
 
-      <div className="flex items-center justify-end gap-2 border-t border-border/60 px-3.5 py-2.5">
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          disabled={sending || !onSubmit}
-          onClick={() => void send({ action: "decline" })}
-        >
-          跳过
-        </Button>
-        <Button type="submit" size="sm" disabled={!canSubmit}>
-          {sending ? "提交中…" : count === 0 ? "确认" : "提交回答"}
-        </Button>
+      <div
+        className={cn(
+          "flex items-center gap-2 border-t border-border/60 px-3.5 py-2.5",
+          isMultiStep ? "justify-between" : "justify-end",
+        )}
+      >
+        {isMultiStep && (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={sending || isFirst}
+            onClick={goPrev}
+            className="gap-1"
+          >
+            <ChevronLeft className="size-3.5" />
+            上一题
+          </Button>
+        )}
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={sending || !onSubmit}
+            onClick={() => void send({ action: "decline" })}
+          >
+            跳过
+          </Button>
+          {isMultiStep && !isLast ? (
+            <Button
+              type="button"
+              size="sm"
+              disabled={!canAdvance}
+              onClick={goNext}
+              className="gap-1"
+            >
+              下一题
+              <ChevronRight className="size-3.5" />
+            </Button>
+          ) : (
+            <Button type="submit" size="sm" disabled={!canSubmit}>
+              {sending ? "提交中…" : count === 0 ? "确认" : "提交回答"}
+            </Button>
+          )}
+        </div>
       </div>
     </form>
   );
