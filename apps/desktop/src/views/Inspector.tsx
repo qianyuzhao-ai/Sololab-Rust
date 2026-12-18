@@ -264,6 +264,10 @@ export function Inspector({
             active={open && tab.id === activeTabId}
             item={tab}
             {...content}
+            onInsertIntoChat={tab.view === "canvas" ? (payload) => {
+              setFullscreen(false);
+              content.onInsertIntoChat(payload);
+            } : content.onInsertIntoChat}
           />
         ))}
 

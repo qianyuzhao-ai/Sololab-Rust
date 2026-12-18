@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import {
   CodeXmlIcon, CopyIcon, FileUpIcon, FrameIcon, ImportIcon, MessageSquarePlusIcon,
-  PlayIcon, PlusIcon, Redo2Icon, SquareIcon, Trash2Icon, Undo2Icon, type LucideIcon,
+  MousePointer2Icon, PlayIcon, PlusIcon, Redo2Icon, SquareIcon, Trash2Icon, Undo2Icon, type LucideIcon,
 } from "lucide-react";
 import { Button } from "@sololab/ui";
 import type { TimelineEntry } from "../../stores/workbenchStore";
@@ -9,6 +9,8 @@ import { CanvasStage } from "./CanvasStage";
 import { PageDialog } from "./PageDialog";
 import { appendPages, chatPrompt, defaultPage, readFrames, replyPages, type Frame, type Page } from "./model";
 import "./canvas.css";
+
+const DesignView = lazy(() => import("./DesignView"));
 
 function Tool({ icon: Icon, label, onClick, disabled }: {
   icon: LucideIcon; label: string; onClick: () => void; disabled?: boolean;
@@ -41,12 +43,14 @@ export default function CanvasPane({ workspaceId, timeline, active, onInsertInto
   const [future, setFuture] = useState<Frame[][]>([]);
   const [selection, setSelection] = useState<string>();
   const [playing, setPlaying] = useState(false);
+  const [designId, setDesignId] = useState<string>();
   const [dialog, setDialog] = useState<"create" | "edit">();
   const [fitKey, setFitKey] = useState(0);
   const [warning, setWarning] = useState("");
   const [fileError, setFileError] = useState("");
   const input = useRef<HTMLInputElement>(null);
   const selected = frames.find((frame) => frame.id === selection);
+  const designing = selected && designId === selected.id;
   const replies = useMemo(() => active && timeline ? replyPages(timeline) : [], [active, timeline]);
 
   useEffect(() => {
@@ -54,6 +58,7 @@ export default function CanvasPane({ workspaceId, timeline, active, onInsertInto
   }, [active]);
 
   function select(id?: string) {
+    if (id !== designId) setDesignId(undefined);
     setSelection(id);
     setPlaying(false);
   }
@@ -82,7 +87,7 @@ export default function CanvasPane({ workspaceId, timeline, active, onInsertInto
     if (!next) return;
     setPast(redo ? [...past, frames] : past.slice(0, -1));
     setFuture(redo ? future.slice(0, -1) : [...future, frames]);
-    apply(next, selection);
+    apply(next, next.some((frame) => frame.id === selection) ? selection : undefined);
     setFitKey((n) => n + 1);
   }
 
@@ -121,7 +126,8 @@ export default function CanvasPane({ workspaceId, timeline, active, onInsertInto
     <section
       className="flex min-h-0 flex-1 flex-col text-xs"
       onKeyDown={(event) => {
-        if (dialog || (!event.metaKey && !event.ctrlKey) || event.key.toLowerCase() !== "z") return;
+        if (dialog || event.target instanceof HTMLInputElement ||
+          (!event.metaKey && !event.ctrlKey) || event.key.toLowerCase() !== "z") return;
         event.preventDefault();
         history(event.shiftKey);
       }}
@@ -161,9 +167,16 @@ export default function CanvasPane({ workspaceId, timeline, active, onInsertInto
           <Tool label="复制画板" icon={CopyIcon} disabled={!selected} onClick={() => selected && add([{ ...selected, name: selected.name + " 副本" }])} />
           <Tool label="删除画板" icon={Trash2Icon} disabled={!selected} onClick={() => commit(frames.filter((f) => f !== selected))} />
           <Button
+            size="sm" variant={designing ? "secondary" : "outline"} className="ml-1 h-7 gap-1 px-2 text-xs"
+            disabled={!selected} aria-pressed={!!designing}
+            onClick={() => { setPlaying(false); setDesignId(designing ? undefined : selected?.id); }}
+          >
+            <MousePointer2Icon />{designing ? "完成" : "设计"}
+          </Button>
+          <Button
             size="sm" className="ml-1 h-7 gap-1 px-2 text-xs" disabled={!selected}
             title={playing ? "停止并重置页面" : "将运行内嵌脚本，仅播放可信内容"}
-            onClick={() => setPlaying(!playing)}
+            onClick={() => { setDesignId(undefined); setPlaying(!playing); }}
           >
             {playing ? <SquareIcon /> : <PlayIcon />}{playing ? "停止" : "播放"}
           </Button>
@@ -174,7 +187,11 @@ export default function CanvasPane({ workspaceId, timeline, active, onInsertInto
           {initial.failed ? "无法读取已保存的画布，已保留原始数据。本次更改不会保存。" : warning} {fileError}
         </p>
       )}
-      <CanvasStage
+      {designing ? (
+        <Suspense fallback={<p className="p-3">正在解析图层…</p>}>
+          <DesignView key={selected.id} frame={selected} onChange={update} onInsertIntoChat={onInsertIntoChat} />
+        </Suspense>
+      ) : <CanvasStage
         frames={frames} fitKey={fitKey} selected={selected} playing={playing && active}
         onSelect={select} onChange={update} onEdit={() => setDialog("edit")}
       >
@@ -194,7 +211,7 @@ export default function CanvasPane({ workspaceId, timeline, active, onInsertInto
             </Button>
           </div>
         )}
-      </CanvasStage>
+      </CanvasStage>}
       {dialog && (
         <PageDialog
           page={dialog === "edit" && selected ? selected : { ...defaultPage, name: `画板 ${frames.length + 1}` }}
