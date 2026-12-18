@@ -3,10 +3,12 @@ import { FocusIcon, MessageSquarePlusIcon, MinusIcon, PlusIcon, Undo2Icon } from
 import { cn } from "@sololab/ui";
 import { chatPrompt, type Frame } from "./model";
 import {
-  changeStyle, designSource, patchStyle, styleDeclarations,
-  type Layer,
+  canContain, canMove, changeStyle, changeStyles, designSource, insertLayer, moveLayer, patchStyle,
+  replaceText, styleDeclarations, type DropSide, type Layer, type SourceEdit, type snippets,
 } from "./designSource";
-import { properties, readBounds, type Property, type Bounds, type Box, type Pick } from "./designChannel";
+import { LayoutPanel, TextField } from "./LayoutPanel";
+import { MoveHandle } from "./MoveHandle";
+import { basicProperties, properties, readBounds, type Property, type Bounds, type Box, type Pick } from "./designChannel";
 import runtime from "./designRuntime.js?raw";
 
 const empty: Bounds = { selection: null, hover: null };
@@ -30,6 +32,11 @@ function Outline({ box, scale, selected }: { box: Box; scale: number; selected?:
 
 const labels: Record<Property, string> = {
   width: "宽度", height: "高度", "border-radius": "圆角", "font-size": "字号",
+  display: "布局", position: "定位", "flex-direction": "排列方向", "flex-wrap": "换行",
+  "align-items": "对齐", "justify-content": "分布", "align-self": "自身对齐",
+  "grid-template-columns": "网格列模板", "grid-auto-flow": "自动排列",
+  "grid-column": "网格列", "grid-row": "网格行", "flex-grow": "增长比例",
+  left: "左", top: "上", right: "右", bottom: "下",
   padding: "内边距", gap: "间距", color: "文字颜色", "background-color": "背景色",
 };
 
@@ -48,7 +55,7 @@ function PropertyField({ name, value, inline, onChange }: {
   const color = name.endsWith("color");
   const display = color ? compactColor(value) : value;
   const raw = draft?.trim() ?? "";
-  const css = !color && /^\d*\.?\d+$/.test(raw) ? raw + "px" : raw;
+  const css = !color && !["grid-row", "grid-column", "flex-grow"].includes(name) && /^\d*\.?\d+$/.test(raw) ? raw + "px" : raw;
   const valid = (!css || CSS.supports(name, css)) && !/[;{}]/.test(css);
   const label = labels[name];
   return (
@@ -87,7 +94,9 @@ function PropertyField({ name, value, inline, onChange }: {
   );
 }
 
-function Properties({ layer, pick, onStyle, onQuote }: {
+function Properties({ layer, pick, onStyle, onQuote, onText, onInsert }: {
+  onInsert: (kind: keyof typeof snippets) => void;
+  onText: (value: string) => void;
   onQuote: () => void;
   layer: Layer;
   pick: Pick;
@@ -96,6 +105,12 @@ function Properties({ layer, pick, onStyle, onQuote }: {
   const declarations = useMemo(() => {
     try { return styleDeclarations(layer.style).fields; } catch { return null; }
   }, [layer.style]);
+  const [layout, setLayout] = useState(false);
+  const inline = Object.fromEntries(Array.from(declarations ?? [], ([name, node]) => [name, node.value]));
+  function field(name: Property) {
+    return <PropertyField key={name} name={name} value={pick.computed[name]}
+      inline={inline[name]} onChange={(value) => change(name, value, true)} />;
+  }
   const [radius, setRadius] = useState<number>();
   const base = Number.parseFloat(pick.computed["border-radius"]) || 0;
   const limit = Math.max(64, Math.ceil(Number.parseFloat(declarations?.get("border-radius")?.value ?? "") || 0));
@@ -116,13 +131,21 @@ function Properties({ layer, pick, onStyle, onQuote }: {
           <MessageSquarePlusIcon />
         </button>
       </div>
-      {!declarations ? <p>无法安全解析内联样式，请在源码中编辑。</p> : (
+      <div className="mb-2 flex gap-0.5 rounded-lg bg-oreo-subtle p-0.5">
+        {["样式", "布局"].map((name, index) => (
+          <button type="button" key={name} aria-pressed={layout === !!index}
+            className="h-6 flex-1 cursor-pointer rounded-md text-oreo-secondary aria-pressed:bg-oreo-elevated aria-pressed:text-foreground aria-pressed:shadow-sm"
+            onClick={() => setLayout(!!index)}>{name}</button>
+        ))}
+      </div>
+      {!declarations ? <p>无法安全解析内联样式，请在源码中编辑。</p> : layout ? (
+        <LayoutPanel layer={layer} pick={pick} field={field} inline={inline} insert={onInsert}
+          change={(values) => onStyle(changeStyles(layer, values), false)} />
+      ) : (
         <>
+          {layer.text !== null && <TextField value={layer.text} onChange={onText} />}
           <div className="grid grid-cols-2 gap-2.5">
-            {properties.map((name) => (
-              <PropertyField key={name} name={name} value={pick.computed[name]}
-                inline={declarations.get(name)?.value} onChange={(value) => change(name, value, true)} />
-            ))}
+            {basicProperties.map(field)}
           </div>
           <div className="mt-3 flex justify-between text-oreo-secondary">
             <span>圆角预览</span><span>{radius !== undefined ? radius + "px" : pick.computed["border-radius"]}</span>
@@ -164,6 +187,10 @@ export default function DesignView({ frame, onChange, onInsertIntoChat }: {
   const scale = zoom ?? auto;
   const { selection, hover } = bounds;
   const selected = selection && layers[selection.id];
+  const focusAfterEdit = useRef<number | null>(null);
+  const dragging = useRef<Layer | null>(null);
+  const [drop, setDrop] = useState<{ id: number; side: DropSide }>();
+  const [notice, setNotice] = useState("");
   const activeRow = useRef<HTMLButtonElement>(null);
 
   useLayoutEffect(() => {
@@ -211,11 +238,30 @@ export default function DesignView({ frame, onChange, onInsertIntoChat }: {
 
   useEffect(() => {
     sendStyles(layers.map((item) => [item.id, item.style]));
+    if (ready && ready === port.current && focusAfterEdit.current !== null) {
+      ready.postMessage({ type: "select", id: focusAfterEdit.current });
+      focusAfterEdit.current = null;
+    }
   }, [ready, layers, token]);
 
   useEffect(() => {
     activeRow.current?.scrollIntoView({ block: "nearest" });
   }, [selected?.id]);
+
+  function edit(next: SourceEdit | null) {
+    if (!next) {
+      setNotice("无法移动到这里，请检查容器和标签层级。");
+      return;
+    }
+    setNotice("");
+    focusAfterEdit.current = next.focus;
+    onChange({ ...frame, html: next.html });
+  }
+
+  function move(source: Layer, target: Layer, side: DropSide) {
+    if (source === target || layers[source.id] !== source) return;
+    edit(moveLayer(frame.html, layers, source, target, side));
+  }
 
   function quote() {
     if (!selected) return;
@@ -245,8 +291,13 @@ export default function DesignView({ frame, onChange, onInsertIntoChat }: {
               />
               {hover && hover.id !== selection?.id && <Outline box={hover} scale={scale} />}
               {selection && <Outline box={selection} scale={scale} selected />}
+              {selected && selection && ready && (
+                <MoveHandle key={selected.id} layer={selected} layers={layers} pick={selection} port={ready}
+                  scale={scale} onMove={move} onStyle={setStyle} />
+              )}
             </div>
           </div>
+          {notice && <button role="alert" className="cursor-pointer p-2 text-xs text-destructive" onClick={() => setNotice("")}>{notice}</button>}
           <div className="flex shrink-0 items-center justify-center gap-1 border-t border-oreo-border-subtle bg-oreo-base py-1">
             <button className="canvas-action" aria-label="缩小" onClick={() => setZoom(Math.max(0.02, scale / 1.25))}><MinusIcon /></button>
             <button className="canvas-action tabular-nums" title="恢复 100%" onClick={() => setZoom(1)}>{Math.round(scale * 100)}%</button>
@@ -260,7 +311,30 @@ export default function DesignView({ frame, onChange, onInsertIntoChat }: {
             <div className="min-h-0 flex-1 overflow-auto px-1.5 pb-2">
               {layers.map((layer) => (
                 <button key={layer.id} ref={selected?.id === layer.id ? activeRow : null}
+                  draggable={canMove(layer)}
+                  onDragStart={(event) => {
+                    dragging.current = layer;
+                    event.dataTransfer.effectAllowed = "move";
+                    event.dataTransfer.setData("text/plain", layer.tag);
+                  }}
+                  onDragOver={(event) => {
+                    if (!dragging.current || dragging.current === layer) return;
+                    event.preventDefault();
+                    const rect = event.currentTarget.getBoundingClientRect();
+                    const y = (event.clientY - rect.top) / rect.height;
+                    const inside = canContain(layer) && y > 0.25 && y < 0.75;
+                    setDrop({ id: layer.id, side: inside ? "inside" : y < 0.5 ? "before" : "after" });
+                  }}
+                  onDrop={(event) => {
+                    event.preventDefault();
+                    if (dragging.current && drop?.id === layer.id) move(dragging.current, layer, drop.side);
+                    dragging.current = null;
+                    setDrop(undefined);
+                  }}
+                  onDragEnd={() => { dragging.current = null; setDrop(undefined); }}
                   className={cn("flex h-7 w-full cursor-pointer items-center gap-2 rounded-md pr-2 text-left",
+                    drop?.id === layer.id && (drop.side === "inside" ? "ring-1 ring-blue-500" :
+                      drop.side === "before" ? "border-t-2 border-blue-500" : "border-b-2 border-blue-500"),
                     selected?.id === layer.id ? "bg-blue-500/15 text-blue-600 dark:text-blue-300" : "hover:bg-oreo-hover")}
                   style={{ paddingLeft: Math.min(layer.depth, 7) * 10 + 6 }}
                   aria-pressed={selected?.id === layer.id} disabled={!ready}
@@ -273,11 +347,18 @@ export default function DesignView({ frame, onChange, onInsertIntoChat }: {
             </div>
           </div>
           {selected && selection ? (
-            <Properties key={selected.id} layer={selected} pick={selection} onStyle={setStyle} onQuote={quote} />
+            <Properties key={selected.id} layer={selected} pick={selection} onStyle={setStyle} onQuote={quote}
+              onText={(value) => edit(replaceText(frame.html, selected, value))}
+              onInsert={(kind) => edit(insertLayer(frame.html, selected, kind))} />
           ) : (
-            <p className="p-3 leading-5 text-oreo-secondary">
-              {layers.length ? "点击页面元素或选择图层，调整尺寸、间距和颜色。" : "没有可编辑的静态元素。请先在源码中添加 HTML。"}
-            </p>
+            <div className="p-3 leading-5 text-oreo-secondary">
+              {!frame.html.trim() ? (
+                <button type="button" className="cursor-pointer rounded-md bg-oreo-subtle px-3 py-1 text-foreground"
+                  onClick={() => edit({ html: '<main style="display: flex; flex-direction: column; gap: 12px; padding: 24px; min-height: 160px"></main>', focus: 0 })}>
+                  添加初始容器
+                </button>
+              ) : layers.length ? "点击页面元素或选择图层，调整尺寸、间距和颜色。" : "没有可编辑的静态元素。请先在源码中添加 HTML。"}
+            </div>
           )}
         </div>
       </div>
