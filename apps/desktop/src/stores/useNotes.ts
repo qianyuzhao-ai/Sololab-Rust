@@ -2,7 +2,7 @@ import type { NotePage } from "@sololab/shared-types";
 import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { isTauriRuntime } from "../bridge/tauriBridge";
-import type { NoteBlock } from "../views/NotesView";
+import type { NoteBlock } from "./noteBlocks";
 
 export type Note = NotePage<NoteBlock>;
 
@@ -138,10 +138,13 @@ export function useNotes(open: boolean) {
     else timer.current = window.setTimeout(flush, 500);
   }
 
-  function create(parentId: string | null = null) {
+  function create(
+    parentId: string | null = null,
+    content: Pick<Note, "title" | "blocks"> = { title: "", blocks: [] },
+  ) {
     const id = crypto.randomUUID();
     update({
-      id, parentId, title: "", blocks: [], favorite: false,
+      id, parentId, ...content, favorite: false,
       createdAt: Date.now(), updatedAt: Date.now(), deletedAt: null,
     }, {}, true);
     select(id);

@@ -1,11 +1,11 @@
-import { BlockNoteSchema, createHeadingBlockSpec, defaultBlockSpecs } from "@blocknote/core";
+import { parseMarkdown, schema } from "../stores/noteBlocks";
 import { filterSuggestionItems, getDefaultSlashMenuItems } from "@blocknote/core/extensions";
 import { zh } from "@blocknote/core/locales";
 import { BlockNoteView } from "@blocknote/mantine";
 import { SuggestionMenuController, useCreateBlockNote } from "@blocknote/react";
 import {
   ArrowLeft, ChevronRight, Download, FolderInput, Heading1, Heading2, Heading3, List, ListChecks,
-  ListOrdered, Minus, NotebookPen, Plus, Quote, SquareCode, Star, Trash2, Type,
+  ListOrdered, Minus, NotebookPen, Plus, Quote, SquareCode, Star, Trash2, Type, Upload,
 } from "lucide-react";
 import { useImperativeHandle, useRef, useState, type Ref } from "react";
 import { exportMarkdown } from "../bridge/noteExport";
@@ -14,15 +14,6 @@ import type { ThemePreference } from "@sololab/shared-types";
 import { pathTo, type Note, type Notes } from "../stores/useNotes";
 import "@blocknote/mantine/style.css";
 import "./notes.css";
-
-const { paragraph, bulletListItem, numberedListItem, checkListItem, quote, codeBlock, divider } = defaultBlockSpecs;
-const schema = BlockNoteSchema.create({
-  blockSpecs: {
-    paragraph, heading: createHeadingBlockSpec({ levels: [1, 2, 3], allowToggleHeadings: false }),
-    bulletListItem, numberedListItem, checkListItem, quote, codeBlock, divider,
-  },
-});
-export type NoteBlock = typeof schema.Block;
 
 const icons = {
   heading: Heading1, heading_2: Heading2, heading_3: Heading3,
@@ -97,8 +88,29 @@ export default function NotesView({ notes, theme, onBack }: {
 }) {
   const { active, visible, update, select, create, error, saving } = notes;
   const getMarkdown = useRef<() => string>(null);
+  const picker = useRef<HTMLInputElement>(null);
+  const [importing, setImporting] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [message, setMessage] = useState("");
+
+  async function importFiles(files: File[]) {
+    if (!files.length || importing) return;
+    setImporting(true);
+    setMessage("");
+    const failures: string[] = [];
+    for (const file of files) {
+      try {
+        const page = await parseMarkdown(file);
+        create(null, page);
+      } catch (err) {
+        failures.push(`${file.name}（${err instanceof Error ? err.message : String(err)}）`);
+      }
+    }
+    const count = files.length - failures.length;
+    const detail = failures.length ? `，导入失败 · ${failures.join("、")}` : "";
+    setMessage(`已导入 ${count} 篇笔记${detail}`);
+    setImporting(false);
+  }
 
   async function download() {
     if (!active || !getMarkdown.current || exporting) return;
@@ -154,6 +166,20 @@ export default function NotesView({ notes, theme, onBack }: {
               onClick={() => update(active, { deletedAt: Date.now() }, true)}><Trash2 size={15} /></Button>
           </>
         )}
+        <input
+          hidden
+          ref={picker}
+          type="file"
+          accept=".md,.markdown,.mdown"
+          multiple
+          onChange={(event) => {
+            const files = Array.from(event.currentTarget.files ?? []);
+            event.currentTarget.value = "";
+            void importFiles(files);
+          }}
+        />
+        <Button size="icon-sm" variant="ghost" title="导入 Markdown" disabled={!notes.loaded || importing}
+          onClick={() => picker.current?.click()}><Upload size={15} /></Button>
         <Button size="icon-sm" variant="ghost" title="新建笔记" disabled={!notes.loaded}
           onClick={() => create()}><Plus size={16} /></Button>
       </header>
@@ -175,7 +201,12 @@ export default function NotesView({ notes, theme, onBack }: {
         <div className="m-auto flex flex-col items-center gap-4 pb-16">
           <NotebookPen size={32} strokeWidth={1.4} className="text-oreo-tertiary" />
           <h2 className="text-lg font-medium">还没有笔记</h2>
-          <Button onClick={() => create()}><Plus size={16} />新建笔记</Button>
+          <div className="flex gap-2">
+            <Button onClick={() => create()}><Plus size={16} />新建笔记</Button>
+            <Button variant="ghost" disabled={importing} onClick={() => picker.current?.click()}>
+              <Upload size={16} />{importing ? "正在导入…" : "导入 Markdown"}
+            </Button>
+          </div>
         </div>
       )}
     </main>
