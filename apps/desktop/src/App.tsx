@@ -24,10 +24,12 @@ import {
 import { Startup } from "./views/Startup";
 import { Sidebar } from "./views/Sidebar";
 import { SessionStage } from "./views/SessionStage";
+import { useCanvasBridge } from "./bridge/canvas";
 import { Inspector } from "./views/Inspector";
 import { DoctorModal } from "./views/DoctorModal";
 
 export function App() {
+  useCanvasBridge();
   const wb = useWorkbenchController(tauriBridge);
   const [menuStyle, setMenuStyle] = useState(readMenuStyle);
   const [runningSubmitMode, setRunningSubmitMode] = useState(
@@ -249,6 +251,8 @@ export function App() {
           />
 
           <Inspector
+            canvasSessionId={!settings && wb.activeSession?.live && !wb.activeSession.readOnly &&
+              wb.activeSession.runningTurn ? wb.activeSession.id : undefined}
             activeWorkspaceId={wb.activeWorkspaceId}
             activeWorkspaceName={wb.activeWorkspace?.name ?? null}
             timeline={wb.activeSession?.timeline}

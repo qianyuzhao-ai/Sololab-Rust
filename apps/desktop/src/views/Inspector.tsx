@@ -41,6 +41,7 @@ const TerminalPane = lazy(() => import("./TerminalPane"));
 const CanvasPane = lazy(() => import("./canvas/CanvasPane"));
 
 interface ContentProps {
+  canvasSessionId?: string;
   timeline?: TimelineEntry[];
   activeWorkspaceId: string | null;
   activeWorkspaceName: string | null;
@@ -301,6 +302,7 @@ export function Inspector({
 function InspectorContent({
   active,
   activeWorkspaceId,
+  canvasSessionId,
   timeline,
   onInsertIntoChat,
   item,
@@ -441,6 +443,7 @@ function InspectorContent({
           <CanvasPane
             key={activeWorkspaceId ?? "standalone"}
             active={active}
+            sessionId={canvasSessionId}
             workspaceId={activeWorkspaceId}
             timeline={timeline}
             onInsertIntoChat={onInsertIntoChat}

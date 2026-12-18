@@ -1,4 +1,6 @@
 mod browser;
+#[cfg(unix)]
+pub mod canvas_mcp;
 pub mod commands;
 #[cfg(target_os = "macos")]
 mod fullscreen;
@@ -26,6 +28,10 @@ pub fn run() {
         )
         .try_init();
 
+    #[cfg(unix)]
+    let builder = tauri::Builder::default().manage(canvas_mcp::Pending::default());
+    #[cfg(not(unix))]
+    let builder = tauri::Builder::default();
     let host_state = DesktopHostState::default();
     let session_mgr_for_events = Arc::clone(&host_state.session_manager);
     let session_mgr_for_exit = Arc::clone(&host_state.session_manager);
@@ -56,7 +62,7 @@ pub fn run() {
         context
     };
 
-    tauri::Builder::default()
+    builder
         .manage(host_state)
         .manage(usage::Cache::default())
         .manage(terminal::Terminals::default())
@@ -143,6 +149,8 @@ pub fn run() {
             usage::read_usage,
             usage::open_usage_settings,
             usage::hide_usage_panel,
+            #[cfg(unix)]
+            canvas_mcp::canvas_mcp_reply,
             browser::browser_env_status,
             browser::browser_install,
             browser::browser_resolve_session,

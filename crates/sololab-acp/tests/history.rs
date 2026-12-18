@@ -155,3 +155,46 @@ async fn startup_replay_returns_complete_history_without_a_live_session() {
         assert!(events.is_empty());
     }
 }
+
+#[tokio::test]
+async fn live_sessions_register_mcp_and_release_the_server_on_close() {
+    use sololab_acp::session::SessionMcp;
+    use std::sync::Arc;
+
+    for native in [None, Some("native".to_string())] {
+        let mut config = transport();
+        config.args[1] = r#"
+          read -r line
+          printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{}}'
+          read -r line
+          case "$line" in
+            *'"mcpServers":[{"name":"sololab-canvas"'*) ;;
+            *) exit 1 ;;
+          esac
+          printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"native"}}'
+          read -r line
+        "#
+        .into();
+        let manager = AcpSessionManager::default();
+        let lease = Arc::new(());
+        let weak = Arc::downgrade(&lease);
+        let server = SessionMcp {
+            config: serde_json::json!({"name":"sololab-canvas","command":"example","args":[],"env":[]}),
+            lease,
+        };
+        let request = StartSessionRequest {
+            workbench_session_id: Some("active".into()),
+            provider: AgentProviderId::Pi,
+            transport: config,
+            workspace_root: "/tmp".into(),
+            auto_approve: false,
+        };
+        manager
+            .open_with_mcp(request, native, false, Some(server))
+            .await
+            .unwrap();
+        assert!(weak.upgrade().is_some());
+        manager.close_session("active").await;
+        assert!(weak.upgrade().is_none());
+    }
+}

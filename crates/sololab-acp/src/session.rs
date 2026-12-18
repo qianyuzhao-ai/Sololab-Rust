@@ -83,7 +83,15 @@ fn add_agy_access_mode(state: &mut Option<SessionModesState>, full_access: bool)
     }
 }
 
+/// A host-provided MCP configuration and the resources it needs while connected.
+#[derive(Clone)]
+pub struct SessionMcp {
+    pub config: Value,
+    pub lease: Arc<dyn Send + Sync>,
+}
+
 struct LiveSession {
+    mcp: Option<SessionMcp>,
     transport: AcpTransportConfig,
     model: Mutex<Option<String>>,
     speed: Arc<Mutex<Option<SessionSpeedState>>>,
@@ -258,7 +266,7 @@ impl AcpSessionManager {
         req: StartSessionRequest,
         full_access: bool,
     ) -> Result<ActiveSessionSummary, TransportError> {
-        self.open_session(req, None, false, full_access, None)
+        self.open_with_mcp(req, None, full_access, None)
             .await
             .map(|(summary, _)| summary)
     }
@@ -277,7 +285,7 @@ impl AcpSessionManager {
         native_id: String,
         full_access: bool,
     ) -> Result<(ActiveSessionSummary, Vec<WorkbenchEvent>), TransportError> {
-        self.open_session(req, Some(native_id), false, full_access, None)
+        self.open_with_mcp(req, Some(native_id), full_access, None)
             .await
     }
 
@@ -287,7 +295,18 @@ impl AcpSessionManager {
         req: StartSessionRequest,
         native_id: String,
     ) -> Result<(ActiveSessionSummary, Vec<WorkbenchEvent>), TransportError> {
-        self.open_session(req, Some(native_id), true, false, None)
+        self.open_session(req, Some(native_id), true, false, None, None)
+            .await
+    }
+
+    pub async fn open_with_mcp(
+        &self,
+        req: StartSessionRequest,
+        native_id: Option<String>,
+        full_access: bool,
+        mcp: Option<SessionMcp>,
+    ) -> Result<(ActiveSessionSummary, Vec<WorkbenchEvent>), TransportError> {
+        self.open_session(req, native_id, false, full_access, mcp, None)
             .await
     }
 
@@ -297,6 +316,7 @@ impl AcpSessionManager {
         native_id: Option<String>,
         preview: bool,
         full_access: bool,
+        mcp: Option<SessionMcp>,
         replacing: Option<(&Arc<LiveSession>, &str)>,
     ) -> Result<(ActiveSessionSummary, Vec<WorkbenchEvent>), TransportError> {
         let full_access = full_access && req.provider == AgentProviderId::Agy && !preview;
@@ -426,6 +446,7 @@ impl AcpSessionManager {
         };
 
         let cwd_str = req.workspace_root.to_string_lossy().to_string();
+        let mcp_servers: Vec<_> = mcp.iter().map(|server| server.config.clone()).collect();
         let (method, params) = if let Some(id) = &native_id {
             (
                 if preview && req.provider == AgentProviderId::Codex {
@@ -433,14 +454,14 @@ impl AcpSessionManager {
                 } else {
                     "session/load"
                 },
-                json!({"sessionId": id, "cwd": cwd_str, "mcpServers": []}),
+                json!({"sessionId": id, "cwd": cwd_str, "mcpServers": mcp_servers}),
             )
         } else {
             (
                 "session/new",
                 serde_json::to_value(NewSessionParams {
                     cwd: cwd_str.clone(),
-                    mcp_servers: vec![],
+                    mcp_servers,
                 })?,
             )
         };
@@ -459,7 +480,10 @@ impl AcpSessionManager {
                     *replay.lock().unwrap() = Some(Vec::new());
                     process
                         .channel
-                        .request("_session/read", &params)
+                        .request(
+                            "_session/read",
+                            &json!({"sessionId": native_id, "cwd": cwd_str, "mcpServers": []}),
+                        )
                         .await
                         .map_err(|_| err)?
                 }
@@ -557,6 +581,7 @@ impl AcpSessionManager {
         }
 
         let live = Arc::new(LiveSession {
+            mcp,
             transport: req.transport,
             model: Mutex::new(summary.models.as_ref().map(|m| m.current_model_id.clone())),
             speed: live_speed,
@@ -687,6 +712,7 @@ impl AcpSessionManager {
                 Some(live.summary.acp_session_id.clone()),
                 false,
                 full_access,
+                live.mcp.clone(),
                 Some((&live, &mode_id)),
             )
             .await?;

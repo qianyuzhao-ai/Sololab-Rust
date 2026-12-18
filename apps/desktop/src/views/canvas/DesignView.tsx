@@ -1,10 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { FocusIcon, MessageSquarePlusIcon, MinusIcon, PlusIcon, Undo2Icon } from "lucide-react";
 import { cn } from "@sololab/ui";
-import { chatPrompt, type Frame } from "./model";
+import { chatPrompt, type CanvasElement, type Frame } from "./model";
 import {
   canContain, canMove, changeStyle, changeStyles, designSource, insertLayer, moveLayer, patchStyle,
-  replaceText, styleDeclarations, type DropSide, type Layer, type SourceEdit, type snippets,
+  replaceText, styleDeclarations, type DropSide, type Layer, type SourceEdit, type StyleChanges, type snippets,
 } from "./designSource";
 import { LayoutPanel, TextField } from "./LayoutPanel";
 import { MoveHandle } from "./MoveHandle";
@@ -169,7 +169,8 @@ function Properties({ layer, pick, onStyle, onQuote, onText, onInsert }: {
   );
 }
 
-export default function DesignView({ frame, onChange, onInsertIntoChat }: {
+export default function DesignView({ element, frame, onChange, onInsertIntoChat }: {
+  element: React.RefObject<CanvasElement | undefined>;
   frame: Frame;
   onChange: (frame: Frame) => void;
   onInsertIntoChat: (payload: { text: string }) => void;
@@ -187,6 +188,26 @@ export default function DesignView({ frame, onChange, onInsertIntoChat }: {
   const scale = zoom ?? auto;
   const { selection, hover } = bounds;
   const selected = selection && layers[selection.id];
+  useLayoutEffect(() => {
+    if (!selected || !selection) return;
+    const { id, tag, label, line, column } = selected;
+    element.current = {
+      info: { id, tag, label, line, column, computed: selection.computed },
+      edit(styles) {
+        const changes: StyleChanges = {};
+        for (const [key, value] of Object.entries(styles)) {
+          if (!properties.includes(key as Property) || typeof value !== "string" ||
+            value.length > 512 || /[;{}]/.test(value) || (value && !CSS.supports(key, value))) {
+            throw new Error("Unsupported CSS property or invalid value: " + key);
+          }
+          changes[key as Property] = value;
+        }
+        return patchStyle(frame.html, selected, changeStyles(selected, changes));
+      },
+    };
+    return () => { element.current = undefined; };
+  }, [element, frame.html, selected, selection]);
+
   const focusAfterEdit = useRef<number | null>(null);
   const dragging = useRef<Layer | null>(null);
   const [drop, setDrop] = useState<{ id: number; side: DropSide }>();
@@ -267,7 +288,8 @@ export default function DesignView({ frame, onChange, onInsertIntoChat }: {
     if (!selected) return;
     const location = `第 ${selected.line} 行第 ${selected.column} 列的 <${selected.tag}>`;
     const label = selected.label ? `「${selected.label}」` : "";
-    onInsertIntoChat({ text: `我选中了 HTML ${location}${label}，请只调整这个元素。\n${chatPrompt(frame)}` });
+    const instruction = "优先调用 canvas_list 核对选区，再用 element_update 修改选中的元素。若工具不可用，请返回完整的单文件 HTML 代码块。";
+    onInsertIntoChat({ text: `我选中了 HTML ${location}${label}，请只调整这个元素。${instruction}\n${chatPrompt(frame, false)}` });
   }
 
   function setStyle(style: string | null, preview: boolean) {

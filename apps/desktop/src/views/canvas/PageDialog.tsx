@@ -15,12 +15,12 @@ export function PageDialog({ page, editing, onClose, onSave }: {
         <div>
           <DialogTitle>{editing ? "编辑画板" : "新建画板"}</DialogTitle>
           <DialogDescription className="mt-2 text-xs">
-            使用单文件 HTML，样式和脚本写在页面内。仅播放时运行脚本，请确认来源可信。
+            使用单文件 HTML，样式和脚本写在页面内。仅为可信页面开启脚本预览。
           </DialogDescription>
         </div>
         <form className="grid gap-4 text-xs" onSubmit={(event) => {
           event.preventDefault();
-          onSave({ ...draft, name: draft.name.trim() });
+          onSave({ ...draft, name: draft.name.trim(), previewScripts: draft.previewScripts ?? false });
         }}>
           <div className="flex items-end gap-3">
             <label className="grid min-w-0 flex-1 gap-1.5">
@@ -43,7 +43,12 @@ export function PageDialog({ page, editing, onClose, onSave }: {
               onChange={(e) => setDraft({ ...draft, html: e.target.value })}
             />
           </label>
-          <div className="flex justify-end gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <label className="mr-auto flex cursor-pointer items-center gap-2">
+              <input type="checkbox" checked={draft.previewScripts ?? false}
+                onChange={(e) => setDraft({ ...draft, previewScripts: e.target.checked })} />
+              在画布预览时运行内嵌脚本
+            </label>
             <Button type="button" variant="ghost" size="sm" onClick={onClose}>取消</Button>
             <Button type="submit" size="sm" disabled={!draft.name.trim()}>{editing ? "保存" : "创建"}</Button>
           </div>

@@ -197,8 +197,29 @@ pub struct LoadedSession {
     history: Vec<WorkbenchEvent>,
 }
 
+fn canvas_server(
+    app: AppHandle,
+    id: &str,
+    workspace_id: Option<String>,
+    preview: bool,
+) -> Option<sololab_acp::session::SessionMcp> {
+    if preview {
+        return None;
+    }
+    #[cfg(unix)]
+    {
+        crate::canvas_mcp::registration(app, id.to_string(), workspace_id)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (app, id, workspace_id);
+        None
+    }
+}
+
 #[tauri::command]
 pub async fn load_acp_session(
+    app: AppHandle,
     provider: AgentProviderId,
     session_id: String,
     acp_session_id: String,
@@ -213,7 +234,7 @@ pub async fn load_acp_session(
         return Err(format!("原会话工作目录不可用：{cwd}"));
     }
     let normalized_cwd = cwd.trim_end_matches('/');
-    let (matched_workspace_root, security_env) = state
+    let (matched_workspace, security_env) = state
         .store
         .lock()
         .ok()
@@ -221,15 +242,16 @@ pub async fn load_acp_session(
             let matched = store
                 .list_workspaces()
                 .into_iter()
-                .find(|w| w.root_path.trim_end_matches('/') == normalized_cwd)
-                .map(|w| w.root_path);
+                .find(|w| w.root_path.trim_end_matches('/') == normalized_cwd);
             (matched, store.browser_security_env())
         })
         .unwrap_or_default();
     let mut extra_env = HashMap::new();
     sololab_env::browser::apply_managed_browser_env(
         &mut extra_env,
-        sololab_env::browser::workspace_browser_session(matched_workspace_root.as_deref()),
+        sololab_env::browser::workspace_browser_session(
+            matched_workspace.as_ref().map(|w| w.root_path.as_str()),
+        ),
         security_env,
     );
     let agent = builtin_agent(&provider)?;
@@ -237,6 +259,7 @@ pub async fn load_acp_session(
     let preview = preview.unwrap_or(false);
     let full_access =
         !preview && provider == AgentProviderId::Agy && mode_id.as_deref() == Some(AGY_FULL_ACCESS);
+    let server = canvas_server(app, &session_id, matched_workspace.map(|w| w.id), preview);
     let request = StartSessionRequest {
         workbench_session_id: Some(session_id),
         provider: provider.clone(),
@@ -249,7 +272,7 @@ pub async fn load_acp_session(
         manager.preview_history(request, acp_session_id).await
     } else {
         manager
-            .load_session_with_access(request, acp_session_id, full_access)
+            .open_with_mcp(request, Some(acp_session_id), full_access, server)
             .await
     }
     .map_err(|e| e.to_string())?;
@@ -412,6 +435,7 @@ pub struct SessionOptions {
 
 #[tauri::command]
 pub async fn start_acp_session(
+    app: AppHandle,
     options: SessionOptions,
     state: State<'_, DesktopHostState>,
 ) -> Result<ActiveSessionSummary, String> {
@@ -486,9 +510,10 @@ pub async fn start_acp_session(
 
     let full_access =
         !preview && provider == AgentProviderId::Agy && mode_id.as_deref() == Some(AGY_FULL_ACCESS);
-    let mut summary = state
+    let server = canvas_server(app, &id, workspace_id, preview);
+    let (mut summary, _) = state
         .session_manager
-        .start_with_access(
+        .open_with_mcp(
             StartSessionRequest {
                 workbench_session_id: Some(id),
                 provider: provider.clone(),
@@ -496,7 +521,9 @@ pub async fn start_acp_session(
                 workspace_root: PathBuf::from(&workspace_root),
                 auto_approve: auto_approve && !preview,
             },
+            None,
             full_access,
+            server,
         )
         .await
         .map_err(|e| e.to_string())?;

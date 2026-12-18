@@ -1,4 +1,6 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import { bindCanvas } from "../../bridge/canvas";
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   CodeXmlIcon, CopyIcon, FileUpIcon, FrameIcon, ImportIcon, MessageSquarePlusIcon,
   MousePointer2Icon, PlayIcon, PlusIcon, Redo2Icon, SquareIcon, Trash2Icon, Undo2Icon, type LucideIcon,
@@ -7,7 +9,10 @@ import { Button } from "@sololab/ui";
 import type { TimelineEntry } from "../../stores/workbenchStore";
 import { CanvasStage } from "./CanvasStage";
 import { PageDialog } from "./PageDialog";
-import { appendPages, chatPrompt, defaultPage, readFrames, replyPages, type Frame, type Page } from "./model";
+import {
+  type CanvasElement, CanvasTools, appendPages, chatPrompt, defaultPage, needsPreviewChoice,
+  readFrames, replyPages, type Frame, type Page,
+} from "./model";
 import "./canvas.css";
 
 const DesignView = lazy(() => import("./DesignView"));
@@ -30,13 +35,17 @@ function load(key: string) {
   }
 }
 
-export default function CanvasPane({ workspaceId, timeline, active, onInsertIntoChat }: {
+export default function CanvasPane({ workspaceId, sessionId, timeline, active, onInsertIntoChat }: {
+  sessionId?: string;
   workspaceId: string | null;
   timeline?: TimelineEntry[];
   active: boolean;
   onInsertIntoChat: (payload: { text: string }) => void;
 }) {
   const key = `sololab:canvas:v1:${workspaceId === null ? "local" : "project:" + workspaceId}`;
+  const [tools] = useState(() => new CanvasTools());
+  const element = useRef<CanvasElement | undefined>(undefined);
+  const pane = useRef<HTMLElement>(null);
   const [initial] = useState(() => load(key));
   const [frames, setFrames] = useState(initial.frames);
   const [past, setPast] = useState<Frame[][]>([]);
@@ -51,6 +60,7 @@ export default function CanvasPane({ workspaceId, timeline, active, onInsertInto
   const input = useRef<HTMLInputElement>(null);
   const selected = frames.find((frame) => frame.id === selection);
   const designing = selected && designId === selected.id;
+  const pending = useMemo(() => frames.filter(needsPreviewChoice), [frames]);
   const replies = useMemo(() => active && timeline ? replyPages(timeline) : [], [active, timeline]);
 
   useEffect(() => {
@@ -63,23 +73,42 @@ export default function CanvasPane({ workspaceId, timeline, active, onInsertInto
     setPlaying(false);
   }
 
-  function apply(next: Frame[], id?: string) {
+  function apply(next: Frame[], id?: string, requireSave = false) {
+    if (!initial.failed) {
+      try {
+        localStorage.setItem(key, JSON.stringify({ version: 1, frames: next }));
+        setWarning("");
+      } catch {
+        if (requireSave) throw new Error("Could not save canvas. Reduce the size of the HTML.");
+        setWarning("本地存储空间不足或不可用。更改仅保留在当前标签页，请先复制源码。");
+      }
+    }
+    tools.changed();
     setFrames(next);
     select(id);
-    if (initial.failed) return;
-    try {
-      localStorage.setItem(key, JSON.stringify({ version: 1, frames: next }));
-      setWarning("");
-    } catch {
-      setWarning("本地存储空间不足或不可用。更改仅保留在当前标签页，请先复制源码。");
-    }
   }
 
-  function commit(next: Frame[], id?: string) {
+  function commit(next: Frame[], id?: string, requireSave = false) {
+    apply(next, id, requireSave);
     setPast([...past.slice(-29), frames]);
     setFuture([]);
-    apply(next, id);
   }
+
+  useLayoutEffect(() => {
+    if (!active) return;
+    return bindCanvas((request) => tools.run(request, {
+      sessionId, workspaceId, frames, selected, element: designing ? element.current : undefined,
+      busy: !!(initial.failed || warning || dialog || playing ||
+        pane.current?.querySelector("input:focus, textarea:focus, [draggable=true]:active, button:active, :active[aria-label='设计画布']")),
+      commit: (next, id) => {
+        // Publish the next revision before another call can see the old React snapshot.
+        flushSync(() => {
+          commit(next, id, true);
+          setFitKey((n) => n + 1);
+        });
+      },
+    }));
+  });
 
   function history(redo: boolean) {
     const stack = redo ? future : past;
@@ -99,6 +128,10 @@ export default function CanvasPane({ workspaceId, timeline, active, onInsertInto
 
   function update(frame: Frame) {
     commit(frames.map((item) => item.id === frame.id ? frame : item), frame.id);
+  }
+
+  function choosePreview(previewScripts: boolean) {
+    commit(frames.map((frame) => pending.includes(frame) ? { ...frame, previewScripts } : frame), selection);
   }
 
   const currentFrames = useRef(frames);
@@ -124,6 +157,7 @@ export default function CanvasPane({ workspaceId, timeline, active, onInsertInto
 
   return (
     <section
+      ref={pane}
       className="flex min-h-0 flex-1 flex-col text-xs"
       onKeyDown={(event) => {
         if (dialog || event.target instanceof HTMLInputElement ||
@@ -175,11 +209,20 @@ export default function CanvasPane({ workspaceId, timeline, active, onInsertInto
           </Button>
           <Button
             size="sm" className="ml-1 h-7 gap-1 px-2 text-xs" disabled={!selected}
-            title={playing ? "停止并重置页面" : "将运行内嵌脚本，仅播放可信内容"}
+            title={playing ? "停止并重置页面" : "聚焦画板并启用交互，仅播放可信内容"}
             onClick={() => { setDesignId(undefined); setPlaying(!playing); }}
           >
             {playing ? <SquareIcon /> : <PlayIcon />}{playing ? "停止" : "播放"}
           </Button>
+        </div>
+      )}
+      {!designing && !playing && pending.length > 0 && (
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-oreo-border-subtle px-3 py-1.5">
+          <span className="mr-auto text-oreo-secondary">{pending.length} 个画板的内嵌脚本尚未运行</span>
+          <button type="button" className="canvas-action px-1" onClick={() => choosePreview(false)}>保持静态</button>
+          <Button size="sm" variant="outline" className="h-7 px-2 text-xs"
+            title={pending.map((frame) => frame.name).join("、")}
+            onClick={() => choosePreview(true)}>信任并预览全部</Button>
         </div>
       )}
       {(initial.failed || warning || fileError) && (
@@ -189,10 +232,10 @@ export default function CanvasPane({ workspaceId, timeline, active, onInsertInto
       )}
       {designing ? (
         <Suspense fallback={<p className="p-3">正在解析图层…</p>}>
-          <DesignView key={selected.id} frame={selected} onChange={update} onInsertIntoChat={onInsertIntoChat} />
+          <DesignView element={element} key={selected.id} frame={selected} onChange={update} onInsertIntoChat={onInsertIntoChat} />
         </Suspense>
       ) : <CanvasStage
-        frames={frames} fitKey={fitKey} selected={selected} playing={playing && active}
+        frames={frames} fitKey={fitKey} selected={selected} visible={active} playing={playing && active}
         onSelect={select} onChange={update} onEdit={() => setDialog("edit")}
       >
         {!frames.length && (

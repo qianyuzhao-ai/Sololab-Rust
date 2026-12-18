@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type R
 import { MaximizeIcon, MinusIcon, PlusIcon } from "lucide-react";
 import { cn } from "@sololab/ui";
 import {
-  fit, initialCamera, maxSize, minSize, previewDocument, zoomAt,
+  fit, framePreview, initialCamera, maxSize, minSize, zoomAt,
   type Camera, type Frame, type Point,
 } from "./model";
 
@@ -21,10 +21,11 @@ function draggedFrame(frame: Frame, dx: number, dy: number, resize: boolean) {
 }
 
 export function CanvasStage({
-  frames, selected, playing, fitKey, onSelect, onChange, onEdit, children,
+  frames, selected, visible, playing, fitKey, onSelect, onChange, onEdit, children,
 }: {
   frames: Frame[];
   selected?: Frame;
+  visible: boolean;
   playing: boolean;
   fitKey: number;
   onSelect: (id?: string) => void;
@@ -174,6 +175,7 @@ export function CanvasStage({
           const frame = preview?.id === original.id ? preview : original;
           const active = frame.id === selected?.id;
           const play = active && playing;
+          const documentProps = framePreview(frame, visible, play);
           return (
             <div
               key={frame.id}
@@ -192,15 +194,12 @@ export function CanvasStage({
               </div>
               <div className={cn("h-full w-full overflow-hidden bg-white shadow-sm ring-1", active ? "ring-blue-500" : "ring-black/10")}>
                 <iframe
-                  key={play ? "play" : "static"}
+                  key={play ? "play" : documentProps.sandbox}
                   title={frame.name}
-                  sandbox={play ? "allow-scripts" : ""}
                   referrerPolicy="no-referrer"
-                  tabIndex={play ? 0 : -1}
-                  inert={!play}
-                  className={cn("block origin-top-left border-0", !play && "pointer-events-none")}
+                  {...documentProps}
+                  className={cn("block origin-top-left border-0", documentProps.inert && "pointer-events-none")}
                   style={{ width: frame.width, height: frame.height, transform: `scale(${z})` }}
-                  srcDoc={previewDocument(frame.html, play)}
                 />
               </div>
               {active && !play && (
