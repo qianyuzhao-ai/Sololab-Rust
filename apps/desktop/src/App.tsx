@@ -244,6 +244,7 @@ export function App() {
             onCancelTurn={wb.cancelTurn}
             onChangeMode={(modeId) => void wb.changeMode(modeId)}
             onChangeModel={wb.changeModel}
+            onChangeSpeed={(speed) => void wb.changeSpeed(speed)}
             onRetrySession={wb.selectSession}
             onDismissError={wb.clearBannerError}
             onDismissNotice={wb.dismissNotice}

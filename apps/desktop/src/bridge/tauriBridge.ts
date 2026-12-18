@@ -14,6 +14,7 @@ import type {
   AcpSessionInfo,
   LoadedSession,
   SessionModesState,
+  SessionSpeedState,
   StartSessionParams,
   ThemePreference,
   UnsubscribeFn,
@@ -126,6 +127,7 @@ export const tauriBridge: HostBridge = {
     cwd,
     preview = false,
     modeId,
+    speed,
   ) {
     return invoke<LoadedSession>("load_acp_session", {
       provider,
@@ -134,6 +136,7 @@ export const tauriBridge: HostBridge = {
       cwd,
       preview,
       modeId,
+      speed,
     });
   },
 
@@ -187,6 +190,14 @@ export const tauriBridge: HostBridge = {
 
   async setModel(sessionId: string, modelId: string): Promise<SessionModesState | null> {
     return invoke("set_acp_model", { sessionId, modelId });
+  },
+
+  async setSpeed(
+    sessionId: string,
+    configId: string,
+    value: string,
+  ): Promise<SessionSpeedState | null> {
+    return invoke("set_acp_speed", { sessionId, configId, value });
   },
 
   async setSessionAutoApprove(

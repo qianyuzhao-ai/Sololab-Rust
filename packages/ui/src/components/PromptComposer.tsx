@@ -17,13 +17,18 @@ import type {
   ContextUsageSnapshot,
   SessionModelInfo,
   SessionModeInfo,
+  SessionSpeedOption,
   ThinkingEffortLevel,
   PromptAttachment,
 } from "@sololab/shared-types";
 import { Button } from "../ui/button";
 import { AttachmentBar } from "./prompt/AttachmentBar";
 import { ContextUsageRing } from "./ContextUsageRing";
-import { ModelSelector, ModeSelector } from "./prompt/ModelSelector";
+import {
+  ModelSelector,
+  ModeSelector,
+  SpeedSelector,
+} from "./prompt/ModelSelector";
 import type { Editor } from "@tiptap/core";
 import { PromptEditor } from "./prompt/PromptEditor";
 import { binding, formatKeys } from "../shortcuts";
@@ -53,12 +58,15 @@ export interface PromptComposerProps {
   modes?: SessionModeInfo[];
   currentModeId?: string | null;
   switchingMode?: boolean;
+  speedOptions?: SessionSpeedOption[];
+  currentSpeed?: string | null;
   availableCommands?: AvailableCommandInfo[];
   contextUsage?: ContextUsageSnapshot | null;
   onSelectProvider: (provider: AgentProviderId) => void;
   onSelectModel: (modelId: string, modeId?: string) => void;
   onSelectThinkingEffort: (effort: ThinkingEffortLevel) => void;
   onSelectMode: (modeId: string) => void;
+  onSelectSpeed?: (speed: string) => void;
   workspace?: WorkspaceControls;
   references?: string[];
   draft: PromptDraft;
@@ -361,6 +369,7 @@ export function PromptComposer(props: PromptComposerProps) {
         <div className="flex h-[18px] items-center gap-[18px] pr-[15px] pl-[9px] text-[13px] leading-[18px] font-medium">
           <ModelSelector {...props} />
           {props.provider !== "pi" && <ModeSelector {...props} />}
+          <SpeedSelector {...props} />
           {voice.phase !== "idle" ? (
             <span className="ml-auto text-[11.5px] font-normal text-oreo-tertiary">
               {voice.phase === "transcribing"

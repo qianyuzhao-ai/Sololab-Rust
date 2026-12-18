@@ -1,7 +1,7 @@
 use crate::acp::{
     AgentProviderId, AvailableCommandInfo, ElicitationResult, PermissionOption, PlanEntry,
-    RequestPermissionOutcome, SessionModelsState, SessionModesState, TerminalExitStatus,
-    ToolCallLocation, ToolCallSnapshot,
+    RequestPermissionOutcome, SessionModelsState, SessionModesState, SessionSpeedState,
+    TerminalExitStatus, ToolCallLocation, ToolCallSnapshot,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -121,6 +121,8 @@ pub enum WorkbenchEvent {
         provider: AgentProviderId,
         modes: Option<SessionModesState>,
         models: Option<SessionModelsState>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        speed: Option<SessionSpeedState>,
     },
     #[serde(rename_all = "camelCase")]
     MessageImage {
@@ -172,6 +174,11 @@ pub enum WorkbenchEvent {
     ModeChanged {
         session_id: String,
         mode_id: String,
+    },
+    #[serde(rename_all = "camelCase")]
+    SpeedChanged {
+        session_id: String,
+        speed: Option<SessionSpeedState>,
     },
     #[serde(rename_all = "camelCase")]
     PermissionRequested {

@@ -220,6 +220,8 @@ pub struct NewSessionResult {
     pub modes: Option<SessionModesState>,
     #[serde(default)]
     pub models: Option<SessionModelsState>,
+    #[serde(default)]
+    pub config_options: Vec<Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -254,6 +256,24 @@ pub struct SessionModelInfo {
     pub name: String,
     #[serde(default)]
     pub description: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionSpeedOption {
+    pub value: String,
+    pub name: String,
+    #[serde(default)]
+    pub description: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionSpeedState {
+    pub config_id: String,
+    pub current_value: String,
+    #[serde(default)]
+    pub available_options: Vec<SessionSpeedOption>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -323,6 +343,14 @@ pub struct SetSessionModeParams {
 pub struct SetSessionModelParams {
     pub session_id: String,
     pub model_id: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetSessionConfigOptionParams {
+    pub session_id: String,
+    pub config_id: String,
+    pub value: String,
 }
 
 // ============================================================================

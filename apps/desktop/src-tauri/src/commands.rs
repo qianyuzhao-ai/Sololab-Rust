@@ -205,6 +205,7 @@ pub async fn load_acp_session(
     cwd: String,
     preview: Option<bool>,
     mode_id: Option<String>,
+    speed: Option<String>,
     state: State<'_, DesktopHostState>,
 ) -> Result<LoadedSession, String> {
     let workspace_root = PathBuf::from(&cwd);
@@ -265,6 +266,30 @@ pub async fn load_acp_session(
                     .await
                     {
                         modes.current_mode_id = mode;
+                    }
+                }
+            }
+        }
+    }
+    if !preview && !summary.read_only {
+        if let Some(speed_value) = speed {
+            if let Some(current_speed) = summary.speed.as_ref() {
+                let supported = current_speed
+                    .available_options
+                    .iter()
+                    .any(|opt| opt.value == speed_value);
+                if supported && current_speed.current_value != speed_value {
+                    if let Ok(Ok(Some(updated))) = tokio::time::timeout(
+                        std::time::Duration::from_secs(10),
+                        manager.set_speed(
+                            &summary.session_id,
+                            current_speed.config_id.clone(),
+                            speed_value,
+                        ),
+                    )
+                    .await
+                    {
+                        summary.speed = Some(updated);
                     }
                 }
             }
@@ -378,6 +403,7 @@ pub struct SessionOptions {
     provider: AgentProviderId,
     model_id: Option<String>,
     mode_id: Option<String>,
+    speed: Option<String>,
     #[serde(default)]
     auto_approve: bool,
     #[serde(default)]
@@ -394,6 +420,7 @@ pub async fn start_acp_session(
         provider,
         model_id,
         mode_id,
+        speed,
         auto_approve,
         preview,
     } = options;
@@ -488,6 +515,7 @@ pub async fn start_acp_session(
                     summary.modes = Some(modes);
                 }
                 models.current_model_id = model;
+                summary.speed = manager.session_speed(&summary.session_id);
             }
         }
         if let Some(mode) = mode_id.filter(|mode| mode != AGY_FULL_ACCESS) {
@@ -503,6 +531,28 @@ pub async fn start_acp_session(
                     .await
                     .map_err(|e| e.to_string())?;
                 modes.current_mode_id = mode;
+            }
+        }
+        if let Some(speed_value) = speed {
+            if let Some(current_speed) = summary.speed.as_ref() {
+                if current_speed
+                    .available_options
+                    .iter()
+                    .any(|opt| opt.value == speed_value)
+                    && current_speed.current_value != speed_value
+                {
+                    if let Some(updated) = manager
+                        .set_speed(
+                            &summary.session_id,
+                            current_speed.config_id.clone(),
+                            speed_value,
+                        )
+                        .await
+                        .map_err(|e| e.to_string())?
+                    {
+                        summary.speed = Some(updated);
+                    }
+                }
             }
         }
         Ok::<_, String>(())
@@ -580,6 +630,20 @@ pub async fn set_acp_model(
     state
         .session_manager
         .set_model(&session_id, model_id)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn set_acp_speed(
+    session_id: String,
+    config_id: String,
+    value: String,
+    state: State<'_, DesktopHostState>,
+) -> Result<Option<sololab_protocol::SessionSpeedState>, String> {
+    state
+        .session_manager
+        .set_speed(&session_id, config_id, value)
         .await
         .map_err(|e| e.to_string())
 }

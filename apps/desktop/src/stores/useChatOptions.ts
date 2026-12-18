@@ -11,11 +11,13 @@ import {
   isPermissionModeProvider,
   readChatDefaults,
   resolveDraftMode,
+  resolveDraftSpeed,
   saveProviderMode,
+  saveProviderSpeed,
   writeChatDefaults,
 } from "./sessionModePreferences";
 
-type Catalog = Pick<ActiveSessionSummary, "models" | "modes"> & {
+type Catalog = Pick<ActiveSessionSummary, "models" | "modes" | "speed"> & {
   loading?: boolean;
   requestedModel?: string;
   error?: string;
@@ -31,6 +33,7 @@ export function useChatOptions(
   const [override, setOverride] = useState<AgentProviderId>();
   const [model, setModel] = useState<string>();
   const [mode, setMode] = useState<string>();
+  const [speed, setSpeedState] = useState<string>();
   const ready = agents.filter((a) => a.acpReady && a.handshakeOk !== false);
   const preferred =
     ready.find((a) => providerKey(a.provider) === defaults.provider) ??
@@ -44,6 +47,7 @@ export function useChatOptions(
   const savedMode = isPermissionModeProvider(provider)
     ? defaults.modes[key]
     : undefined;
+  const savedSpeed = defaults.speeds[key];
   const models =
     catalog?.models?.availableModels ?? (savedModel ? [savedModel] : []);
 
@@ -64,7 +68,7 @@ export function useChatOptions(
       [id]: { ...prev[id], loading: !prev[id]?.models, error: undefined },
     }));
     try {
-      const { models, modes } = await bridge.startSession({
+      const { models, modes, speed } = await bridge.startSession({
         workspaceId: null,
         provider: target,
         preview: true,
@@ -72,7 +76,7 @@ export function useChatOptions(
       });
       setCatalogs((prev) => ({
         ...prev,
-        [id]: { models, modes, requestedModel: modelId },
+        [id]: { models, modes, speed, requestedModel: modelId },
       }));
     } catch (error) {
       setCatalogs((prev) => ({
@@ -97,6 +101,7 @@ export function useChatOptions(
     setOverride(next);
     setModel(undefined);
     setMode(undefined);
+    setSpeedState(undefined);
   }
 
   const rememberMode = useCallback((target: AgentProviderId, modeId: string) => {
@@ -111,6 +116,15 @@ export function useChatOptions(
     }
   }
 
+  const rememberSpeed = useCallback((target: AgentProviderId, value: string) => {
+    setDefaults(saveProviderSpeed(target, value));
+  }, []);
+
+  function selectSpeed(value: string) {
+    setSpeedState(value);
+    setDefaults(saveProviderSpeed(provider, value));
+  }
+
   function save(
     target: AgentProviderId,
     selection: SessionModelInfo | undefined,
@@ -122,6 +136,7 @@ export function useChatOptions(
       ...current,
       models: { ...current.models },
       modes: { ...current.modes },
+      speeds: { ...current.speeds },
     };
     if (primary) next.provider = id;
     if (selection)
@@ -145,12 +160,19 @@ export function useChatOptions(
       savedMode,
       catalog?.modes?.availableModes,
     ),
+    speedValue: resolveDraftSpeed(
+      speed,
+      savedSpeed,
+      catalog?.speed?.availableOptions,
+    ),
     selectModel(modelId: string, modeId?: string) {
       setModel(modelId);
       if (modeId !== undefined) setMode(modeId);
     },
     setMode: selectMode,
     rememberMode,
+    setSpeed: selectSpeed,
+    rememberSpeed,
     reset,
     load,
     save,

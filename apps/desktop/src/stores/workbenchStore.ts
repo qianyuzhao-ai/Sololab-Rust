@@ -8,7 +8,9 @@ import { workspaceActiveSessions } from "./workspaceRemoval";
 import { useChatOptions } from "./useChatOptions";
 import {
   resolveRestoreMode,
+  resolveRestoreSpeed,
   saveSessionMode,
+  saveSessionSpeed,
 } from "./sessionModePreferences";
 import {
   useCallback,
@@ -34,6 +36,7 @@ import type {
   LoadedSession,
   SessionModelsState,
   SessionModesState,
+  SessionSpeedState,
   ThemePreference,
   ThinkingEffortLevel,
   ToolCallSnapshot,
@@ -71,6 +74,7 @@ export interface SessionViewModel {
   contextUsage: ContextUsageSnapshot | null;
   modes: SessionModesState | null;
   models: SessionModelsState | null;
+  speed: SessionSpeedState | null;
   availableCommands: AvailableCommandInfo[];
   timeline: TimelineEntry[];
   terminals: Record<string, TerminalLiveOutput>;
@@ -179,6 +183,7 @@ type Action =
   | { type: "SWITCHING_MODE"; sessionId: string; pending: boolean }
   | { type: "SET_SESSION_MODE"; sessionId: string; modeId: string }
   | { type: "SET_SESSION_MODEL"; sessionId: string; modelId: string; modes: SessionModesState | null }
+  | { type: "SET_SESSION_SPEED"; sessionId: string; speed: SessionSpeedState | null }
   | { type: "SET_SESSION_AUTO_APPROVE"; sessionId: string; enabled: boolean }
   | { type: "DISMISS_NOTICE"; sessionId: string; noticeId: string }
   | { type: "SET_INSPECTOR_OPEN"; open: boolean }
@@ -341,6 +346,7 @@ function reduceAcpEvent(
         starting: false,
         modes: session.modes ?? event.modes ?? null,
         models: session.models ?? event.models ?? null,
+        speed: session.speed ?? event.speed ?? null,
       });
 
     case "thought_delta": {
@@ -520,6 +526,12 @@ function reduceAcpEvent(
           ? { ...session.modes, currentModeId: event.modeId }
           : null,
       });
+
+    case "speed_changed": {
+      const nextSpeed = event.speed ?? null;
+      if (session.speed === null && nextSpeed === null) return state;
+      return updateSession({ speed: nextSpeed });
+    }
 
     case "permission_requested":
       if (
@@ -783,6 +795,7 @@ function restoreHistory(
     starting: false,
     modes: summary.modes ?? null,
     models: summary.models ?? null,
+    speed: summary.speed ?? null,
     pendingPermissions: [],
     pendingElicitations: [],
     terminals: {},
@@ -804,6 +817,7 @@ function restoreHistory(
       [id]: {
         ...restored,
         modes: summary.modes ?? restored.modes,
+        speed: summary.speed ?? restored.speed,
         updatedAt: original.updatedAt,
         timeline: stopStreamingBlocks(restored.timeline),
       },
@@ -955,6 +969,7 @@ function reduceWorkbench(state: WorkbenchState, action: Action): WorkbenchState 
             contextUsage: null,
             modes: null,
             models: null,
+            speed: null,
             availableCommands: [],
             timeline: [],
             terminals: {},
@@ -1095,6 +1110,7 @@ function reduceWorkbench(state: WorkbenchState, action: Action): WorkbenchState 
         contextUsage: existing?.contextUsage ?? null,
         modes: action.summary.modes ?? existing?.modes ?? null,
         models: action.summary.models ?? existing?.models ?? null,
+        speed: action.summary.speed ?? existing?.speed ?? null,
         availableCommands: existing?.availableCommands ?? [],
         timeline: existing?.timeline ?? [],
         terminals: existing?.terminals ?? {},
@@ -1210,6 +1226,21 @@ function reduceWorkbench(state: WorkbenchState, action: Action): WorkbenchState 
             ...s,
             models: { ...s.models, currentModelId: action.modelId },
             modes: action.modes ?? s.modes,
+          },
+        },
+      };
+    }
+
+    case "SET_SESSION_SPEED": {
+      const s = state.sessions[action.sessionId];
+      if (!s) return state;
+      return {
+        ...state,
+        sessions: {
+          ...state.sessions,
+          [action.sessionId]: {
+            ...s,
+            speed: action.speed,
           },
         },
       };
@@ -1674,6 +1705,7 @@ export function useWorkbenchController(bridge: HostBridge) {
       dispatch({ type: "LOAD_START", sessionId: id });
       try {
         const modeId = preview ? undefined : resolveRestoreMode(session);
+        const speed = preview ? undefined : resolveRestoreSpeed(session);
         if (session.live) await bridge.closeSession(id);
         const result = await bridge.loadSession(
           provider,
@@ -1682,6 +1714,7 @@ export function useWorkbenchController(bridge: HostBridge) {
           cwd,
           preview,
           modeId,
+          speed,
         );
         dispatch({ type: "LOAD_SUCCESS", result, preview });
       } catch (error) {
@@ -1823,12 +1856,20 @@ export function useWorkbenchController(bridge: HostBridge) {
             provider,
             modelId: options.modelId,
             modeId: options.modeId,
+            speed: options.speedValue,
           });
           if (summary.modes?.currentModeId) {
             saveSessionMode(
               summary.provider,
               summary.acpSessionId,
               summary.modes.currentModeId,
+            );
+          }
+          if (summary.speed?.currentValue) {
+            saveSessionSpeed(
+              summary.provider,
+              summary.acpSessionId,
+              summary.speed.currentValue,
             );
           }
           targetSessionId = summary.sessionId;
@@ -1944,6 +1985,45 @@ export function useWorkbenchController(bridge: HostBridge) {
       }
     },
     [activeSession, bridge, changeMode],
+  );
+
+  const changeSpeed = useCallback(
+    async (value: string) => {
+      if (
+        !activeSession?.live ||
+        activeSession.switchingMode ||
+        activeSession.runningTurn ||
+        !activeSession.speed
+      )
+        return;
+      const sessionId = activeSession.id;
+      const currentSpeed = activeSession.speed;
+      if (currentSpeed.currentValue === value) return;
+      try {
+        const updated = await bridge.setSpeed(
+          sessionId,
+          currentSpeed.configId,
+          value,
+        );
+        saveSessionSpeed(
+          activeSession.provider,
+          activeSession.acpSessionId,
+          value,
+        );
+        options.rememberSpeed(activeSession.provider, value);
+        dispatch({
+          type: "SET_SESSION_SPEED",
+          sessionId,
+          speed: updated ?? { ...currentSpeed, currentValue: value },
+        });
+      } catch (err) {
+        dispatch({
+          type: "SET_BANNER_ERROR",
+          message: `速度模式切换失败，仍使用原模式。${String(err)}`,
+        });
+      }
+    },
+    [activeSession, bridge, options.rememberSpeed],
   );
 
   const toggleAutoApprove = useCallback(
@@ -2129,6 +2209,7 @@ export function useWorkbenchController(bridge: HostBridge) {
     cancelTurn,
     changeMode,
     changeModel,
+    changeSpeed,
     toggleAutoApprove,
     resolvePermission,
     answerQuestion,

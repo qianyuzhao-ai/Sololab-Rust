@@ -10,6 +10,7 @@ import type {
   AcpSessionInfo,
   LoadedSession,
   SessionModesState,
+  SessionSpeedState,
   WorkbenchEvent,
   WorkspaceProject,
 } from "./protocol";
@@ -36,6 +37,7 @@ export interface StartSessionParams {
   preview?: boolean;
   modelId?: string;
   modeId?: string;
+  speed?: string;
   provider: AgentProviderId;
   autoApprove?: boolean;
 }
@@ -71,6 +73,7 @@ export interface HostBridge {
     cwd: string,
     preview?: boolean,
     modeId?: string,
+    speed?: string,
   ): Promise<LoadedSession>;
 
   // Theme preference
@@ -87,6 +90,11 @@ export interface HostBridge {
   cancelPrompt(sessionId: string): Promise<void>;
   setMode(sessionId: string, modeId: string): Promise<void>;
   setModel(sessionId: string, modelId: string): Promise<SessionModesState | null>;
+  setSpeed(
+    sessionId: string,
+    configId: string,
+    value: string,
+  ): Promise<SessionSpeedState | null>;
   setSessionAutoApprove(sessionId: string, enabled: boolean): Promise<void>;
   resolvePermission(
     approvalId: string,

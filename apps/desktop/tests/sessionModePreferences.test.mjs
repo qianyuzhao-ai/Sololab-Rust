@@ -3,11 +3,17 @@ import assert from "node:assert/strict";
 import {
   readChatDefaults,
   readProviderMode,
+  readProviderSpeed,
   readSessionMode,
+  readSessionSpeed,
   resolveDraftMode,
+  resolveDraftSpeed,
   resolveRestoreMode,
+  resolveRestoreSpeed,
   saveProviderMode,
+  saveProviderSpeed,
   saveSessionMode,
+  saveSessionSpeed,
 } from "../src/stores/sessionModePreferences.ts";
 
 function createMemoryStorage() {
@@ -145,4 +151,59 @@ test("resolveRestoreMode keeps live mode, then session mode, then provider defau
     undefined,
   );
   assert.equal(readSessionMode("agy", "sess-plan", storage), "plan");
+});
+
+test("persists provider and per-session speed preferences without overriding untouched history", () => {
+  const storage = createMemoryStorage();
+  saveProviderSpeed("codex", "fast", storage);
+  saveSessionSpeed("codex", "sess-fast", "fast", storage);
+
+  assert.equal(readProviderSpeed("codex", storage), "fast");
+  assert.equal(readSessionSpeed("codex", "sess-fast", storage), "fast");
+
+  const options = [
+    { value: "off", name: "Standard" },
+    { value: "fast", name: "Fast" },
+  ];
+  assert.equal(resolveDraftSpeed(undefined, "fast", options), "fast");
+  assert.equal(resolveDraftSpeed("off", "fast", options), "off");
+  assert.equal(resolveDraftSpeed(undefined, "ultrafast", options), undefined);
+
+  assert.equal(
+    resolveRestoreSpeed(
+      {
+        provider: "codex",
+        acpSessionId: "sess-live",
+        live: true,
+        speed: { currentValue: "fast" },
+      },
+      storage,
+    ),
+    "fast",
+  );
+  assert.equal(
+    resolveRestoreSpeed(
+      {
+        provider: "codex",
+        acpSessionId: "sess-fast",
+        live: false,
+        speed: null,
+      },
+      storage,
+    ),
+    "fast",
+  );
+  // Untouched historical sessions keep Codex's native thread setting instead of inheriting global fast mode.
+  assert.equal(
+    resolveRestoreSpeed(
+      {
+        provider: "codex",
+        acpSessionId: "sess-history",
+        live: false,
+        speed: null,
+      },
+      storage,
+    ),
+    undefined,
+  );
 });

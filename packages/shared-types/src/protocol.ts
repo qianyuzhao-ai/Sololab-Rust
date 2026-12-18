@@ -73,6 +73,18 @@ export interface SessionModelsState {
   availableModels: SessionModelInfo[];
 }
 
+export interface SessionSpeedOption {
+  value: string;
+  name: string;
+  description?: string | null;
+}
+
+export interface SessionSpeedState {
+  configId: string;
+  currentValue: string;
+  availableOptions: SessionSpeedOption[];
+}
+
 export interface ActiveSessionSummary {
   readOnly: boolean;
   sessionId: string;
@@ -82,6 +94,7 @@ export interface ActiveSessionSummary {
   agentInfo?: { name: string; title?: string | null; version?: string | null } | null;
   modes?: SessionModesState | null;
   models?: SessionModelsState | null;
+  speed?: SessionSpeedState | null;
 }
 
 export type PermissionOptionKind =
@@ -298,6 +311,7 @@ export type WorkbenchEvent =
       provider: AgentProviderId;
       modes?: SessionModesState | null;
       models?: SessionModelsState | null;
+      speed?: SessionSpeedState | null;
     }
   | {
       type: "message_image";
@@ -343,6 +357,11 @@ export type WorkbenchEvent =
       type: "mode_changed";
       sessionId: string;
       modeId: string;
+    }
+  | {
+      type: "speed_changed";
+      sessionId: string;
+      speed?: SessionSpeedState | null;
     }
   | {
       type: "permission_requested";

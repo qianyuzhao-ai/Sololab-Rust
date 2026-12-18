@@ -14,8 +14,9 @@ use sololab_protocol::{
     InitializeParams, InitializeResult, NewSessionParams, NewSessionResult, PlanEntry,
     PromptContentBlock, PromptParams, PromptResult, ReadTextFileParams, RequestPermissionOutcome,
     RequestPermissionParams, RpcError, SessionListPage, SessionModelsState, SessionModesState,
-    SetSessionModeParams, SetSessionModelParams, TerminalRefParams, ToolCallLocation,
-    ToolCallSnapshot, WorkbenchEvent, WriteTextFileParams,
+    SessionSpeedOption, SessionSpeedState, SetSessionConfigOptionParams, SetSessionModeParams,
+    SetSessionModelParams, TerminalRefParams, ToolCallLocation, ToolCallSnapshot, WorkbenchEvent,
+    WriteTextFileParams,
 };
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -44,6 +45,8 @@ pub struct ActiveSessionSummary {
     pub agent_info: Option<AgentInfo>,
     pub modes: Option<SessionModesState>,
     pub models: Option<SessionModelsState>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speed: Option<SessionSpeedState>,
 }
 
 fn codex_writer_busy(error: &TransportError) -> bool {
@@ -83,6 +86,7 @@ fn add_agy_access_mode(state: &mut Option<SessionModesState>, full_access: bool)
 struct LiveSession {
     transport: AcpTransportConfig,
     model: Mutex<Option<String>>,
+    speed: Arc<Mutex<Option<SessionSpeedState>>>,
     full_access: bool,
     summary: ActiveSessionSummary,
     process: AcpProcessTransport,
@@ -344,6 +348,8 @@ impl AcpSessionManager {
         let notif_session_id = workbench_session_id.clone();
         let notif_fs = Arc::clone(&fs_guard);
         let notif_events = self.event_tx.clone();
+        let live_speed: Arc<Mutex<Option<SessionSpeedState>>> = Arc::new(Mutex::new(None));
+        let notif_speed = Arc::clone(&live_speed);
 
         // A replay can exceed the live broadcast capacity. Return it atomically
         // with the load response, then resume normal streaming on this process.
@@ -378,6 +384,9 @@ impl AcpSessionManager {
                         return;
                     }
                     for ev in events {
+                        if let WorkbenchEvent::SpeedChanged { ref speed, .. } = ev {
+                            *notif_speed.lock().unwrap() = speed.clone();
+                        }
                         let _ = notif_events.send(ev);
                     }
                 }
@@ -526,6 +535,9 @@ impl AcpSessionManager {
             }
         };
 
+        let speed = extract_speed_state(&new_sess_res.config_options);
+        *live_speed.lock().unwrap() = speed.clone();
+
         let summary = ActiveSessionSummary {
             session_id: workbench_session_id.clone(),
             acp_session_id: new_sess_res.session_id.clone(),
@@ -535,6 +547,7 @@ impl AcpSessionManager {
             agent_info: init_res.agent_info,
             modes: new_sess_res.modes.clone(),
             models: new_sess_res.models.clone(),
+            speed: speed.clone(),
         };
 
         if read_only {
@@ -546,6 +559,7 @@ impl AcpSessionManager {
         let live = Arc::new(LiveSession {
             transport: req.transport,
             model: Mutex::new(summary.models.as_ref().map(|m| m.current_model_id.clone())),
+            speed: live_speed,
             full_access,
             summary: summary.clone(),
             process,
@@ -580,6 +594,7 @@ impl AcpSessionManager {
                 provider: req.provider,
                 modes: new_sess_res.modes,
                 models: new_sess_res.models,
+                speed,
             });
         }
         let history = replay.lock().unwrap().take().unwrap_or_default();
@@ -735,6 +750,43 @@ impl AcpSessionManager {
             .await?;
         *live.model.lock().unwrap() = Some(model_id);
         Ok(None)
+    }
+
+    pub fn session_speed(&self, workbench_session_id: &str) -> Option<SessionSpeedState> {
+        let live = self.get_live_session(workbench_session_id).ok()?;
+        let guard = live.speed.lock().ok()?;
+        guard.clone()
+    }
+
+    pub async fn set_speed(
+        &self,
+        workbench_session_id: &str,
+        config_id: String,
+        value: String,
+    ) -> Result<Option<SessionSpeedState>, TransportError> {
+        let live = self.get_live_session(workbench_session_id)?;
+        let response: Value = live
+            .process
+            .channel
+            .request(
+                "session/set_config_option",
+                &SetSessionConfigOptionParams {
+                    session_id: live.summary.acp_session_id.clone(),
+                    config_id,
+                    value,
+                },
+            )
+            .await?;
+        let updated = response
+            .get("configOptions")
+            .and_then(Value::as_array)
+            .and_then(|options| extract_speed_state(options));
+        *live.speed.lock().unwrap() = updated.clone();
+        let _ = self.event_tx.send(WorkbenchEvent::SpeedChanged {
+            session_id: workbench_session_id.to_string(),
+            speed: updated.clone(),
+        });
+        Ok(updated)
     }
 
     pub fn set_auto_approve(&self, workbench_session_id: &str, enabled: bool) {
@@ -1184,6 +1236,14 @@ pub fn normalize_session_update(
                 });
             }
         }
+        "config_option_update" => {
+            if let Some(options) = update.get("configOptions").and_then(Value::as_array) {
+                events.push(WorkbenchEvent::SpeedChanged {
+                    session_id: workbench_session_id.to_string(),
+                    speed: extract_speed_state(options),
+                });
+            }
+        }
         _ => {}
     }
 
@@ -1348,6 +1408,49 @@ fn extract_content_text(update: &Value) -> Option<String> {
     }
 }
 
+fn parse_speed_option(option: &Value) -> Option<SessionSpeedOption> {
+    let value = option.get("value")?.as_str()?.to_owned();
+    let name = option
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or(&value)
+        .to_owned();
+    let description = option
+        .get("description")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    Some(SessionSpeedOption {
+        value,
+        name,
+        description,
+    })
+}
+
+fn extract_speed_state(config_options: &[Value]) -> Option<SessionSpeedState> {
+    let speed = config_options.iter().find(|option| {
+        option.get("category").and_then(Value::as_str) == Some("speed")
+            || option.get("id").and_then(Value::as_str) == Some("fast-mode")
+    })?;
+    let config_id = speed.get("id")?.as_str()?.to_owned();
+    let current_value = speed.get("currentValue")?.as_str()?.to_owned();
+    let mut available_options = Vec::new();
+    for entry in speed.get("options")?.as_array()? {
+        if let Some(grouped) = entry.get("options").and_then(Value::as_array) {
+            available_options.extend(grouped.iter().filter_map(parse_speed_option));
+        } else if let Some(parsed) = parse_speed_option(entry) {
+            available_options.push(parsed);
+        }
+    }
+    available_options
+        .iter()
+        .any(|option| option.value == current_value)
+        .then_some(SessionSpeedState {
+            config_id,
+            current_value,
+            available_options,
+        })
+}
+
 fn pi_thinking_modes(config: &Value) -> Option<SessionModesState> {
     let level = config["configOptions"]
         .as_array()?
@@ -1509,5 +1612,142 @@ async fn load_session_with_access_restores_agy_full_access_and_ignores_replayed_
         .iter()
         .any(|ev| matches!(ev, WorkbenchEvent::ModeChanged { .. })));
     assert_eq!(history.len(), 1);
+    manager.shutdown_all().await;
+}
+
+#[test]
+fn extract_speed_state_reads_codex_fast_mode_and_config_option_updates() {
+    let options = vec![
+        json!({
+            "id": "model",
+            "category": "model",
+            "currentValue": "gpt-6.3-astra",
+            "options": [{"value": "gpt-6.3-astra", "name": "6.3 Astra"}]
+        }),
+        json!({
+            "id": "fast-mode",
+            "name": "Speed",
+            "category": "speed",
+            "type": "select",
+            "currentValue": "off",
+            "options": [
+                {"value": "off", "name": "Standard", "description": "Default speed, normal usage"},
+                {"value": "fast", "name": "Fast", "description": "1.5x speed, increased usage"}
+            ]
+        }),
+    ];
+    let speed = extract_speed_state(&options).unwrap();
+    assert_eq!(speed.config_id, "fast-mode");
+    assert_eq!(speed.current_value, "off");
+    assert_eq!(speed.available_options.len(), 2);
+    assert_eq!(speed.available_options[1].value, "fast");
+
+    let events = normalize_session_update(
+        "s1",
+        &json!({
+            "sessionId": "native",
+            "update": {
+                "sessionUpdate": "config_option_update",
+                "configOptions": [
+                    {
+                        "id": "fast-mode",
+                        "category": "speed",
+                        "currentValue": "fast",
+                        "options": [
+                            {"value": "off", "name": "Standard"},
+                            {"value": "fast", "name": "Fast"}
+                        ]
+                    }
+                ]
+            }
+        }),
+        None,
+    );
+    assert!(matches!(
+        events.as_slice(),
+        [WorkbenchEvent::SpeedChanged {
+            session_id,
+            speed: Some(SessionSpeedState {
+                config_id,
+                current_value,
+                ..
+            }),
+        }] if session_id == "s1" && config_id == "fast-mode" && current_value == "fast"
+    ));
+
+    let cleared = normalize_session_update(
+        "s1",
+        &json!({
+            "sessionId": "native",
+            "update": {
+                "sessionUpdate": "config_option_update",
+                "configOptions": []
+            }
+        }),
+        None,
+    );
+    assert!(matches!(
+        cleared.as_slice(),
+        [WorkbenchEvent::SpeedChanged { speed: None, .. }]
+    ));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn set_speed_and_model_switch_update_codex_fast_mode() {
+    let script = r#"
+        id=0
+        while IFS= read -r line; do
+            id=$((id+1))
+            case "$line" in
+                *initialize*) result='{"agentInfo":{"name":"codex-acp"}}' ;;
+                *session/new*) result='{"sessionId":"native","models":{"currentModelId":"gpt-6.3-astra[medium]","availableModels":[{"modelId":"gpt-6.3-astra[medium]","name":"6.3 Astra (medium)"},{"modelId":"legacy","name":"Legacy"}]},"configOptions":[{"id":"fast-mode","category":"speed","currentValue":"off","options":[{"value":"off","name":"Standard"},{"value":"fast","name":"Fast","description":"1.5x speed, increased usage"}]}]}' ;;
+                *session/set_config_option*'"configId":"fast-mode"'*'"value":"fast"'*) result='{"configOptions":[{"id":"fast-mode","category":"speed","currentValue":"fast","options":[{"value":"off","name":"Standard"},{"value":"fast","name":"Fast","description":"1.5x speed, increased usage"}]}]}' ;;
+                *session/set_model*'"modelId":"legacy"'*)
+                    printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"native","update":{"sessionUpdate":"config_option_update","configOptions":[]}}}\n'
+                    result='{}'
+                    ;;
+                *) exit 1 ;;
+            esac
+            printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$id" "$result"
+        done
+    "#;
+    let request = StartSessionRequest {
+        workbench_session_id: None,
+        provider: AgentProviderId::Codex,
+        transport: AcpTransportConfig {
+            program: "/bin/sh".into(),
+            args: vec!["-c".into(), script.into(), "mock".into()],
+            cwd: None,
+            env: HashMap::new(),
+        },
+        workspace_root: std::env::temp_dir(),
+        auto_approve: false,
+    };
+    let manager = AcpSessionManager::default();
+    let summary = manager.start_session(request).await.unwrap();
+    let initial = summary.speed.expect("initial speed option");
+    assert_eq!(initial.config_id, "fast-mode");
+    assert_eq!(initial.current_value, "off");
+
+    let updated = manager
+        .set_speed(&summary.session_id, "fast-mode".into(), "fast".into())
+        .await
+        .unwrap()
+        .expect("updated speed option");
+    assert_eq!(updated.current_value, "fast");
+    assert_eq!(
+        manager
+            .session_speed(&summary.session_id)
+            .unwrap()
+            .current_value,
+        "fast"
+    );
+
+    manager
+        .set_model(&summary.session_id, "legacy".into())
+        .await
+        .unwrap();
+    assert_eq!(manager.session_speed(&summary.session_id), None);
     manager.shutdown_all().await;
 }

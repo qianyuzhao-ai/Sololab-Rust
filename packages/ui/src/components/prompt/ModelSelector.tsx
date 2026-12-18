@@ -1,4 +1,7 @@
+import { Zap } from "lucide-react";
+import { cn } from "../../lib/utils";
 import { modeLabel } from "./modeLabel";
+import { speedDisplay } from "./speedLabel";
 import { buildModelMenu } from "./modelMenu";
 import type { PromptComposerProps } from "../PromptComposer";
 import { ActionMenu } from "../../ui/action-menu";
@@ -203,6 +206,78 @@ export function ModeSelector({
           >
             {switchingMode ? "切换权限中…" : effectiveLabel}
           </span>
+        </button>
+      </ActionMenu>
+    </div>
+  );
+}
+
+export function SpeedSelector({
+  speedOptions = [],
+  currentSpeed,
+  onSelectSpeed,
+  running,
+  disabled,
+}: PromptComposerProps) {
+  if (!speedOptions.length || !onSelectSpeed) return null;
+  const activeOption =
+    speedOptions.find((opt) => opt.value === currentSpeed) ?? speedOptions[0];
+  const activeDisplay = speedDisplay(activeOption);
+
+  return (
+    <div className="-mx-1 min-w-0 shrink-0">
+      <ActionMenu
+        align="end"
+        className="w-[232px]"
+        side="top"
+        sideOffset={8}
+        disabled={disabled || running}
+        label="响应速度与额度消耗"
+        items={speedOptions.map((option) => {
+          const display = speedDisplay(option);
+          return {
+            label: display.menuLabel,
+            title: display.description || display.label,
+            checked: option.value === activeOption.value,
+            action: () => {
+              if (option.value !== activeOption.value) {
+                onSelectSpeed(option.value);
+              }
+            },
+            content: (
+              <div className="flex min-w-0 flex-1 flex-col">
+                <span className="truncate">{display.label}</span>
+                {display.description && (
+                  <span className="truncate text-[11.5px] font-normal text-oreo-tertiary">
+                    {display.description}
+                  </span>
+                )}
+              </div>
+            ),
+          };
+        })}
+      >
+        <button
+          aria-label="选择响应速度模式"
+          title={activeDisplay.description || activeDisplay.label}
+          className={cn(
+            "flex h-6 max-w-full cursor-pointer items-center gap-1 rounded-md px-1 whitespace-nowrap transition-colors hover:bg-oreo-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20",
+            activeDisplay.accelerated
+              ? "text-status-warning"
+              : "text-oreo-secondary hover:text-foreground",
+          )}
+          type="button"
+        >
+          <Zap
+            className={cn(
+              "size-3.5 shrink-0",
+              activeDisplay.accelerated
+                ? "fill-current"
+                : "text-oreo-tertiary",
+            )}
+            aria-hidden="true"
+          />
+          <span className="truncate">{activeDisplay.label}</span>
         </button>
       </ActionMenu>
     </div>

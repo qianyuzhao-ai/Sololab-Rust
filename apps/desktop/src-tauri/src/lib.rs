@@ -188,6 +188,7 @@ pub fn run() {
             cancel_acp_prompt,
             set_acp_mode,
             set_acp_model,
+            set_acp_speed,
             set_session_auto_approve,
             resolve_acp_permission,
             resolve_acp_elicitation,

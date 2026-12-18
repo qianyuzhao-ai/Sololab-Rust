@@ -63,6 +63,7 @@ export interface SessionStageProps {
   onCancelTurn: () => Promise<void>;
   onChangeMode: (modeId: string) => void;
   onChangeModel: (modelId: string, modeId?: string) => void;
+  onChangeSpeed: (speed: string) => void;
   onResolvePermission: (approvalId: string, optionId: string | null) => void;
   onAnswerQuestion: (
     elicitationId: string,
@@ -102,6 +103,7 @@ export function SessionStage({
   onCancelTurn,
   onChangeMode,
   onChangeModel,
+  onChangeSpeed,
   onResolvePermission,
   onAnswerQuestion,
   onDismissNotice,
@@ -408,6 +410,16 @@ export function SessionStage({
               ? catalog?.modes?.availableModes
               : activeSession.modes?.availableModes
           }
+          speedOptions={
+            draft
+              ? catalog?.speed?.availableOptions
+              : activeSession.speed?.availableOptions
+          }
+          currentSpeed={
+            draft
+              ? (options.speedValue ?? catalog?.speed?.currentValue)
+              : activeSession.speed?.currentValue
+          }
           models={
             draft ? options.models : activeSession.models?.availableModels
           }
@@ -428,6 +440,7 @@ export function SessionStage({
           }
           onSelectMode={draft ? options.setMode : onChangeMode}
           onSelectModel={draft ? options.selectModel : onChangeModel}
+          onSelectSpeed={draft ? options.setSpeed : onChangeSpeed}
           onSelectProvider={onSelectProvider}
           onSelectThinkingEffort={onSelectThinkingEffort}
           provider={effectiveProvider}
