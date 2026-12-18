@@ -3,11 +3,31 @@ import type { TimelineEntry } from "../../stores/workbenchStore";
 export interface Point { x: number; y: number }
 export interface Size { width: number; height: number }
 export interface Camera extends Point { zoom: number }
+export interface ReactSource {
+  entry: string;
+  exportName: string;
+  appDir: string;
+  css: string;
+  provider: string;
+}
+export interface ReactBundle {
+  js: string;
+  styles: string;
+  sources: Record<string, string>;
+}
+export interface ReactPreview {
+  source: ReactSource;
+  props: Record<string, unknown>;
+  theme: "light" | "dark";
+  centered: boolean;
+  bundle: ReactBundle;
+}
 export interface Page extends Size {
   name: string;
   html: string;
   // Missing on legacy boards and imports until the user chooses a preview mode.
   previewScripts?: boolean;
+  react?: ReactPreview;
 }
 export interface Frame extends Page, Point { id: string }
 
@@ -52,6 +72,24 @@ export function appendPages(frames: Frame[], pages: Page[]): Frame[] {
   return next;
 }
 
+export function validateProps(value: unknown): asserts value is Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value) || JSON.stringify(value).length > 65536) {
+    throw new Error("Props 需填写 JSON 对象，最多 65536 个字符");
+  }
+}
+
+// Copies and variants share the compiled code. Never persist a generated iframe document.
+export function writeFrames(frames: Frame[]) {
+  const bundles = new Map<ReactBundle, number>();
+  const records = frames.map((frame) => {
+    if (!frame.react) return frame;
+    const { bundle, ...settings } = frame.react;
+    if (!bundles.has(bundle)) bundles.set(bundle, bundles.size);
+    return { ...frame, react: { ...settings, bundle: bundles.get(bundle) } };
+  });
+  return JSON.stringify({ version: 1, frames: records, bundles: [...bundles.keys()] });
+}
+
 export function readFrames(raw: string | null): Frame[] {
   if (raw === null) return [];
   const doc = JSON.parse(raw);
@@ -62,6 +100,19 @@ export function readFrames(raw: string | null): Frame[] {
     [f.width, f.height].every((n) => Number.isInteger(n) && n >= minSize && n <= maxSize)
   ) || new Set(doc.frames.map((f: Frame) => f.id)).size !== doc.frames.length) {
     throw new Error("无法读取画布数据");
+  }
+  for (const frame of doc.frames) {
+    if (frame.react === undefined) continue;
+    const { source, props, theme, bundle } = frame.react;
+    validateProps(props);
+    const code = doc.bundles?.[bundle];
+    if (!Number.isInteger(bundle) || !Array.isArray(doc.bundles) ||
+      typeof code?.js !== "string" || typeof code.styles !== "string" ||
+      typeof code.sources?.[source?.entry] !== "string" ||
+      !["entry", "exportName", "appDir", "css", "provider"].every((key) => typeof source[key] === "string") ||
+      !["light", "dark"].includes(theme) || typeof frame.react.centered !== "boolean" ||
+      frame.html !== "") throw new Error("无效的 React 画板");
+    frame.react.bundle = code;
   }
   return doc.frames;
 }
@@ -87,6 +138,10 @@ export function replyPages(entries: TimelineEntry[]): Page[] {
 }
 
 export function chatPrompt(frame?: Frame, create = true) {
+  if (frame?.react) {
+    const { source, props, theme } = frame.react;
+    return `请用 frame_read 读取 React 画板「${frame.name}」(frameId ${frame.id})，用 frame_update 修改 props 或 theme。需要并排比较时传 duplicate=true。保留项目文件。\n组件 ${source.entry} · ${source.exportName}\n当前主题 ${theme}，Props ${JSON.stringify(props)}\n修改需求：`;
+  }
   const format = create ? "请用 SoloLab 画布工具 canvas_list 查看画板，调用 frame_create 并排创建新方案，保留原稿。工具不可用时，每个方案回复一个完整的 html 代码块。使用单文件 HTML，包含 title、内嵌 CSS 和必要的原生 JS。首屏尽量直接写成可编辑的 HTML 和 CSS，JS 用于交互。不依赖外部资源，不写入项目文件。" : "保留其余内容，不写入项目文件。";
   if (!frame) return `我要在 SoloLab 画布上比较页面原型。${format}\n设计需求：`;
   const fence = "`".repeat(Math.max(3, (frame.html.match(/`+/g) ?? []).reduce((n, s) => Math.max(n, s.length + 1), 0)));
@@ -106,12 +161,33 @@ export function previewDocument(html: string, scripts: boolean) {
   return `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}">${html}`;
 }
 
+// Keep pan and zoom independent of the size of the component bundle.
+const documents = new WeakMap<ReactPreview, string>();
+function reactDocument(preview: ReactPreview) {
+  const cached = documents.get(preview);
+  if (cached) return cached;
+  const { bundle, props, theme } = preview;
+  const data = JSON.stringify(props).replaceAll("<", "\\u003c");
+  const script = bundle.js.replace(/<\/script/gi, (tag) => "<\\/" + tag.slice(2));
+  const css = bundle.styles.replace(/<\/style/gi, (tag) => "<\\/" + tag.slice(2));
+  const html = previewDocument(`<style>body{margin:0;color:var(--foreground);background:var(--background)}
+    #root{min-height:100vh;${preview.centered ? "display:grid;place-items:center" : ""}}
+    pre[role=alert]{white-space:pre-wrap;overflow-wrap:anywhere;padding:16px}</style>
+    <style>${css}</style><body><div id="root"></div>
+    <script type="application/json" id="preview-props">${data}</script>
+    <script>document.documentElement.dataset.theme="${theme}";document.documentElement.classList.add("${theme}");
+    window.addEventListener("error",function(e){const el=document.createElement("pre");el.role="alert";el.textContent=e.message;document.body.replaceChildren(el)})</script>
+    <script>${script}</script>`, true);
+  documents.set(preview, html);
+  return html;
+}
+
 export function framePreview(frame: Frame, active: boolean, play: boolean) {
   const interactive = active && play;
-  const scripts = active && (interactive || frame.previewScripts === true);
+  const scripts = active && (interactive || !!frame.react || frame.previewScripts === true);
   return {
     sandbox: scripts ? "allow-scripts" : "",
-    srcDoc: previewDocument(frame.html, scripts),
+    srcDoc: active && frame.react ? reactDocument(frame.react) : previewDocument(frame.html, scripts),
     inert: !interactive,
     tabIndex: interactive ? 0 : -1,
   };
@@ -151,19 +227,29 @@ function identifier(value: unknown): asserts value is string {
 }
 
 const pageKeys = ["name", "html", "width", "height"];
+const updateKeys = ["requestId", "frameId", "expectedRevision", ...pageKeys, "props", "theme", "duplicate"];
 function pageFromArgs(args: unknown, base?: Frame): Page {
-  object(args, base ? ["requestId", "frameId", "expectedRevision", ...pageKeys] : pageKeys);
+  object(args, base ? updateKeys : pageKeys);
   const { name, html, width, height } = { ...(base ?? defaultPage), ...args };
   if (typeof name !== "string" || !name.trim() || name.length > 120 ||
     typeof html !== "string" || html.length > 524288 || (!base && !("html" in args)) ||
     ![width, height].every((n) => Number.isInteger(n) && n >= minSize && n <= maxSize)) {
     throw new Error("Expected a named HTML page, at most 524288 characters, dimensions 100–4096");
   }
-  return { name: name.trim(), html, width, height };
+  const page = { name: name.trim(), html, width, height };
+  if (base?.react) {
+    if ("html" in args) throw new Error("Cannot replace a React frame with HTML");
+    const { props, theme } = { ...base.react, ...args };
+    validateProps(props);
+    if (theme !== "light" && theme !== "dark") throw new Error("Expected light or dark");
+    return { ...page, react: { ...base.react, props, theme } };
+  }
+  if ("theme" in args || "props" in args || "duplicate" in args) throw new Error("Expected a React frame");
+  return page;
 }
 
-function summary({ id, name, x, y, width, height }: Frame) {
-  return { id, name, x, y, width, height };
+function summary({ id, name, x, y, width, height, react }: Frame) {
+  return { id, name, x, y, width, height, ...(react && { kind: "react", component: react.source.exportName }) };
 }
 
 // A revision covers the entire visible canvas. Undo, redo and a remount also
@@ -195,10 +281,14 @@ export class CanvasTools {
       identifier(args.frameId);
       const frame = frames.find((item) => item.id === args.frameId);
       if (!frame) throw new Error("Frame not found");
+      if (frame.react) {
+        const { source, props, theme } = frame.react;
+        return { revision: this.revision, frame: { ...summary(frame), source, props, theme } };
+      }
       return { revision: this.revision, frame };
     }
     if (name === "frame_create") object(args, ["requestId", "pages"]);
-    else if (name === "frame_update") object(args, ["requestId", "frameId", "expectedRevision", ...pageKeys]);
+    else if (name === "frame_update") object(args, updateKeys);
     else if (name === "element_update") object(args, ["requestId", "frameId", "expectedRevision", "elementId", "styles"]);
     else throw new Error("Unknown canvas tool");
     identifier(args.requestId);
@@ -235,11 +325,12 @@ export class CanvasTools {
         }
         updated = { ...frame, html: element.edit(styles as Record<string, unknown>) };
       } else {
-        if (!pageKeys.some((key) => key in args)) throw new Error("Missing frame changes");
+        if ("duplicate" in args && typeof args.duplicate !== "boolean") throw new Error("Invalid duplicate flag");
+        if (![...pageKeys, "props", "theme"].some((key) => key in args) && !args.duplicate) throw new Error("Missing frame changes");
         updated = { ...frame, ...pageFromArgs(args, frame) };
       }
-      next = frames.map((item) => item === frame ? updated : item);
-      changed = [updated];
+      next = args.duplicate ? appendPages(frames, [updated]) : frames.map((item) => item === frame ? updated : item);
+      changed = [args.duplicate ? next[next.length - 1] : updated];
     }
     context.commit(next, changed[changed.length - 1].id);
     const result = { revision: this.revision, frames: changed.map(summary) };

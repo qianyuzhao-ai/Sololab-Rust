@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { CanvasTools, framePreview, needsPreviewChoice, readFrames } from "../src/views/canvas/model.ts";
+import { CanvasTools, chatPrompt, framePreview, needsPreviewChoice, readFrames, writeFrames } from "../src/views/canvas/model.ts";
 
 function setup() {
   const tools = new CanvasTools();
@@ -132,4 +132,64 @@ test("a failed save never records a successful request or advances the revision"
   context.commit = original;
   call("frame_create", batch);
   assert.equal(context.writes, 1);
+});
+
+function reactFrame() {
+  const source = { entry: "src/Button.tsx", exportName: "Button", css: "", appDir: "", provider: "" };
+  const bundle = { js: 'console.log("bundle </script>")', styles: "/* </style> */", sources: { [source.entry]: "digest" } };
+  return {
+    id: "button", x: 0, y: 0, width: 390, height: 320, html: "", name: "Button",
+    react: { source, props: { children: "Save" }, theme: "light", centered: true, bundle },
+  };
+}
+
+test("MCP variants reuse React code without exposing or replacing the build", () => {
+  const { call, context, tools } = setup();
+  const original = reactFrame();
+  context.frames = [original];
+  const args = { frameId: original.id, requestId: "change", expectedRevision: tools.revision };
+  assert.equal(call("canvas_list").frames[0].kind, "react");
+  const result = call("frame_read", { frameId: original.id });
+  assert.equal(result.frame.source.entry, original.react.source.entry);
+  assert.ok(!JSON.stringify(result).includes("bundle"));
+  for (const invalid of [{ props: [] }, { props: null }, { theme: "night" }, { source: {} }, { html: "<p>" }, { duplicate: 1 }]) {
+    assert.throws(() => call("frame_update", { ...args, ...invalid }));
+  }
+  const update = { ...args, props: { children: "Cancel" }, duplicate: true, theme: "dark" };
+  const copy = call("frame_update", update);
+  assert.deepEqual(call("frame_update", update), copy);
+  assert.equal(context.frames.length, 2);
+  assert.equal(original.react.props.children, "Save");
+  assert.equal(context.selected.react.theme, "dark");
+  assert.equal(context.selected.react.props.children, "Cancel");
+  assert.equal(context.selected.react.bundle, original.react.bundle);
+  assert.notEqual(context.selected.id, original.id);
+  assert.throws(() => call("frame_update", { ...update, requestId: "stale" }), /conflict/);
+});
+
+test("React canvas storage deduplicates compiled variants and rejects broken references", () => {
+  const original = reactFrame();
+  const frames = [original, { ...original, id: "other" }];
+  const saved = writeFrames(frames);
+  assert.equal(JSON.parse(saved).bundles.length, 1);
+  const restored = readFrames(saved);
+  assert.deepEqual(restored, frames);
+  assert.equal(restored[0].react.bundle, restored[1].react.bundle);
+  assert.throws(() => readFrames(JSON.stringify({ ...JSON.parse(saved), bundles: [] })));
+  assert.throws(() => readFrames(saved.replace('"theme":"light"', '"theme":"unknown"')));
+  assert.ok(!chatPrompt(original).includes("bundle"));
+});
+
+test("React props and generated assets cannot close their enclosing document tags", () => {
+  const original = reactFrame();
+  original.react.props = { children: "</script><script>unintended()</script>" };
+  const preview = framePreview(original, true, false);
+  assert.equal(preview.sandbox, "allow-scripts");
+  assert.equal(preview.inert, true);
+  assert.equal(preview.srcDoc.match(/<\/script>/gi).length, 3);
+  assert.equal(preview.srcDoc.match(/<\/style>/gi).length, 2);
+  const raw = preview.srcDoc.match(/id="preview-props">(.+?)<\/script>/)[1];
+  assert.deepEqual(JSON.parse(raw), original.react.props);
+  assert.equal(framePreview(original, true, true).inert, false);
+  assert.doesNotMatch(framePreview(original, false, false).srcDoc, /bundle/);
 });

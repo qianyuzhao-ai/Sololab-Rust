@@ -17,7 +17,7 @@ fn tools() -> Value {
     json!([
         {"name":"canvas_list","description":"List frames, selection and current revision of the active SoloLab canvas. Open the canvas in the right pane first.",
          "inputSchema":{"type":"object","properties":{},"additionalProperties":false}},
-        {"name":"frame_read","description":"Read one frame's HTML and revision before editing.",
+        {"name":"frame_read","description":"Read a frame's HTML or React source reference, props and theme, plus revision before editing.",
          "inputSchema":{"type":"object","required":["frameId"],"properties":{"frameId":id},"additionalProperties":false}},
         {"name":"frame_create","description":"Append 1–8 HTML designs side by side in one undo step. Use a new requestId for each operation, reuse it only when retrying the identical call. Default size 390x844.",
          "inputSchema":{"type":"object","required":["requestId","pages"],"additionalProperties":false,
@@ -26,9 +26,10 @@ fn tools() -> Value {
          "inputSchema":{"type":"object","additionalProperties":false,"required":["requestId","frameId","expectedRevision","elementId","styles"],
             "properties":{"requestId":id,"frameId":id,"expectedRevision":id,"elementId":{"type":"integer","minimum":0},
             "styles":{"type":"object","minProperties":1,"additionalProperties":{"type":"string","maxLength":512}}}}},
-        {"name":"frame_update","description":"Edit one frame in place. Supply revision from frame_read as expectedRevision and a unique requestId. On conflict re-read before editing. Pass only changed fields.",
+        {"name":"frame_update","description":"Update a frame with expectedRevision from frame_read and a unique requestId. Re-read on conflict. HTML frames accept html. React frames accept replacement props (preserve unchanged keys), theme and duplicate=true to create a variant without changing the original.",
          "inputSchema":{"type":"object","additionalProperties":false,"required":["requestId","frameId","expectedRevision"],
-            "properties":{"requestId":id,"frameId":id,"expectedRevision":id,"name":name,"html":html,"width":size,"height":size}}}
+            "properties":{"requestId":id,"frameId":id,"expectedRevision":id,"name":name,"html":html,"width":size,"height":size,
+             "props":{"type":"object"},"theme":{"type":"string","enum":["light","dark"]},"duplicate":{"type":"boolean"}}}}
     ])
 }
 

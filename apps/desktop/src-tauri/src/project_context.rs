@@ -13,7 +13,7 @@ pub struct ProjectContext {
     files: Vec<String>,
 }
 
-fn workspace(state: &DesktopHostState, id: &str) -> Result<PathBuf, String> {
+pub(crate) fn workspace(state: &DesktopHostState, id: &str) -> Result<PathBuf, String> {
     state
         .store
         .lock()

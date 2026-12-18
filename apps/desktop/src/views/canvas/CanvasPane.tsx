@@ -1,8 +1,9 @@
 import { flushSync } from "react-dom";
 import { bindCanvas } from "../../bridge/canvas";
+import { isTauriRuntime } from "../../bridge/tauriBridge";
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
-  CodeXmlIcon, CopyIcon, FileUpIcon, FrameIcon, ImportIcon, MessageSquarePlusIcon,
+  CodeXmlIcon, ComponentIcon, CopyIcon, FileUpIcon, FrameIcon, ImportIcon, MessageSquarePlusIcon,
   MousePointer2Icon, PlayIcon, PlusIcon, Redo2Icon, SquareIcon, Trash2Icon, Undo2Icon, type LucideIcon,
 } from "lucide-react";
 import { Button } from "@sololab/ui";
@@ -11,11 +12,13 @@ import { CanvasStage } from "./CanvasStage";
 import { PageDialog } from "./PageDialog";
 import {
   type CanvasElement, CanvasTools, appendPages, chatPrompt, defaultPage, needsPreviewChoice,
-  readFrames, replyPages, type Frame, type Page,
+  readFrames, replyPages, writeFrames, type Frame, type Page,
 } from "./model";
 import "./canvas.css";
 
 const DesignView = lazy(() => import("./DesignView"));
+const ReactDialog = lazy(() => import("./ReactDialog").then((m) => ({ default: m.ReactDialog })));
+type Snapshot = { frames: Frame[]; selection?: string };
 
 function Tool({ icon: Icon, label, onClick, disabled }: {
   icon: LucideIcon; label: string; onClick: () => void; disabled?: boolean;
@@ -48,18 +51,19 @@ export default function CanvasPane({ workspaceId, sessionId, timeline, active, o
   const pane = useRef<HTMLElement>(null);
   const [initial] = useState(() => load(key));
   const [frames, setFrames] = useState(initial.frames);
-  const [past, setPast] = useState<Frame[][]>([]);
-  const [future, setFuture] = useState<Frame[][]>([]);
+  const [past, setPast] = useState<Snapshot[]>([]);
+  const [future, setFuture] = useState<Snapshot[]>([]);
   const [selection, setSelection] = useState<string>();
   const [playing, setPlaying] = useState(false);
   const [designId, setDesignId] = useState<string>();
-  const [dialog, setDialog] = useState<"create" | "edit">();
+  const [dialog, setDialog] = useState<"create" | "edit" | "react">();
   const [fitKey, setFitKey] = useState(0);
   const [warning, setWarning] = useState("");
   const [fileError, setFileError] = useState("");
   const input = useRef<HTMLInputElement>(null);
   const selected = frames.find((frame) => frame.id === selection);
-  const designing = selected && designId === selected.id;
+  const designing = selected && !selected.react && designId === selected.id;
+  const canImportReact = workspaceId !== null && isTauriRuntime();
   const pending = useMemo(() => frames.filter(needsPreviewChoice), [frames]);
   const replies = useMemo(() => active && timeline ? replyPages(timeline) : [], [active, timeline]);
 
@@ -76,7 +80,7 @@ export default function CanvasPane({ workspaceId, sessionId, timeline, active, o
   function apply(next: Frame[], id?: string, requireSave = false) {
     if (!initial.failed) {
       try {
-        localStorage.setItem(key, JSON.stringify({ version: 1, frames: next }));
+        localStorage.setItem(key, writeFrames(next));
         setWarning("");
       } catch {
         if (requireSave) throw new Error("Could not save canvas. Reduce the size of the HTML.");
@@ -90,7 +94,7 @@ export default function CanvasPane({ workspaceId, sessionId, timeline, active, o
 
   function commit(next: Frame[], id?: string, requireSave = false) {
     apply(next, id, requireSave);
-    setPast([...past.slice(-29), frames]);
+    setPast([...past.slice(-29), { frames, selection }]);
     setFuture([]);
   }
 
@@ -114,9 +118,9 @@ export default function CanvasPane({ workspaceId, sessionId, timeline, active, o
     const stack = redo ? future : past;
     const next = stack.at(-1);
     if (!next) return;
-    setPast(redo ? [...past, frames] : past.slice(0, -1));
-    setFuture(redo ? future.slice(0, -1) : [...future, frames]);
-    apply(next, next.some((frame) => frame.id === selection) ? selection : undefined);
+    setPast(redo ? [...past, { frames, selection }] : past.slice(0, -1));
+    setFuture(redo ? future.slice(0, -1) : [...future, { frames, selection }]);
+    apply(next.frames, next.selection);
     setFitKey((n) => n + 1);
   }
 
@@ -155,6 +159,14 @@ export default function CanvasPane({ workspaceId, sessionId, timeline, active, o
     onInsertIntoChat({ text: chatPrompt(selected) });
   }
 
+  function savePage(page: Page) {
+    if (dialog === "edit" && selected) {
+      update({ ...selected, ...page });
+      if (page.width !== selected.width || page.height !== selected.height) setFitKey((n) => n + 1);
+    } else add([page]);
+    setDialog(undefined);
+  }
+
   return (
     <section
       ref={pane}
@@ -169,6 +181,8 @@ export default function CanvasPane({ workspaceId, sessionId, timeline, active, o
       <div className="flex flex-wrap items-center gap-0.5 border-b border-oreo-border-subtle px-2 py-1.5">
         <Tool label="新建画板" icon={PlusIcon} onClick={() => setDialog("create")} />
         <Tool label="导入 HTML 文件" icon={FileUpIcon} onClick={() => input.current?.click()} />
+        <Tool label={canImportReact ? "导入 React 组件" : "在桌面端打开项目后可导入 React 组件"}
+          icon={ComponentIcon} disabled={!canImportReact} onClick={() => setDialog("react")} />
         <input
           ref={input} type="file" hidden multiple accept=".html,.htm"
           onChange={(e) => {
@@ -177,7 +191,7 @@ export default function CanvasPane({ workspaceId, sessionId, timeline, active, o
             if (files.length) void importFiles(files);
           }}
         />
-        <Tool label={selected ? "将画板源码插入对话草稿" : "将设计需求模板插入对话草稿"} icon={MessageSquarePlusIcon} onClick={ask} />
+        <Tool label={selected?.react ? "将组件配置插入对话草稿" : selected ? "将画板源码插入对话草稿" : "将设计需求模板插入对话草稿"} icon={MessageSquarePlusIcon} onClick={ask} />
         {replies.length > 0 && (
           <button type="button" className="canvas-action gap-1 px-2" title="导入最近一轮回复中的 HTML" onClick={() => add(replies)}>
             <ImportIcon />导入 {replies.length} 版
@@ -197,15 +211,19 @@ export default function CanvasPane({ workspaceId, sessionId, timeline, active, o
             <option value="">全部画板 ({frames.length})</option>
             {frames.map((frame) => <option key={frame.id} value={frame.id}>{frame.name}</option>)}
           </select>
-          <Tool label="编辑画板" icon={CodeXmlIcon} disabled={!selected} onClick={() => setDialog("edit")} />
+          {!selected?.react && <Tool label="编辑画板" icon={CodeXmlIcon} disabled={!selected} onClick={() => setDialog("edit")} />}
           <Tool label="复制画板" icon={CopyIcon} disabled={!selected} onClick={() => selected && add([{ ...selected, name: selected.name + " 副本" }])} />
           <Tool label="删除画板" icon={Trash2Icon} disabled={!selected} onClick={() => commit(frames.filter((f) => f !== selected))} />
           <Button
             size="sm" variant={designing ? "secondary" : "outline"} className="ml-1 h-7 gap-1 px-2 text-xs"
             disabled={!selected} aria-pressed={!!designing}
-            onClick={() => { setPlaying(false); setDesignId(designing ? undefined : selected?.id); }}
+            onClick={() => {
+              setPlaying(false);
+              if (selected?.react) setDialog("edit");
+              else setDesignId(designing ? undefined : selected?.id);
+            }}
           >
-            <MousePointer2Icon />{designing ? "完成" : "设计"}
+            {selected?.react ? <><ComponentIcon />Props</> : <><MousePointer2Icon />{designing ? "完成" : "设计"}</>}
           </Button>
           <Button
             size="sm" className="ml-1 h-7 gap-1 px-2 text-xs" disabled={!selected}
@@ -243,30 +261,32 @@ export default function CanvasPane({ workspaceId, sessionId, timeline, active, o
             <FrameIcon className="mb-1 size-8 text-oreo-secondary" strokeWidth={1.4} />
             <h2 className="text-base font-medium">在画布上比较设计方案</h2>
             <p className="max-w-64 leading-5 text-oreo-secondary">
-              导入单文件 HTML，或让 Agent 在对话中生成多个页面，再从回复导入画布。
+              {canImportReact ? "导入项目组件或 HTML，或让 Agent 在对话中创建画板。" : "导入单文件 HTML，或让 Agent 在对话中创建画板。"}
             </p>
             <div className="mt-1 flex gap-2">
               <Button size="sm" onClick={() => setDialog("create")}><PlusIcon />新建画板</Button>
               <Button size="sm" variant="outline" onClick={() => input.current?.click()}>导入 HTML</Button>
             </div>
+            {canImportReact && <Button size="sm" variant="outline" onClick={() => setDialog("react")}>
+              <ComponentIcon />导入 React 组件
+            </Button>}
             <Button variant="ghost" size="sm" className="text-oreo-secondary" onClick={ask}>
               <MessageSquarePlusIcon />在对话中描述设计需求
             </Button>
           </div>
         )}
       </CanvasStage>}
-      {dialog && (
+      {dialog && (dialog === "react" || (dialog === "edit" && selected?.react)) && workspaceId !== null ? (
+        <Suspense fallback={<p className="p-3">正在打开组件配置…</p>}>
+          <ReactDialog workspaceId={workspaceId} frame={dialog === "edit" ? selected : undefined}
+            onClose={() => setDialog(undefined)} onSave={savePage} />
+        </Suspense>
+      ) : dialog && (
         <PageDialog
           page={dialog === "edit" && selected ? selected : { ...defaultPage, name: `画板 ${frames.length + 1}` }}
           editing={dialog === "edit"}
           onClose={() => setDialog(undefined)}
-          onSave={(page) => {
-            if (dialog === "edit" && selected) {
-              update({ ...selected, ...page });
-              if (page.width !== selected.width || page.height !== selected.height) setFitKey((n) => n + 1);
-            } else add([page]);
-            setDialog(undefined);
-          }}
+          onSave={savePage}
         />
       )}
     </section>

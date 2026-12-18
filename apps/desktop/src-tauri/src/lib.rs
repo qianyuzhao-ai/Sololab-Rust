@@ -6,6 +6,7 @@ pub mod commands;
 mod fullscreen;
 mod message_image;
 mod project_context;
+mod react_preview;
 #[cfg(target_os = "macos")]
 mod screenshot;
 mod terminal;
@@ -186,6 +187,7 @@ pub fn run() {
             set_agy_plan_preference,
             start_acp_session,
             send_acp_prompt,
+            react_preview::build_react_preview,
             project_context::project_context,
             project_context::switch_project_branch,
             cancel_acp_prompt,
