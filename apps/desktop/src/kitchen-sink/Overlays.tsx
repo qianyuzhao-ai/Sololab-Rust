@@ -2,16 +2,15 @@ import { useState } from "react";
 import { Archive, ChevronDown, Folder, MoreHorizontal, Pin, Plus } from "lucide-react";
 import {
   ActionMenu, Button, Collapsible, CollapsibleContent, CollapsibleTrigger,
-  Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger,
-  DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem,
+  Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem,
   DropdownMenuLabel, DropdownMenuPortal, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator,
-  DropdownMenuShortcut, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger,
+  DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger,
   HoverCard, HoverCardContent, HoverCardTrigger, Input, Kbd, Tooltip, TooltipContent, TooltipProvider, TooltipTrigger,
 } from "@sololab/ui";
 import { Cell } from "./Cell";
 
 function ProjectMenu() {
-  const [pin, setPin] = useState(false);
   const [sort, setSort] = useState("最近使用");
   const [status, setStatus] = useState("");
   return (
@@ -22,12 +21,7 @@ function ProjectMenu() {
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start">
           <DropdownMenuLabel>Sololab-Rust</DropdownMenuLabel>
-          <DropdownMenuGroup>
-            <DropdownMenuItem onSelect={() => setStatus("已创建临时对话")}>
-              新聊天<DropdownMenuShortcut>⌘N</DropdownMenuShortcut>
-            </DropdownMenuItem>
-            <DropdownMenuCheckboxItem checked={pin} onCheckedChange={setPin}>置顶</DropdownMenuCheckboxItem>
-          </DropdownMenuGroup>
+          <DropdownMenuItem onSelect={() => setStatus("已创建临时对话")}>新聊天</DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuSub>
             <DropdownMenuSubTrigger>会话排序</DropdownMenuSubTrigger>
@@ -44,18 +38,19 @@ function ProjectMenu() {
           <DropdownMenuItem variant="destructive" onSelect={() => setStatus("已移除临时对话")}>移除</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      <div role="status" className="text-caption text-content-secondary">{pin && "已置顶 · "}{sort} {status}</div>
+      <div role="status" className="text-caption text-content-secondary">{sort} {status}</div>
     </Cell>
   );
 }
 
 function Rename() {
+  const [open, setOpen] = useState(false);
   const [title, setTitle] = useState("重构工作区设置");
   const [draft, setDraft] = useState(title);
   return (
     <Cell name="Dialog">
-      <Dialog onOpenChange={(open) => { if (open) setDraft(title); }}>
-        <DialogTrigger asChild><Button variant="outline">重命名对话</Button></DialogTrigger>
+      <Button variant="outline" onClick={() => { setDraft(title); setOpen(true); }}>重命名对话</Button>
+      <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent size="sm">
           <DialogHeader>
             <DialogTitle>重命名对话</DialogTitle>

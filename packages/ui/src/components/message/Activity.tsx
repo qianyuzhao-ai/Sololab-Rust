@@ -1,26 +1,22 @@
 import {
-  Bot,
   Brain,
   CircleHelp,
   FileCode2,
   FileSearch,
   Globe,
-  Terminal,
   Image,
   Wrench,
 } from "lucide-react";
 import { MessageResponse } from "../../ai-elements/message";
 import { CommitFiles } from "../../ai-elements/commit";
-import { Button } from "../../ui/button";
 import { FileEditJumpCard } from "../FileEditJumpCard";
-import { SubagentDetails } from "../SubagentProgressCard";
 import { ExecutionRow } from "./ExecutionRow";
-import { ToolCallCard, type TerminalLiveOutput } from "../ToolCallCard";
+import { TerminalStreamCard } from "../TerminalStreamCard";
+import { findChange, isEditKind, terminalForTool, type StreamChange, type TerminalLiveOutput } from "./results";
 import {
   parseAskQuestionTool,
   stepAction,
   stepState,
-  stepTarget,
   summarizeThought,
   formatDuration,
   stateLabels,
@@ -31,26 +27,24 @@ import { ImagePreview } from "./MessageImage";
 import { toolImages } from "./toolImages";
 import type { ExecutionStep } from "./turns";
 
+type ActivityStep = Exclude<ExecutionStep, { kind: "subagent" }>;
+
 interface ActivityProps {
   steps: ExecutionStep[];
   loadImage?: (path: string) => Promise<Blob>;
   stopped?: boolean;
   terminals?: Record<string, TerminalLiveOutput>;
-  onOpenTerminal?: (id: string) => void;
-  onViewAll?: () => void;
-  onJump?: (path: string, id?: string | null) => void;
+  changes: StreamChange[];
+  onJump: (id: string) => void;
 }
 
-function stepIcon(step: ExecutionStep) {
+function stepIcon(step: ActivityStep) {
   if (step.kind === "thought") return Brain;
-  if (step.kind === "subagent") return Bot;
   switch (step.toolCall.kind) {
     case "read":
       return FileSearch;
     case "search":
       return FileSearch;
-    case "execute":
-      return Terminal;
     case "think":
       return Brain;
     case "fetch":
@@ -64,11 +58,11 @@ function stepIcon(step: ExecutionStep) {
   }
 }
 
-function isEdit(step: ExecutionStep) {
+function isEdit(step: ActivityStep) {
   return (
     step.kind === "tool" &&
     step.toolCall.status === "completed" &&
-    ["edit", "move", "delete"].includes(step.toolCall.kind ?? "") &&
+    isEditKind(step.toolCall.kind) &&
     step.toolCall.locations.length > 0
   );
 }
@@ -129,24 +123,15 @@ function AskQuestionDetail({ items }: { items: ParsedAskQuestionItem[] }) {
 function StepDetail({
   step,
   onJump,
-}: Pick<ActivityProps, "onJump"> & {
-  step: ExecutionStep;
+  changes,
+}: Pick<ActivityProps, "onJump" | "changes"> & {
+  step: ActivityStep;
 }) {
   if (step.kind === "thought")
     return (
       <MessageResponse isAnimating={step.streaming}>
         {step.text}
       </MessageResponse>
-    );
-  if (step.kind === "subagent")
-    return (
-      <>
-        <p>
-          {step.subagent.role} · {step.subagent.turns} 轮 ·{" "}
-          {step.subagent.toolCalls} 次工具调用
-        </p>
-        <SubagentDetails subagent={step.subagent} />
-      </>
     );
   const tool = step.toolCall;
   const askedQuestions = parseAskQuestionTool(tool);
@@ -167,17 +152,19 @@ function StepDetail({
     <>
       {isEdit(step) ? (
         <CommitFiles>
-          {files.map((path) => (
-            <FileEditJumpCard
-              key={path}
-              filePath={path}
-              changeId={tool.fileChangeId}
-              additions={files.length === 1 ? tool.additions : null}
-              deletions={files.length === 1 ? tool.deletions : null}
-              autoApproved={tool.autoReview?.approved}
-              onJumpToDiff={onJump}
-            />
-          ))}
+          {files.map((path) => {
+            const change = findChange(changes, path, tool.fileChangeId);
+            return (
+              <FileEditJumpCard
+                key={path}
+                filePath={path}
+                additions={change?.additions ?? (files.length === 1 ? tool.additions : null)}
+                deletions={change?.deletions ?? (files.length === 1 ? tool.deletions : null)}
+                autoApproved={change?.autoApproved ?? tool.autoReview?.approved}
+                onJumpToDiff={change && (() => onJump(change.id))}
+              />
+            );
+          })}
         </CommitFiles>
       ) : (
         tool.locations.map(({ path, line }, index) => (
@@ -196,26 +183,23 @@ function StepDetail({
 export function Activity({
   steps,
   stopped,
-  onViewAll,
   ...callbacks
 }: ActivityProps) {
   return (
     <>
       {steps.map((step) => {
+        if (step.kind === "subagent") return null;
         const state = stepState(step);
         const active = state === "active" || state === "pending";
         const tool = step.kind === "tool" ? step.toolCall : undefined;
-        const terminal = tool?.terminalId
-          ? callbacks.terminals?.[tool.terminalId]
-          : undefined;
+        const terminal = tool && terminalForTool(tool, callbacks.terminals);
         if (tool && (tool.kind === "execute" || terminal)) {
           return (
-            <ToolCallCard
+            <TerminalStreamCard
               key={step.id}
-              toolCall={tool}
+              tool={tool}
               terminal={terminal}
               stopped={active && stopped}
-              onOpenTerminalInRightPanel={callbacks.onOpenTerminal}
             />
           );
         }
@@ -247,9 +231,12 @@ export function Activity({
                   ? tool.locations[0].path.split("/").pop()
                   : tool?.locations.length
                     ? `${tool.locations.length} 个位置`
-                    : step.kind === "subagent"
-                      ? stepTarget(step)
-                      : undefined;
+                    : undefined;
+        const status = state === "failed"
+          ? "error"
+          : active && !stopped
+            ? state === "pending" ? "pending" : "running"
+            : undefined;
         const hasDetail =
           !tool ||
           tool.locations.length ||
@@ -262,11 +249,11 @@ export function Activity({
             icon={<Icon />}
             title={title}
             detail={detail}
-            status={active && !stopped ? "in_progress" : state}
+            status={status}
           >
             {hasDetail ? (
               <>
-                <StepDetail step={step} onJump={callbacks.onJump} />
+                <StepDetail step={step} changes={callbacks.changes} onJump={callbacks.onJump} />
                 {images.map((src, index) => (
                   <ImagePreview
                     key={index}
@@ -284,11 +271,6 @@ export function Activity({
           </ExecutionRow>
         );
       })}
-      {onViewAll && steps.some(isEdit) && (
-        <Button variant="outline" onClick={onViewAll}>
-          查看全部变更
-        </Button>
-      )}
     </>
   );
 }

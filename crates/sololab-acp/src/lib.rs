@@ -48,7 +48,8 @@ mod tests {
             seen_clone.lock().unwrap().push(method);
         });
 
-        let channel = AcpRpcChannel::from_streams(client_read, client_write, req_handler, notif_handler);
+        let channel =
+            AcpRpcChannel::from_streams(client_read, client_write, req_handler, notif_handler);
 
         // Simulated ACP Agent (mimicking `grok agent stdio` emitting `_x.ai/*` before `id: 1` response,
         // AND calling back `fs/read_text_file` before replying!).
@@ -237,7 +238,10 @@ mod tests {
         }
         let cancelled = broker.cancel_session("sess-1");
         assert_eq!(cancelled.len(), 1);
-        assert_eq!(cancel_handle.await.unwrap().outcome, RequestPermissionOutcome::Cancelled);
+        assert_eq!(
+            cancel_handle.await.unwrap().outcome,
+            RequestPermissionOutcome::Cancelled
+        );
     }
 
     #[tokio::test]
@@ -485,6 +489,42 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn rollback_rejects_later_edits_and_distinguishes_deletion_from_empty_files() {
+        let root = std::env::temp_dir().join(format!("sololab-rollback-{}", Uuid::new_v4()));
+        tokio::fs::create_dir_all(&root).await.unwrap();
+        let guard = WorkspaceFsGuard::new(root.clone());
+        let target = root.join("file.txt");
+        let params = |text: &str| WriteTextFileParams {
+            session_id: "session".into(),
+            path: target.clone(),
+            content: text.into(),
+        };
+
+        let first = guard.write_text_file("s", params("first")).await.unwrap();
+        let second = guard.write_text_file("s", params("second")).await.unwrap();
+        assert!(guard.rollback_change(&first.id).await.is_err());
+        assert_eq!(tokio::fs::read_to_string(&target).await.unwrap(), "second");
+
+        tokio::fs::write(&target, "manual edit").await.unwrap();
+        assert!(guard.rollback_change(&second.id).await.is_err());
+        assert_eq!(
+            tokio::fs::read_to_string(&target).await.unwrap(),
+            "manual edit"
+        );
+
+        tokio::fs::write(&target, "first").await.unwrap();
+        let removed = guard.rollback_change(&first.id).await.unwrap();
+        assert!(!target.exists());
+        tokio::fs::write(&target, "").await.unwrap();
+        assert!(guard.rollback_change(&removed.id).await.is_err());
+        tokio::fs::remove_file(&target).await.unwrap();
+        guard.rollback_change(&removed.id).await.unwrap();
+        assert_eq!(tokio::fs::read_to_string(&target).await.unwrap(), "first");
+
+        let _ = tokio::fs::remove_dir_all(&root).await;
+    }
+
+    #[tokio::test]
     async fn terminal_pool_captures_output_and_truncates_utf8_safely() {
         let pool = ManagedTerminalPool::new(HashMap::new());
         let (tx, _rx) = broadcast::channel(32);
@@ -559,14 +599,22 @@ mod tests {
     #[test]
     fn preserves_user_and_tool_images_without_text_placeholders() {
         let image = json!({"type":"image","mimeType":"image/png","data":"iVBORw0KGgo="});
-        let user = normalize_session_update("s1", &json!({"update": {
-            "sessionUpdate":"user_message_chunk", "content": image
-        }}), None);
-        let tool = normalize_session_update("s1", &json!({"update": {
-            "sessionUpdate":"tool_call_update","toolCallId":"read-1",
-            "content":[{"type":"content","content":image},
-                       {"type":"content","content":{"type":"text","text":"caption"}}]
-        }}), None);
+        let user = normalize_session_update(
+            "s1",
+            &json!({"update": {
+                "sessionUpdate":"user_message_chunk", "content": image
+            }}),
+            None,
+        );
+        let tool = normalize_session_update(
+            "s1",
+            &json!({"update": {
+                "sessionUpdate":"tool_call_update","toolCallId":"read-1",
+                "content":[{"type":"content","content":image},
+                           {"type":"content","content":{"type":"text","text":"caption"}}]
+            }}),
+            None,
+        );
         let url = "data:image/png;base64,iVBORw0KGgo=";
         let user = serde_json::to_value(&user[0]).unwrap();
         let tool = serde_json::to_value(&tool[0]).unwrap();
@@ -617,8 +665,14 @@ mod tests {
             None,
         );
         assert_eq!(tool_events.len(), 2);
-        assert!(matches!(&tool_events[0], WorkbenchEvent::FileDiffRecorded { .. }));
-        assert!(matches!(&tool_events[1], WorkbenchEvent::ToolCallUpdated { .. }));
+        assert!(matches!(
+            &tool_events[0],
+            WorkbenchEvent::FileDiffRecorded { .. }
+        ));
+        assert!(matches!(
+            &tool_events[1],
+            WorkbenchEvent::ToolCallUpdated { .. }
+        ));
     }
 
     #[test]

@@ -15,8 +15,6 @@ export function ExecutionRow({
   openTitle,
   icon,
   detail,
-  openDetail,
-  defaultExpanded = false,
   status,
   extraTrigger,
   afterTrigger,
@@ -26,32 +24,20 @@ export function ExecutionRow({
   openTitle?: string;
   icon?: ReactNode;
   detail?: ReactNode;
-  openDetail?: ReactNode;
-  defaultExpanded?: boolean;
-  status?: string;
+  status?: "running" | "pending" | "error";
   extraTrigger?: ReactNode;
   afterTrigger?: ReactNode;
   children?: ReactNode;
 }) {
-  const [isOpen, setOpen] = useState(defaultExpanded);
+  const [isOpen, setOpen] = useState(false);
   const effectiveTitle = isOpen && openTitle !== undefined ? openTitle : title;
-  const effectiveDetail =
-    isOpen && openDetail !== undefined ? openDetail : detail;
-  const traceStatus =
-    status === "in_progress" || status === "pending"
-      ? "running"
-      : status === "failed"
-        ? "error"
-        : undefined;
   const line = (
-    <TraceLine status={traceStatus}>
+    <TraceLine status={status}>
       {icon && <TraceIcon>{icon}</TraceIcon>}
       <TraceTitle title={effectiveTitle}>
         {effectiveTitle}
       </TraceTitle>
-      {effectiveDetail && (
-        <TraceDescription>{effectiveDetail}</TraceDescription>
-      )}
+      {detail && <TraceDescription>{detail}</TraceDescription>}
     </TraceLine>
   );
   return (
@@ -69,7 +55,7 @@ export function ExecutionRow({
             )}
             {afterTrigger}
             <TraceCollapsibleContent
-              status={traceStatus}
+              status={status}
               data-selectable
             >
               {children}

@@ -89,7 +89,7 @@
 ### 4.1 扩展弹窗借道 `session/request_permission`
 Pi 本身在默认运行态下不强制每次文件读写走权限审批，但当用户安装的 **Pi 扩展** 调用 `ctx.ui.select`（单选列表）或 `ctx.ui.confirm`（是/否确认）时，`pi-acp` 会将其包装为标准 ACP `session/request_permission` 请求下发给客户端：
 - 在等待用户点击期间，`pi-acp` 会将已启动但尚未产生输出的工具调用临时回退为 `status: "pending"`，待用户批准后再恢复为 `in_progress`。
-- `optionId` 为 `"yes"` / `"no"` 或 `"choice-0"`、`"choice-1"` 等动态选项，主对话区的 `PermissionApprovalCard` 只要按服务端下发的 `options` 数组动态渲染按钮即可天然兼容！
+- `optionId` 为 `"yes"` / `"no"` 或 `"choice-0"`、`"choice-1"` 等动态选项，消息流中的 `Approval` 根据服务端下发的 `options` 渲染按钮，提交时使用原始 `optionId`。
 
 ### 4.2 主对话区对 `pi-acp` 文本块的三项净化规则
 由于 `pi-acp` 会把若干系统状态事件也通过 `agent_message_chunk` 发送，主对话区针对 Pi 会话建议做如下精细化识别，避免系统提示混入 AI 回答正文：

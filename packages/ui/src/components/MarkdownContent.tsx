@@ -3,6 +3,7 @@ import { RefreshCwIcon } from "lucide-react";
 import { defaultComponents, type Components } from "streamdown";
 import { MessageImage, messageRemarkPlugins } from "./message/MessageImage";
 import { TextActions } from "./message/TextActions";
+import { findChange, type StreamChange } from "./message/results";
 import {
   MessageAction,
   MessageActions,
@@ -18,7 +19,8 @@ export interface MarkdownContentProps {
   streaming?: boolean;
   stopped?: boolean;
   showActions?: boolean;
-  onClickFileRef?: (filePath: string) => void;
+  changes?: StreamChange[];
+  onJump?: (changeId: string) => void;
   onQuote?: (text: string) => void;
   onRegenerate?: () => void;
   onResumeStopped?: () => void;
@@ -40,7 +42,8 @@ export function MarkdownContent({
   streaming = false,
   stopped = false,
   showActions = false,
-  onClickFileRef,
+  changes,
+  onJump,
   onQuote,
   onRegenerate,
   onResumeStopped,
@@ -56,20 +59,21 @@ export function MarkdownContent({
       a: ({ href, children, onClick, ...rest }) => {
         const rawHref = typeof href === "string" ? href : "";
         const DefaultAnchor = defaultComponents.a;
-        if (onClickFileRef && rawHref.startsWith(FILE_SCHEME_PREFIX)) {
-          const targetPath = rawHref.slice(FILE_SCHEME_PREFIX.length);
+        if (rawHref.startsWith(FILE_SCHEME_PREFIX)) {
+          const change = findChange(changes ?? [], rawHref.slice(FILE_SCHEME_PREFIX.length));
+          if (!onJump || !change) return <span title="本轮没有对应的文件变更">{children}</span>;
           return (
-            <DefaultAnchor
-              href="#"
-              onClick={(e) => {
-                e.preventDefault();
-                onClickFileRef(targetPath);
-                onClick?.(e);
-              }}
+            <a
               {...rest}
+              href="#"
+              onClick={(event) => {
+                event.preventDefault();
+                onJump(change.id);
+              }}
+              className="cursor-pointer text-selected-content underline underline-offset-2"
             >
               {children}
-            </DefaultAnchor>
+            </a>
           );
         }
         return (
@@ -79,7 +83,7 @@ export function MarkdownContent({
         );
       },
     }),
-    [onClickFileRef, loadImage],
+    [changes, onJump, loadImage],
   );
 
   return (

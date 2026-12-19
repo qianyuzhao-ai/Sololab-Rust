@@ -395,9 +395,10 @@ export function Sidebar({
     const actions = [pinMenuItem(session), archiveSessionItem(session)];
     const selected = session.id === activeSessionId;
     const menuOpen = contextSession === session;
-    const waiting =
-      session.pendingPermissions.length > 0 ||
-      session.pendingElicitations.length > 0;
+    const waiting = session.pendingPermissions.length > 0 || session.pendingElicitations.length > 0;
+    const activity = session.pendingPermissions.length > 0
+      ? "等待权限审批"
+      : waiting ? "等待回答" : session.runningTurn ? "执行中" : undefined;
     return (
       <div
         key={session.id}
@@ -412,6 +413,7 @@ export function Sidebar({
           variant="session"
           nested={Boolean(session.workspaceId && !pins.has(pinKey))}
           aria-label={session.title}
+          aria-description={activity}
           aria-keyshortcuts="Shift+F10"
           onKeyDown={(event) => openRowMenu(event, "session", session.id)}
           aria-current={selected ? "page" : undefined}
@@ -420,9 +422,9 @@ export function Sidebar({
         >
           <CliBrandLogo provider={session.provider} size={14} />
           <span className="truncate pr-4 group-hover/session:pr-11 group-focus-within/session:pr-11">{session.title}</span>
-          {(waiting || session.runningTurn) && (
+          {activity && (
             <span
-              title={waiting ? "等待权限审批" : "执行中"}
+              title={activity}
               className={cn(
                 "absolute right-3 size-1.5 rounded-pill group-hover/session:hidden group-focus-within/session:hidden",
                 waiting ? "bg-status-warning" : "bg-status-progress",

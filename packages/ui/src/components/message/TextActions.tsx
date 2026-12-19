@@ -1,21 +1,29 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Check, Copy, Pencil, Quote, RefreshCw } from "lucide-react";
 import { MessageAction, MessageActions } from "../../ai-elements/message";
 
 export function TextActions({
   text,
+  copyLabel = "复制",
   className,
   onQuote,
   onReuse,
   onRegenerate,
 }: {
   text: string;
+  copyLabel?: string;
   className?: string;
   onQuote?: (text: string) => void;
   onReuse?: (text: string) => void;
   onRegenerate?: () => void;
 }) {
   const [status, setStatus] = useState("");
+  useEffect(() => {
+    if (!status) return;
+    const timer = window.setTimeout(() => setStatus(""), 1600);
+    return () => window.clearTimeout(timer);
+  }, [status]);
+
   async function copy() {
     try {
       await navigator.clipboard.writeText(text);
@@ -23,7 +31,6 @@ export function TextActions({
     } catch {
       setStatus("复制失败");
     }
-    window.setTimeout(() => setStatus(""), 1600);
   }
 
   return (
@@ -38,8 +45,8 @@ export function TextActions({
         </MessageAction>
       )}
       <MessageAction
-        label={status || "复制"}
-        tooltip={status || "复制"}
+        label={status || copyLabel}
+        tooltip={status || copyLabel}
         onClick={copy}
       >
         {status === "已复制" ? <Check /> : <Copy />}

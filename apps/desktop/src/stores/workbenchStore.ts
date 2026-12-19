@@ -28,10 +28,8 @@ import type {
   AvailableCommandInfo,
   ContextUsageSnapshot,
   ElicitationResult,
-  FileChangeRecord,
   HostBridge,
   PendingElicitationRequest,
-  PendingPermissionRequest,
   PromptAttachment,
   AcpSessionInfo,
   LoadedSession,
@@ -45,8 +43,11 @@ import type {
   WorkspaceProject,
 } from "@sololab/shared-types";
 import {
+  linkEditChanges,
   providerDisplayName,
   providerKey,
+  type StreamChange,
+  type StreamPermission,
   type TerminalLiveOutput,
   type TimelineEntry,
 } from "@sololab/ui";
@@ -79,16 +80,15 @@ export interface SessionViewModel {
   availableCommands: AvailableCommandInfo[];
   timeline: TimelineEntry[];
   terminals: Record<string, TerminalLiveOutput>;
-  pendingPermissions: PendingPermissionRequest[];
+  pendingPermissions: StreamPermission[];
   pendingElicitations: PendingElicitationRequest[];
-  fileChanges: FileChangeRecord[];
+  fileChanges: StreamChange[];
   // Keep the previous position until a live reply finishes.
   sidebarOrderAt?: string;
   updatedAt: string;
 }
 
-export type InspectorView =
-  "diffs" | "terminal" | "output" | "permissions" | "browser" | "canvas" | "launcher";
+export type InspectorView = "terminal" | "browser" | "canvas" | "launcher";
 
 export interface RemoteBrowserTab {
   id: string;
@@ -101,7 +101,6 @@ export interface RemoteBrowserTab {
 export interface InspectorTab {
   id: number;
   view: InspectorView;
-  focusId?: string | null;
   terminalNumber?: number;
   browserUrl?: string;
   browserTitle?: string;
@@ -132,7 +131,6 @@ interface WorkbenchState {
   inspectorTabs: InspectorTab[];
   activeInspectorTabId: number;
   nextInspectorTabId: number;
-  rollingBackIds: Record<string, boolean>;
   bannerError: string | null;
 }
 
@@ -199,11 +197,10 @@ type Action =
   | { type: "SELECT_INSPECTOR_TAB"; id: number }
   | { type: "CLOSE_INSPECTOR_TAB"; id: number }
   | { type: "SET_INSPECTOR_VIEW"; view: InspectorView; browserUrl?: string }
-  | { type: "FOCUS_DIFF_IN_INSPECTOR"; changeId: string | null }
-  | { type: "FOCUS_TERMINAL_IN_INSPECTOR"; terminalId: string | null }
   | { type: "BROWSER_PROBED"; probe: BrowserProbe; ready: boolean }
   | { type: "OPEN_BROWSER_IN_INSPECTOR" }
-  | { type: "SET_ROLLING_BACK"; changeId: string; active: boolean }
+  | { type: "SUBMIT_PERMISSION"; sessionId: string; approvalId: string; error?: string }
+  | { type: "SET_ROLLBACK"; sessionId: string; changeId: string; rollback: StreamChange["rollback"] }
   | { type: "SET_BANNER_ERROR"; message: string | null }
   | { type: "ACP_EVENT"; event: WorkbenchEvent };
 
@@ -221,7 +218,6 @@ export const initialState: WorkbenchState = {
   inspectorTabs: [{ id: 0, view: "launcher" }],
   activeInspectorTabId: 0,
   nextInspectorTabId: 1,
-  rollingBackIds: {},
   bannerError: null,
 };
 
@@ -314,6 +310,15 @@ function focusOrOpenBrowserInspector(state: WorkbenchState, existingOnly = false
     activeInspectorTabId: id,
     nextInspectorTabId: id + 1,
   };
+}
+
+// Outputs can arrive before the corresponding tool, or without a tool at all.
+// Store the original turn on first receipt, not on each stdout update.
+function currentTurnId(entries: TimelineEntry[]) {
+  for (let i = entries.length - 1; i >= 0; i--) {
+    if (entries[i].kind === "user") return entries[i].id;
+  }
+  return entries[0]?.id;
 }
 
 function reduceAcpEvent(
@@ -499,7 +504,8 @@ function reduceAcpEvent(
           toolCall: event.toolCall,
         });
       }
-      const nextState = updateSession({ timeline: tl });
+      const timeline = linkEditChanges(tl, session.fileChanges, currentTurnId(tl), mergedTool);
+      const nextState = updateSession({ timeline });
       if (!replay && !(prevTool && completedBrowserAction(prevTool))) {
         return requestBrowserReveal(nextState, event.sessionId, completedBrowserAction(mergedTool));
       }
@@ -551,7 +557,16 @@ function reduceAcpEvent(
             approvalId: event.request.approvalId,
           },
         ],
-        pendingPermissions: [...session.pendingPermissions, event.request],
+        pendingPermissions: [
+          ...session.pendingPermissions,
+          {
+            ...event.request,
+            options: event.request.options.map((option) => ({
+              ...option,
+              name: option.name.replace(/\s*(↵|\(Esc\))\s*$/i, "") || option.name,
+            })),
+          },
+        ],
       });
 
     case "permission_resolved": {
@@ -624,54 +639,27 @@ function reduceAcpEvent(
       });
     }
     case "file_diff_recorded": {
-      const nextChanges = [event.change, ...session.fileChanges];
-      // Never attach a later write to every historical edit of the same path.
-      const tl = [...session.timeline];
-      for (let i = tl.length - 1; i >= 0; i--) {
-        const item = tl[i];
-        if (item.kind === "user") break;
-        if (
-          item.kind !== "tool" ||
-          !["edit", "move", "delete"].includes(item.toolCall.kind ?? "edit")
-        )
-          continue;
-        if (
-          !item.toolCall.locations.some(
-            (l) =>
-              event.change.filePath === l.path ||
-              event.change.filePath.endsWith("/" + l.path) ||
-              l.path.endsWith("/" + event.change.filePath),
-          )
-        )
-          continue;
-        tl[i] = {
-          ...item,
-          toolCall: {
-            ...item.toolCall,
-            kind: item.toolCall.kind ?? "edit",
-            fileChangeId: event.change.id,
-            additions: event.change.additions,
-            deletions: event.change.deletions,
-          },
-        };
-        break;
-      }
+      if (session.fileChanges.some((change) => change.id === event.change.id)) return state;
+      const change = { ...event.change, turnId: currentTurnId(session.timeline) };
+      const fileChanges = [change, ...session.fileChanges];
       return updateSession({
-        fileChanges: nextChanges,
-        timeline: tl,
+        fileChanges,
+        timeline: linkEditChanges(session.timeline, fileChanges, change.turnId),
       });
     }
 
     case "terminal_output_updated": {
-      const finished = session.terminals[event.terminalId]?.exitStatus;
+      const previous = session.terminals[event.terminalId];
+      const finished = previous?.exitStatus;
       const nextState = updateSession({
         terminals: {
           ...session.terminals,
           [event.terminalId]: {
             terminalId: event.terminalId,
+            turnId: previous ? previous.turnId : currentTurnId(session.timeline),
             command: event.command,
             output: event.output,
-            exitStatus: event.exitStatus,
+            exitStatus: event.exitStatus ?? finished,
           },
         },
       });
@@ -836,7 +824,6 @@ function cancelsBrowserProbe(probe: BrowserProbe, action: Action): boolean {
     case "SET_INSPECTOR_VIEW":
     case "SET_INSPECTOR_OPEN":
     case "CLOSE_INSPECTOR_TAB":
-    case "FOCUS_TERMINAL_IN_INSPECTOR":
       return true;
     case "ACP_EVENT": {
       const event = action.event;
@@ -1348,47 +1335,45 @@ function reduceWorkbench(state: WorkbenchState, action: Action): WorkbenchState 
     case "OPEN_BROWSER_IN_INSPECTOR":
       return focusOrOpenBrowserInspector(state);
 
-    case "NEW_INSPECTOR_TAB":
-    case "FOCUS_DIFF_IN_INSPECTOR":
-    case "FOCUS_TERMINAL_IN_INSPECTOR": {
-      const target: Omit<InspectorTab, "id"> =
-        action.type === "FOCUS_DIFF_IN_INSPECTOR"
-          ? { view: "diffs", focusId: action.changeId }
-          : action.type === "FOCUS_TERMINAL_IN_INSPECTOR"
-            ? { view: "output", focusId: action.terminalId }
-            : action.browserUrl !== undefined
-              ? { view: "browser", browserUrl: action.browserUrl || undefined, workspaceId: state.activeWorkspaceId }
-              : { view: "launcher" };
-      const existing = action.type !== "NEW_INSPECTOR_TAB" && state.inspectorTabs.find(
-        (tab) => tab.view === target.view && tab.focusId === target.focusId,
-      );
-      if (existing) {
-        return { ...state, inspectorOpen: true, activeInspectorTabId: existing.id };
-      }
-      const reuseLauncher = action.type !== "NEW_INSPECTOR_TAB" && state.inspectorTabs.some(
-        (tab) => tab.id === state.activeInspectorTabId && tab.view === "launcher",
-      );
-      const id = reuseLauncher ? state.activeInspectorTabId : state.nextInspectorTabId;
-      const tab = { id, ...target };
+    case "NEW_INSPECTOR_TAB": {
+      const id = state.nextInspectorTabId;
+      const tab: InspectorTab = action.browserUrl === undefined
+        ? { id, view: "launcher" }
+        : { id, view: "browser", browserUrl: action.browserUrl || undefined, workspaceId: state.activeWorkspaceId };
       return {
         ...state,
         inspectorOpen: true,
-        inspectorTabs: reuseLauncher
-          ? state.inspectorTabs.map((item) => item.id === id ? tab : item)
-          : [...state.inspectorTabs, tab],
+        inspectorTabs: [...state.inspectorTabs, tab],
         activeInspectorTabId: id,
-        nextInspectorTabId: reuseLauncher ? state.nextInspectorTabId : id + 1,
+        nextInspectorTabId: id + 1,
       };
     }
 
-    case "SET_ROLLING_BACK":
+    case "SUBMIT_PERMISSION": {
+      const session = state.sessions[action.sessionId];
+      if (!session) return state;
+      const pendingPermissions = session.pendingPermissions.map((request) =>
+        request.approvalId === action.approvalId
+          ? { ...request, submitting: !action.error, error: action.error }
+          : request,
+      );
       return {
         ...state,
-        rollingBackIds: {
-          ...state.rollingBackIds,
-          [action.changeId]: action.active,
-        },
+        sessions: { ...state.sessions, [session.id]: { ...session, pendingPermissions } },
       };
+    }
+
+    case "SET_ROLLBACK": {
+      const session = state.sessions[action.sessionId];
+      if (!session) return state;
+      const fileChanges = session.fileChanges.map((change) =>
+        change.id === action.changeId ? { ...change, rollback: action.rollback } : change,
+      );
+      return {
+        ...state,
+        sessions: { ...state.sessions, [session.id]: { ...session, fileChanges } },
+      };
+    }
 
     case "SET_BANNER_ERROR":
       return { ...state, bannerError: action.message };
@@ -2042,12 +2027,22 @@ export function useWorkbenchController(bridge: HostBridge) {
     [activeSession, bridge],
   );
 
+  // The request stays locked across session switches until the host resolves it.
   const resolvePermission = useCallback(
     async (approvalId: string, optionId: string | null) => {
-      const ok = await bridge.resolvePermission(approvalId, optionId);
-      if (!ok) throw Error("授权已失效，请刷新任务状态");
+      if (!activeSession?.live || activeSession.readOnly) return;
+      const request = activeSession.pendingPermissions.find((p) => p.approvalId === approvalId);
+      if (!request || request.submitting) return;
+      const action = { type: "SUBMIT_PERMISSION", sessionId: activeSession.id, approvalId } as const;
+      dispatch(action);
+      try {
+        const ok = await bridge.resolvePermission(approvalId, optionId);
+        if (!ok) throw Error("授权已失效，请刷新任务状态");
+      } catch (error) {
+        dispatch({ ...action, error: String(error) || "审批提交失败" });
+      }
     },
-    [bridge],
+    [activeSession, bridge],
   );
 
   const answerQuestion = useCallback(
@@ -2068,27 +2063,6 @@ export function useWorkbenchController(bridge: HostBridge) {
       });
     },
     [activeSession],
-  );
-
-  const jumpToDiff = useCallback(
-    (filePath: string, changeId?: string | null) => {
-      const cleanPath = filePath.split(":")[0].split("#")[0];
-      const changes = activeSession?.fileChanges ?? [];
-      const matched =
-        (changeId ? changes.find((c) => c.id === changeId) : undefined) ??
-        changes.find(
-          (c) =>
-            c.filePath === cleanPath ||
-            c.filePath.endsWith(cleanPath) ||
-            cleanPath.endsWith(c.filePath),
-        ) ??
-        changes[0];
-      dispatch({
-        type: "FOCUS_DIFF_IN_INSPECTOR",
-        changeId: matched?.id ?? changeId ?? null,
-      });
-    },
-    [activeSession?.fileChanges],
   );
 
   const openBrowserTab = useCallback((browserUrl = "") => {
@@ -2112,22 +2086,16 @@ export function useWorkbenchController(bridge: HostBridge) {
     [],
   );
 
-  const openTerminalInInspector = useCallback((terminalId: string) => {
-    dispatch({ type: "FOCUS_TERMINAL_IN_INSPECTOR", terminalId });
-  }, []);
-
   const rollbackChange = useCallback(
     async (sessionId: string, changeId: string) => {
-      dispatch({ type: "SET_ROLLING_BACK", changeId, active: true });
+      const action = { type: "SET_ROLLBACK", sessionId, changeId } as const;
+      dispatch({ ...action, rollback: "pending" });
       try {
         await bridge.rollbackFileChange(sessionId, changeId);
-      } catch (err) {
-        dispatch({
-          type: "SET_BANNER_ERROR",
-          message: err instanceof Error ? err.message : String(err),
-        });
-      } finally {
-        dispatch({ type: "SET_ROLLING_BACK", changeId, active: false });
+        dispatch({ ...action, rollback: "done" });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        dispatch({ ...action, rollback: { error: message || "回滚失败" } });
       }
     },
     [bridge],
@@ -2174,11 +2142,6 @@ export function useWorkbenchController(bridge: HostBridge) {
     void Promise.all([worker(), worker()]).then(() => setHistoryReady(true));
   }, [indexed, partialIndex, orderedSessions, restore]);
 
-  const allPendingPermissions = useMemo(
-    () => orderedSessions.flatMap((s) => s.pendingPermissions),
-    [orderedSessions],
-  );
-
   return {
     ...state,
     startup,
@@ -2190,7 +2153,6 @@ export function useWorkbenchController(bridge: HostBridge) {
     archivedSessions,
     archiveBusy,
     changeArchive,
-    allPendingPermissions,
     refreshAgents,
     updateOneAgent,
     setTheme,
@@ -2215,11 +2177,9 @@ export function useWorkbenchController(bridge: HostBridge) {
     resolvePermission,
     answerQuestion,
     dismissNotice,
-    jumpToDiff,
     openBrowserTab,
     openBrowserInInspector,
     syncBrowserTabs,
-    openTerminalInInspector,
     rollbackChange,
     setInspectorOpen: (open: boolean) =>
       dispatch({ type: "SET_INSPECTOR_OPEN", open }),

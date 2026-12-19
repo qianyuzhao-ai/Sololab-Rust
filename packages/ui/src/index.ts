@@ -1,11 +1,9 @@
 // Shared SoloLab controls. See DESIGN.md for their styling contracts.
 export * from "./lib/utils";
 export type { ComponentMeta, LayoutStyle, UiProps } from "./component-meta";
-export * from "./ui/alert";
-export * from "./ui/avatar";
+export * from "./ui/action-menu";
 export * from "./ui/badge";
 export * from "./ui/button";
-export * from "./ui/button-group";
 export * from "./ui/card";
 export * from "./ui/chip";
 export * from "./ui/collapsible";
@@ -14,7 +12,6 @@ export * from "./ui/dropdown-menu";
 export * from "./ui/hover-card";
 export * from "./ui/input";
 export * from "./ui/kbd";
-export * from "./ui/loading";
 export * from "./ui/message";
 export * from "./ui/native-select";
 export * from "./ui/navigation-item";
@@ -22,8 +19,6 @@ export * from "./ui/progress";
 export * from "./ui/search-field";
 export * from "./ui/segmented-control";
 export * from "./ui/scroll-shadow";
-export * from "./ui/select";
-export * from "./ui/separator";
 export * from "./ui/settings-group";
 export * from "./ui/sparkline";
 export * from "./ui/switch";
@@ -32,31 +27,24 @@ export * from "./ui/textarea";
 export * from "./ui/tooltip";
 export * from "./ui/trace";
 
-// AI Elements v1.9.1 adapted to the same controls.
-export * from "./ai-elements";
-
 // SoloLab domain workbench components
-export * from "./components/AgentStatusBadge";
+export * from "./components/CliBrandLogo";
 export * from "./components/AttachmentCards";
 export * from "./components/ContextUsageRing";
 export * from "./components/PromptComposer";
 export { buildModelMenu } from "./components/prompt/modelMenu";
 export * from "./components/ConversationStream";
 export * from "./components/MarkdownContent";
-export * from "./components/ThoughtChainBlock";
-export * from "./components/ExplorationGroupRow";
 export * from "./components/FileEditJumpCard";
 export * from "./components/TerminalStreamCard";
-export * from "./components/PlanChecklistCard";
-export * from "./components/ToolCallCard";
-export * from "./components/SubagentProgressCard";
+export * from "./components/SubagentList";
 export * from "./components/SystemStreamDivider";
 export * from "./components/MultimodalMediaBlock";
-export * from "./components/PermissionApprovalCard";
 export * from "./components/QuestionFormCard";
 export * from "./components/StreamNoticeBanner";
 export * from "./components/UnifiedDiffViewer";
 export * from "./components/message/MessageStream";
 export * from "./components/message/turns";
-export * from "./ui/action-menu";
+export type { StreamPermission } from "./components/message/Approval";
+export { linkEditChanges, type StreamChange, type TerminalLiveOutput } from "./components/message/results";
 export * from "./shortcuts";

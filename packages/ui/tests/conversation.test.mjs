@@ -1,4 +1,5 @@
 import { toolImages } from "../src/components/message/toolImages.ts";
+import { commandState, findChange, groupResults, linkEditChanges } from "../src/components/message/results.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
@@ -35,6 +36,66 @@ function tool(id, kind = "read", status = "completed") {
     },
   };
 }
+
+test("stream results stay with their turn and a tool-bound terminal is not repeated", () => {
+  const edit = tool("edit", "edit");
+  edit.toolCall.fileChangeId = "v1";
+  const run = tool("run", "execute");
+  run.toolCall.terminalId = "tty";
+  const turns = groupTurns([user("a"), edit, run, user("b"), tool("other", "execute")]);
+  const first = { id: "v1", filePath: "src/lib.rs" };
+  const last = { id: "v2", turnId: "b", filePath: "src/lib.rs" };
+  const detached = { id: "v3", turnId: "missing", filePath: "other.rs" };
+  const log = { terminalId: "standalone", turnId: "a" };
+  const results = groupResults(turns, [detached, last, first], {
+    tty: { terminalId: "tty", turnId: "a" },
+    other: { terminalId: "other" },
+    standalone: log,
+  });
+  assert.deepEqual(results.get("a"), { changes: [first], outputs: [log] });
+  assert.deepEqual(results.get("b"), { changes: [last], outputs: [] });
+  assert.deepEqual(results.get(undefined), { changes: [detached], outputs: [] });
+  assert.deepEqual(groupResults([], [], { standalone: log }).get(undefined).outputs, [log]);
+});
+
+test("repeated edits keep their own snapshot regardless of event order", () => {
+  const change = (id, turnId = "u") => ({ id, turnId, filePath: "src/lib.rs" });
+  const old = tool("past", "edit");
+  let entries = [user("previous"), old, user("u"), tool("a", "edit")];
+  entries = linkEditChanges(entries, [change("first")], "u");
+  const changes = [change("second"), change("first"), change("old", "previous")];
+  entries = linkEditChanges(entries, changes, "u");
+  entries = linkEditChanges([...entries, tool("b", "edit")], changes, "u");
+  assert.equal(entries[3].toolCall.fileChangeId, "first");
+  assert.equal(entries[4].toolCall.fileChangeId, "second");
+  assert.equal(old.toolCall.fileChangeId, undefined);
+  assert.equal(linkEditChanges(entries, changes, "u"), entries);
+});
+
+test("file jumps respect exact revisions, decoded paths, missing files and ambiguous names", () => {
+  const newer = { filePath: "src/a file.ts", id: "new" };
+  const older = { filePath: "src/a file.ts", id: "old" };
+  const changes = [newer, older, { filePath: "test/a file.ts", id: "other" }];
+  assert.equal(findChange(changes, "file:///sample/src/a%20file.ts#L5"), newer);
+  assert.equal(findChange(changes, "./src/a file.ts:5:8", "old"), older);
+  assert.equal(findChange(changes, "a file.ts"), undefined);
+  assert.equal(findChange(changes, "missing.ts", "new"), undefined);
+  assert.equal(findChange(changes, "%invalid"), undefined);
+});
+
+test("command rows distinguish waiting, running, stopping and process exit signals", () => {
+  assert.deepEqual(commandState("pending"), { label: "等待执行", status: "pending" });
+  assert.equal(commandState("in_progress").status, "running");
+  assert.equal(commandState("cancelled").label, "已停止");
+  assert.equal(commandState("running", null, true).label, "已停止");
+  assert.equal(commandState("completed").label, "已执行");
+  assert.equal(commandState("failed").status, "error");
+  assert.equal(commandState("running", { exitCode: 0 }).label, "exit 0");
+  assert.equal(commandState(null, { exitCode: 1 }).status, "error");
+  for (const signal of ["SIG(15)", "WAIT_ERROR"]) {
+    assert.deepEqual(commandState("running", { signal }), { label: signal, status: "error" });
+  }
+});
 
 test("each user message starts a distinct turn with one final answer", () => {
   const turns = groupTurns([

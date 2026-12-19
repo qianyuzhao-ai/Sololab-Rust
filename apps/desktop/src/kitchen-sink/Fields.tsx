@@ -1,7 +1,7 @@
 import { useState } from "react";
 import {
-  Button, Input, NativeSelect, SearchField, SegmentedControl, Select, SelectContent, SelectGroup, SelectItem,
-  SelectLabel, SelectSeparator, SelectTrigger, SelectValue, SettingRow, SettingsGroup, Switch, Textarea,
+  Button, Input, NativeSelect, SearchField, SegmentedControl,
+  SettingRow, SettingsGroup, Switch, Textarea,
 } from "@sololab/ui";
 import { Cell } from "./Cell";
 
@@ -59,24 +59,6 @@ export function Fields() {
             <option>CLI 默认模型</option><option>GPT-5.4</option><option>Claude Sonnet</option>
           </NativeSelect>
           <NativeSelect fieldSize="sm" disabled aria-label="可用的本地模型"><option>正在读取…</option></NativeSelect>
-        </div>
-      </Cell>
-      <Cell name="Select">
-        <div className="flex flex-wrap items-center gap-2">
-          <Select defaultValue="default">
-            <SelectTrigger aria-label="当前模型"><SelectValue placeholder="选择模型" /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="default">CLI 默认模型</SelectItem>
-              <SelectSeparator />
-              <SelectGroup>
-                <SelectLabel>已连接</SelectLabel>
-                <SelectItem value="codex">OpenAI Codex</SelectItem>
-                <SelectItem value="claude">Claude Code</SelectItem>
-                <SelectItem disabled value="gemini">Gemini CLI</SelectItem>
-              </SelectGroup>
-            </SelectContent>
-          </Select>
-          <Select disabled><SelectTrigger size="sm" aria-label="备用模型"><SelectValue placeholder="无可用模型" /></SelectTrigger></Select>
         </div>
       </Cell>
       <Cell name="SegmentedControl">

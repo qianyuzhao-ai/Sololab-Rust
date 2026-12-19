@@ -651,6 +651,6 @@ SoloLab 是 macOS 上的编程工作台。会话承担阅读，侧栏承担定�
 `packages/ui/src/ai-elements`、`packages/ui/src/components` 和 `apps/desktop/src` 组合这些控件。业务数据、存储与宿主能力由调用方管理。
 - **操作**　Button 执行动作，Chip 切换筛选，NavigationItem 切换侧栏位置，ActionMenu 显示操作列表。
 - **输入**　Input 输入单行内容，SearchField 过滤列表，Textarea 编辑多行内容，Switch 切换独立开关。
-- **选择**　SegmentedControl 展示互斥设置，NativeSelect 使用系统列表，Select 支持富内容，Tabs 切换面板。
+- **选择**　SegmentedControl 展示互斥设置，NativeSelect 使用系统列表，DropdownMenu 提供单选和子菜单，Tabs 切换面板。
 - **设置**　SettingsGroup 包含 SettingRow，用 htmlFor 关联标签和表单控件。
-- **反馈**　Badge 标识状态，Alert 说明异常，Progress 展示进度，Sparkline 浏览连续数据，Dialog 承载需要回应的任务。
+- **反馈**　Badge 标识状态，Progress 展示进度，Sparkline 浏览连续数据，Dialog 承载需要回应的任务。

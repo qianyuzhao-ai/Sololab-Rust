@@ -12,12 +12,6 @@ function Dialog({
   return <DialogPrimitive.Root data-slot="dialog" {...props} />
 }
 
-function DialogTrigger({
-  ...props
-}: UiProps<typeof DialogPrimitive.Trigger>) {
-  return <DialogPrimitive.Trigger data-slot="dialog-trigger" {...props} />
-}
-
 function DialogPortal({
   ...props
 }: UiProps<typeof DialogPrimitive.Portal>) {
@@ -38,7 +32,7 @@ function DialogOverlay({
     <DialogPrimitive.Overlay
       data-slot="dialog-overlay"
       className={cn(
-        "fixed inset-0 z-(--z-modal) bg-overlay duration-disclose ease-disclose data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0",
+        "fixed inset-0 z-(--z-modal) bg-overlay duration-disclose ease-disclose data-[state=closed]:animate-out data-[state=closed]:fade-out-0 motion-safe:data-[state=open]:animate-in data-[state=open]:fade-in-0",
         className
       )}
       {...props}
@@ -58,7 +52,7 @@ function DialogContent({
   showCloseButton?: boolean
   size?: "sm" | "default" | "lg" | "preview"
 }) {
-  const menuOpener = useRef<HTMLElement | null>(null)
+  const openerRef = useRef<HTMLElement | null>(null)
   return (
     <DialogPortal>
       <DialogOverlay />
@@ -70,12 +64,12 @@ function DialogContent({
           // Radix menus are labelled by the button or row that opened them.
           const doc = (event.target as HTMLElement).ownerDocument
           const id = doc.activeElement?.closest('[role="menu"]')?.getAttribute("aria-labelledby")
-          menuOpener.current = id ? doc.getElementById(id) : null
+          openerRef.current = id ? doc.getElementById(id) : doc.activeElement?.closest("button") ?? null
           onOpenAutoFocus?.(event)
         }}
         onCloseAutoFocus={(event) => {
           onCloseAutoFocus?.(event)
-          const opener = menuOpener.current
+          const opener = openerRef.current
           if (!opener?.isConnected || event.defaultPrevented) return
           const doc = opener.ownerDocument
           if (doc.activeElement === doc.body && opener.matches("button:enabled")) {
@@ -170,5 +164,4 @@ export {
   DialogOverlay,
   DialogPortal,
   DialogTitle,
-  DialogTrigger,
 }

@@ -1,34 +1,16 @@
 import { lazy, Suspense, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import {
   ChevronDownIcon,
-  FileDiffIcon,
-  LogsIcon,
   GlobeIcon,
   Maximize2Icon,
   Minimize2Icon,
-  MoreHorizontalIcon,
   PlusIcon,
   ShapesIcon,
-  ShieldAlertIcon,
   TerminalSquareIcon,
   XIcon,
 } from "lucide-react";
-import {
-  Badge,
-  Button,
-  NativeSelect,
-  SearchField,
-  PermissionApprovalCard,
-  UnifiedDiffViewer,
-  cn,
-  type TerminalLiveOutput,
-} from "@sololab/ui";
-import type {
-  FileChangeRecord,
-  PendingPermissionRequest,
-  PromptAttachment,
-  WorkspaceProject,
-} from "@sololab/shared-types";
+import { Button, NativeSelect, SearchField, cn } from "@sololab/ui";
+import type { PromptAttachment, WorkspaceProject } from "@sololab/shared-types";
 import type {
   InspectorTab,
   InspectorView,
@@ -40,6 +22,17 @@ import { usePaneWidth } from "./usePaneWidth";
 
 const TerminalPane = lazy(() => import("./TerminalPane"));
 const CanvasPane = lazy(() => import("./canvas/CanvasPane"));
+
+const views = {
+  launcher: { label: "新标签页", icon: null },
+  terminal: { label: "终端", icon: TerminalSquareIcon },
+  browser: { label: "浏览器", icon: GlobeIcon },
+  canvas: { label: "画布", icon: ShapesIcon },
+};
+
+const tools = (["terminal", "browser", "canvas"] as const).map((id) => ({
+  id, ...views[id],
+}));
 
 interface ContentProps {
   projects: WorkspaceProject[];
@@ -54,12 +47,6 @@ interface ContentProps {
   onNewBrowserTab: () => void;
   onInsertIntoChat: (payload: { text?: string; attachments?: PromptAttachment[] }) => void;
   onSelectView: (view: InspectorView, browserUrl?: string) => void;
-  pendingPermissions: PendingPermissionRequest[];
-  fileChanges: FileChangeRecord[];
-  terminals: Record<string, TerminalLiveOutput>;
-  rollingBackIds: Record<string, boolean>;
-  onResolvePermission: (approvalId: string, optionId: string | null) => void;
-  onRollbackChange: (sessionId: string, changeId: string) => void;
 }
 
 export interface InspectorProps extends ContentProps {
@@ -115,15 +102,6 @@ export function Inspector({
   const browserTabs = tabs.filter((t) => t.view === "browser");
   const activeTab = tabs.find((t) => t.id === activeTabId) ?? null;
   const isBrowserActive = open && activeTab?.view === "browser";
-  const views = {
-    launcher: { label: "新标签页", icon: null, badge: 0 },
-    terminal: { label: "终端", icon: TerminalSquareIcon, badge: 0 },
-    output: { label: "命令输出", icon: LogsIcon, badge: Object.keys(content.terminals).length },
-    browser: { label: "浏览器", icon: GlobeIcon, badge: 0 },
-    canvas: { label: "画布", icon: ShapesIcon, badge: 0 },
-    diffs: { label: "变更审查", icon: FileDiffIcon, badge: content.fileChanges.length },
-    permissions: { label: "审批", icon: ShieldAlertIcon, badge: content.pendingPermissions.length },
-  };
 
   function handleCloseTab(id: number) {
     const target = tabs.find((t) => t.id === id);
@@ -168,7 +146,7 @@ export function Inspector({
           >
             {tabs.map(({ id, view, terminalNumber, browserTitle }) => {
               const active = id === activeTabId;
-              const { label: title, icon: Icon, badge } = views[view];
+              const { label: title, icon: Icon } = views[view];
               const label = terminalNumber ? `${title} ${terminalNumber}` : browserTitle || title;
               return (
                 <div
@@ -191,14 +169,11 @@ export function Inspector({
                   >
                     {Icon && (
                       <Icon
-                        className={cn("size-3.25", view === "permissions" && badge > 0 && "text-status-warning")}
+                        className="size-3.25"
                         strokeWidth={1.75}
                       />
                     )}
                     <span className="max-w-36 truncate">{label}</span>
-                    {badge > 0 && (
-                      <span className="font-mono text-meta text-content-tertiary">{badge}</span>
-                    )}
                   </Button>
                   <Button
                     variant="ghost"
@@ -310,18 +285,9 @@ function InspectorContent({
   onInsertIntoChat,
   item,
   onSelectView,
-  pendingPermissions,
-  fileChanges,
-  terminals,
-  rollingBackIds,
-  onResolvePermission,
-  onRollbackChange,
 }: ContentProps & { active: boolean; item: InspectorTab }) {
-  const { view: tab, focusId } = item;
+  const { view: tab } = item;
   const [launcherQuery, setLauncherQuery] = useState("");
-  const terminalList = Object.values(terminals);
-  const totalAdditions = fileChanges.reduce((acc, c) => acc + c.additions, 0);
-  const totalDeletions = fileChanges.reduce((acc, c) => acc + c.deletions, 0);
 
   const handleOmniboxSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -332,16 +298,9 @@ function InspectorContent({
     onSelectView("browser", raw);
   };
 
-  const filteredFileChanges = !focusId && launcherQuery.trim()
-    ? fileChanges.filter((c) =>
-        c.filePath.toLowerCase().includes(launcherQuery.trim().toLowerCase()),
-      )
-    : fileChanges;
-
   return (
     <div className={cn("sl-code-scroll min-h-0 flex-1 flex-col overflow-y-auto", active ? "flex" : "hidden")}>
       {tab === "launcher" ? (
-        /* New Tab Body (Figma: Search or URL Omnibox + "打开" Launcher Cards) */
         <div className="flex flex-1 flex-col gap-7 px-9 pt-28 pb-12">
           <form onSubmit={handleOmniboxSubmit}>
             <SearchField
@@ -353,86 +312,19 @@ function InspectorContent({
             />
           </form>
 
-          <div className="flex flex-col gap-3.5">
-            <div className="flex items-center justify-between px-0.5">
-              <span className="text-ui font-medium text-content-secondary">
-                打开
-              </span>
-              <MoreHorizontalIcon className="size-3.5 text-content-tertiary" />
-            </div>
-
-            <div className="flex flex-wrap items-start gap-3">
-              {[
-                {
-                  id: "terminal" as const,
-                  icon: TerminalSquareIcon,
-                  title: "终端",
-                  count: 0,
-                },
-                {
-                  id: "browser" as const,
-                  icon: GlobeIcon,
-                  title: "浏览器",
-                  count: 0,
-                },
-                {
-                  id: "canvas" as const,
-                  icon: ShapesIcon,
-                  title: "画布",
-                  count: 0,
-                },
-                {
-                  id: "diffs" as const,
-                  icon: FileDiffIcon,
-                  title: "变更审查",
-                  count: fileChanges.length,
-                },
-                ...(terminalList.length > 0
-                  ? [{
-                      id: "output" as const,
-                      icon: LogsIcon,
-                      title: "命令输出",
-                      count: terminalList.length,
-                    }]
-                  : []),
-                ...(pendingPermissions.length > 0
-                  ? [
-                      {
-                        id: "permissions" as const,
-                        icon: ShieldAlertIcon,
-                        title: "权限队列",
-                        count: pendingPermissions.length,
-                      },
-                    ]
-                  : []),
-              ].map((card) => {
-                const Icon = card.icon;
-                return (
-                  <Button
-                    variant="secondary"
-                    size="tile"
-                    key={card.id}
-                    onClick={() => onSelectView(card.id)}
-                    type="button"
-                  >
-                    <div className="flex w-full items-center justify-between">
-                      <Icon
-                        className="size-4 text-content-secondary transition-colors group-hover:text-content-primary"
-                        strokeWidth={1.75}
-                      />
-                      {card.count > 0 ? (
-                        <span className="tabular-nums font-mono text-meta text-content-tertiary">
-                          {card.count}
-                        </span>
-                      ) : null}
-                    </div>
-                    <span className="text-ui font-medium text-content-primary">
-                      {card.title}
-                    </span>
-                  </Button>
-                );
-              })}
-            </div>
+          <div className="flex flex-wrap items-start gap-3" role="group" aria-label="打开工具">
+            {tools.map(({ id, label, icon: Icon }) => (
+              <Button
+                variant="secondary"
+                size="tile"
+                key={id}
+                onClick={() => onSelectView(id)}
+                type="button"
+              >
+                <Icon aria-hidden="true" strokeWidth={1.75} />
+                {label}
+              </Button>
+            ))}
           </div>
         </div>
       ) : tab === "canvas" ? (
@@ -447,108 +339,10 @@ function InspectorContent({
             onInsertIntoChat={onInsertIntoChat}
           />
         </Suspense>
-      ) : tab === "diffs" ? (
-        <div className="flex flex-col gap-3 p-4">
-          {fileChanges.length === 0 ? (
-            <div className="rounded-card border border-dashed border-line p-4 text-caption leading-relaxed text-content-secondary">
-              当前会话尚无文件变更快照。点击主对话区中的文件变更条「在右栏查看变更」，将在此处定位并展开完整 Unified Diff。
-            </div>
-          ) : (
-            <>
-              <div className="tabular-nums flex items-center justify-between px-0.5 text-caption text-content-secondary">
-                <span>
-                  本轮涉及 {filteredFileChanges.length} 个文件变更
-                </span>
-                <span className="font-mono">
-                  <span className="text-status-success">
-                    +{totalAdditions}
-                  </span>{" "}
-                  /{" "}
-                  <span className="text-status-error">-{totalDeletions}</span>
-                </span>
-              </div>
-
-              {filteredFileChanges.map((change, idx) => (
-                <UnifiedDiffViewer
-                  change={change}
-                  defaultExpanded={
-                    change.id === focusId || idx === 0
-                  }
-                  focused={change.id === focusId}
-                  key={change.id}
-                  onRollback={onRollbackChange}
-                  rollingBack={Boolean(rollingBackIds[change.id])}
-                />
-              ))}
-            </>
-          )}
-        </div>
-      ) : tab === "terminal" ? (
+      ) : (
         <Suspense fallback={<div className="p-4 text-caption text-content-secondary">正在加载终端…</div>}>
           <TerminalPane active={active} workspaceId={item.workspaceId ?? null} />
         </Suspense>
-      ) : tab === "output" ? (
-        <div className="flex flex-col gap-3 p-4">
-          {terminalList.length === 0 ? (
-            <div className="rounded-card border border-dashed border-line p-4 text-caption leading-relaxed text-content-secondary">
-              当前会话尚无运行或已完成的命令终端流。
-            </div>
-          ) : (
-            terminalList.map((term) => {
-              const isFocused = term.terminalId === focusId;
-              const exitCode = term.exitStatus?.exitCode;
-              return (
-                <div
-                  className={cn(
-                    "overflow-hidden rounded-panel border border-line-subtle bg-surface-panel p-1",
-                    isFocused && "sl-diff-focused",
-                  )}
-                  key={term.terminalId}
-                >
-                  <div className="flex items-center justify-between gap-2 px-2.5 py-1.5">
-                    <code className="truncate font-mono text-caption font-medium text-content-primary">
-                      $ {term.command}
-                    </code>
-                    <Badge
-                      size="sm"
-                      variant={
-                        exitCode === 0
-                          ? "mint"
-                          : exitCode === undefined || exitCode === null
-                            ? "progress"
-                            : "destructive"
-                      }
-                    >
-                      {exitCode !== undefined && exitCode !== null
-                        ? `exit ${exitCode}`
-                        : "running"}
-                    </Badge>
-                  </div>
-                  <pre className="sl-code-scroll m-0 max-h-105 overflow-auto rounded-card border border-line-subtle bg-surface-terminal p-3 font-mono text-caption leading-relaxed whitespace-pre-wrap text-content-terminal">
-                    {term.output}
-                  </pre>
-                </div>
-              );
-            })
-          )}
-        </div>
-      ) : (
-        <div className="flex flex-col gap-3 p-4">
-          {pendingPermissions.length === 0 ? (
-            <div className="rounded-card border border-dashed border-line p-4 text-caption leading-relaxed text-content-secondary">
-              当前没有待处理的权限审批请求。
-            </div>
-          ) : (
-            pendingPermissions.map((req) => (
-              <PermissionApprovalCard
-                compact
-                key={req.approvalId}
-                onSelectOption={onResolvePermission}
-                request={req}
-              />
-            ))
-          )}
-        </div>
       )}
     </div>
   );

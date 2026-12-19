@@ -4,6 +4,7 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogTitle,
   Input,
 } from "@sololab/ui";
@@ -59,7 +60,7 @@ export function RenameSessionDialog({ title, custom, onSave, onClose }: Props) {
             fieldSize="lg"
           />
           {error && <p role="alert" className="mt-2 text-caption text-status-error">{error}</p>}
-          <div className="mt-5 flex items-center justify-end gap-2">
+          <DialogFooter className="mt-5">
             {custom && (
               <Button className="mr-auto" type="button" size="sm" variant="ghost" onClick={() => save(null)}>
                 恢复自动命名
@@ -67,7 +68,7 @@ export function RenameSessionDialog({ title, custom, onSave, onClose }: Props) {
             )}
             <Button type="button" variant="outline" size="sm" onClick={onClose}>取消</Button>
             <Button type="submit" size="sm" disabled={!value.trim()}>保存</Button>
-          </div>
+          </DialogFooter>
         </form>
       </DialogContent>
     </Dialog>

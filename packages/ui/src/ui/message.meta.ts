@@ -3,8 +3,8 @@ import { layoutContract, type ComponentMeta } from "../component-meta";
 export const messageMeta = {
   ...layoutContract,
   component: "MessageRow",
-  parts: ["MessageGroup", "MessageAvatar", "MessageBody", "MessageHeader", "MessageFooter"],
-  description: "组织工作台中发送者、正文和操作区。",
+  parts: ["MessageBody", "MessageFooter"],
+  description: "组织消息正文和操作区。",
   aliases: ["会话", "消息"],
   replaces: [],
   limits: {},

@@ -49,7 +49,6 @@ export interface SessionStageProps {
   options: ChatOptions;
   defaultThinkingEffort: ThinkingEffortLevel;
   inspectorOpen: boolean;
-  totalPendingPermissions: number;
   bannerError: string | null;
   onRetrySession: (id: string) => void;
   onDismissError: () => void;
@@ -68,14 +67,13 @@ export interface SessionStageProps {
   onChangeMode: (modeId: string) => void;
   onChangeModel: (modelId: string, modeId?: string) => void;
   onChangeSpeed: (speed: string) => void;
-  onResolvePermission: (approvalId: string, optionId: string | null) => void;
+  onResolvePermission: (approvalId: string, optionId: string | null) => Promise<void>;
   onAnswerQuestion: (
     elicitationId: string,
     response: ElicitationResult,
   ) => Promise<void>;
   onDismissNotice: (noticeId: string) => void;
-  onJumpToDiff: (filePath: string, changeId?: string | null) => void;
-  onOpenTerminalInInspector: (terminalId: string) => void;
+  onRollbackChange: (sessionId: string, changeId: string) => Promise<void>;
   onToggleInspector: () => void;
   composerInsert?: {
     seq: number;
@@ -96,7 +94,6 @@ export function SessionStage({
   options,
   defaultThinkingEffort,
   inspectorOpen,
-  totalPendingPermissions,
   bannerError,
   onDismissError,
   onRetrySession,
@@ -113,8 +110,7 @@ export function SessionStage({
   onResolvePermission,
   onAnswerQuestion,
   onDismissNotice,
-  onJumpToDiff,
-  onOpenTerminalInInspector,
+  onRollbackChange,
   onToggleInspector,
   composerInsert,
 }: SessionStageProps) {
@@ -145,9 +141,13 @@ export function SessionStage({
     activeSession?.thinkingEffort ?? defaultThinkingEffort;
 
   const PanelRightIcon = inspectorOpen ? PanelRightCloseIcon : PanelRightOpenIcon;
-  const diffCount = activeSession?.fileChanges.length ?? 0;
   const hasConversation = Boolean(
-    activeSession && activeSession.timeline.length > 0,
+    activeSession && (
+      activeSession.timeline.length ||
+      activeSession.pendingPermissions.length ||
+      activeSession.fileChanges.length ||
+      Object.keys(activeSession.terminals).length
+    ),
   );
   const handleNoticeAction = (notice: StreamNoticeInfo) => {
     if (notice.actionKind === "doctor") {
@@ -205,11 +205,6 @@ export function SessionStage({
             variant="ghost"
           >
             <PanelRightIcon className="size-3.75" strokeWidth={1.75} />
-            {diffCount > 0 || totalPendingPermissions > 0 ? (
-              <span className="tabular-nums font-mono text-meta">
-                {diffCount > 0 ? diffCount : totalPendingPermissions}
-              </span>
-            ) : null}
           </Button>
         </div>
       </header>
@@ -300,11 +295,11 @@ export function SessionStage({
           running={activeSession.runningTurn}
           terminals={activeSession.terminals}
           permissions={activeSession.pendingPermissions}
-          onApprove={onResolvePermission}
+          onApprove={activeSession.live && !activeSession.readOnly ? onResolvePermission : undefined}
           onAnswer={onAnswerQuestion}
           onNotice={handleNoticeAction}
-          onOpenTerminal={onOpenTerminalInInspector}
-          onJumpToDiff={onJumpToDiff}
+          fileChanges={activeSession.fileChanges}
+          onRollback={activeSession.live && !activeSession.readOnly ? onRollbackChange : undefined}
           onQuote={(text) =>
             composer.append(
               text

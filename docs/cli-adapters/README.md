@@ -84,8 +84,8 @@
 | :--- | :--- | :--- |
 | **4. 思考过程折叠块（Thought Block）** | `agent_thought_chunk` | - 流式进行中显示单行微光状态：`思考中…`（附实时滚动的最后一行摘要或耗时计时）。<br>- 思考结束后自动收起为 `已思考 N 秒 ›`，点击可展开完整推理 Markdown（保留 Codex `summaryPartAdded` 的自然分段）。 |
 | **5. 探索类工具聚合行（Read / Search / Fetch）** | `tool_call` (`kind: "read" \| "search" \| "fetch"`) | - 如 `Read file 'src/lib.rs'`、`Search for 'sessionUpdate'`、`Web search: ...`。<br>- **连续只读操作自动折叠聚合**：例如连续读取 5 个文件时，可聚合为 `已查阅 5 个文件与 2 次搜索 ›`，展开后查看每条 `locations` 文件路径与输出摘要。 |
-| **6. 文件变更跳转卡（Edit / Write Jump Card）** | `tool_call` (`kind: "edit" \| "delete" \| "move"`) + `ToolCallContent(type: "diff")` | - **主对话区不展开内联 Diff 代码**，仅渲染紧凑单行卡片：受影响文件名、`+新增 / -删除` 行数统计、可选 `Auto-approved` 徽章，以及 **「在右栏查看变更 ↗」** 按钮。<br>- 点击按钮自动打开右侧扩展工作台的「变更审查」标签页，滚动定位并高亮展开该文件的完整 Unified Diff。 |
-| **7. 命令执行与实时终端卡（Command / Terminal Card）** | `tool_call` (`kind: "execute"`) + `content: [{ type: "terminal" }]` + `_meta.terminal_*` | - 标题行显示剥离 `zsh -lc` 前缀后的纯净命令文本、工作目录 `cwd` 与运行状态（运行中 Spinner / 退出码 `exit 0` 绿点 / 非零退出码红标）。<br>- 流式接收 `_meta.terminal_output` 或 `_meta.terminal_output_delta`（ANSI 色彩转义渲染），默认限高 `160px` 自动滚底；支持一键「镜像到右侧终端标签页」。 |
+| **6. 文件变更** | `tool_call`（编辑、删除或移动）、`file_diff_recorded` | 消息流按轮次展示路径和增删行数。编辑步骤和回复中的文件链接可定位到本轮对应的差异。展开后可查看完整内容，宿主写入的快照支持回滚。 |
+| **7. 命令输出** | `tool_call`（`kind: "execute"`）、`terminal_output_updated` | 在执行步骤里展开命令可查看实时输出、退出码或信号，支持复制。未关联工具的输出单独显示。右栏的交互终端独立运行。 |
 | **8. 守护审查 / 上下文压缩状态行** | `compaction_update`、Codex `Guardian Review`、Grok `auto_compact_*`、Pi 压缩提示 | - **上下文压缩**：渲染为横跨对话流的轻量分隔线提示 `⎯⎯ 上下文已自动压缩（42k → 11k tokens）⎯⎯`，不占用大卡片空间。<br>- **安全审查（Guardian / AutoReview / Hook）**：渲染为附属在对应工具卡片上的安全徽章或单行审查摘要（风险等级 + 结论）。 |
 | **9. 子代理协作卡（Subagent Card）** | Codex `subagent_update` / `collabAgentToolCall`、Grok `subagent_progress` | - 显示子代理角色名、分配的任务简述、运行状态（运行中 / 已完成）及工具调用计数；点击可展开查看子代理内部流式轨迹。 |
 

@@ -23,19 +23,24 @@
 
 | 消息内容 | 组件 |
 | --- | --- |
-| 滚动与正文 | Conversation、Message、MessageResponse、MessageActions |
-| 附件和媒体 | Attachments |
-| 执行摘要和等待 | ChainOfThought、ChainOfThoughtStep、Shimmer |
-| 子任务、文件变更 | Task、CommitFiles |
-| 终端和其他工具 | Terminal、Tool、CodeBlock |
-| 权限和提问 | Confirmation、Question |
-| 分隔与通知 | Checkpoint、shadcn Alert |
+| 滚动与正文 | Conversation、MessageRow、MessageResponse、MessageActions |
+| 附件和媒体 | Attachments、MultimodalMediaBlock |
+| 执行摘要和等待 | ExecutionProcess、ExecutionRow、Shimmer |
+| 子任务、文件变更 | SubagentList、FileEditJumpCard、UnifiedDiffViewer |
+| 命令和其他工具 | TerminalStreamCard、Activity |
+| 权限和提问 | Approval、QuestionFormCard |
+| 分隔与通知 | SystemStreamDivider、StreamNoticeBanner |
 
-事件转换、搜索、选区引用、文件跳转与提交回调保留在业务层。后续调整优先从业务层的组合和参数入手。
+右侧工作台保留交互终端、浏览器和画布。审批、文件变更和命令输出都属于当前会话的消息流。
+
+- 同一审批请求只显示一次。切换会话会保留正在提交的状态，失败后可重试，完成后显示决定。只读会话不提供提交和回滚操作。
+- [结果分组](../../packages/ui/src/components/message/results.ts)将文件快照和命令输出关联到对应轮次。编辑步骤和回复中的文件链接可以展开本轮差异。无法确定对应文件时保留文字，用户仍可逐条检查变更。
+- 已关联工具的命令在执行过程里展开。缺少工具记录时直接显示命令行，无法确定轮次的结果保留在会话末尾。命令输出支持复制，滚动查看旧内容时暂停跟随。
+- 展开宿主写入的差异后可回滚。宿主会比对当前内容与写入后的快照，内容不符时终止操作。工具自行上报的差异仅供查看。
 
 ## 功能审查与落地边界
 
-[MessageStream](../../packages/ui/src/components/message/MessageStream.tsx) 从 [SessionStage](../../apps/desktop/src/views/SessionStage.tsx) 接收会话事件。[轮次组织](../../packages/ui/src/components/message/turns.ts) 按用户提问划分已加载的消息，将连续的分析、工具调用和子任务合并为默认收起的执行摘要。摘要显示步骤数、当前动作和失败数，展开后按事件顺序查看详情。执行时，回复、审批、提问和错误通知等单独显示。任务完成并收到最终答复后，中间说明和所有步骤自动收起。点击最终答复上方的「执行完成 · 耗时 1 分 23 秒」可按顺序回看。展开步骤组后，每一步默认只显示一行摘要。点击对应行可独立展开或收起正文、图片、工具输出和子任务详情。耗时从发送问题算到收到完成事件，包含等待审批的时间。缺少时间记录时仅显示「执行完成」。未处理的审批、提问和交付附件保持可见。失败、取消或缺少最终答复时保留现场。
+[MessageStream](../../packages/ui/src/components/message/MessageStream.tsx) 从 [SessionStage](../../apps/desktop/src/views/SessionStage.tsx) 接收会话事件。[轮次组织](../../packages/ui/src/components/message/turns.ts) 按用户提问划分对话，将连续步骤收纳到「执行过程」。中间说明和步骤可展开查看，最终答复、审批、提问和附件独立显示。子任务按 ID 汇总，变更摘要位于所属轮次末尾。
 
 | 核查点 | 当前已实现 | 待接入或验证 |
 | --- | --- | --- |

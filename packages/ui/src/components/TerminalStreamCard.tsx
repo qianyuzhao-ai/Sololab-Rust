@@ -1,113 +1,75 @@
-import { Maximize2, TerminalIcon } from "lucide-react";
-import type { TerminalExitStatus } from "@sololab/shared-types";
-import {
-  Terminal,
-  TerminalContent,
-  TerminalCopyButton,
-} from "../ai-elements/terminal";
-import { Button } from "../ui/button";
+import Ansi from "ansi-to-react";
+import { TerminalIcon } from "lucide-react";
+import { useEffect, useRef } from "react";
+import type { ToolCallSnapshot } from "@sololab/shared-types";
 import { ExecutionRow } from "./message/ExecutionRow";
-export interface TerminalLiveOutput {
-  terminalId: string;
-  command: string;
-  cwd?: string | null;
-  output: string;
-  durationLabel?: string | null;
-  exitStatus?: TerminalExitStatus | null;
-}
+import { commandState, type TerminalLiveOutput } from "./message/results";
+import { TextActions } from "./message/TextActions";
 
-export interface TerminalStreamCardProps {
-  terminal: TerminalLiveOutput;
-  status?: string | null;
-  defaultExpanded?: boolean;
-  onOpenInRightPanel?: (terminalId: string) => void;
-}
+type CommandProps =
+  | { tool: ToolCallSnapshot; terminal?: TerminalLiveOutput }
+  | { tool?: undefined; terminal: TerminalLiveOutput };
 
 export function TerminalStreamCard({
   terminal,
-  defaultExpanded,
-  status,
-  onOpenInRightPanel,
-}: TerminalStreamCardProps) {
-  const { exitCode, signal } = terminal.exitStatus ?? {};
-  const stopped = status === "cancelled" || status === "canceled";
-  const failed =
-    status === "failed" ||
-    status === "error" ||
-    !!signal ||
-    (exitCode != null && exitCode !== 0);
-  const running =
-    !stopped &&
-    !failed &&
-    exitCode == null &&
-    status !== "completed" &&
-    status !== "pending";
-  const label = stopped
-    ? "已停止"
-    : failed
-      ? "执行失败"
-      : running
-        ? "正在执行"
-        : status === "pending"
-          ? "等待执行"
-          : "已执行";
-  const details = [
-    signal,
-    exitCode != null && `exit ${exitCode}`,
-    terminal.durationLabel,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  tool,
+  stopped,
+}: CommandProps & { stopped?: boolean }) {
+  const { status, label } = commandState(tool?.status, terminal?.exitStatus, stopped);
+  const duration = tool?.durationMs;
+  const output = terminal?.output || tool?.textOutput || "";
+  const command = terminal?.command || tool?.title || "命令";
 
   return (
     <ExecutionRow
       icon={<TerminalIcon />}
-      title={terminal.command}
-      detail={details || label}
-      status={
-        stopped
-          ? undefined
-          : failed
-            ? "failed"
-            : running
-              ? "in_progress"
-              : undefined
-      }
-      defaultExpanded={defaultExpanded}
+      title={command}
+      detail={duration == null ? label : `${label} · ${(duration / 1000).toFixed(1)}s`}
+      status={status}
     >
-      <Terminal
-        className="group/output relative rounded-panel border-0 bg-surface-panel text-content-primary"
-        isStreaming={running}
-        autoScroll={running}
-        output={terminal.output}
-      >
-        <TerminalContent className="p-3 text-caption leading-relaxed wrap-anywhere [&_pre>span.animate-pulse]:bg-content-primary">
-          {!terminal.output && !running ? details || "暂无输出" : undefined}
-        </TerminalContent>
-        <div className="absolute top-1 right-1 flex rounded-control bg-surface-panel opacity-0 transition-opacity group-hover/output:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100">
-          {terminal.output && (
-            <TerminalCopyButton
-              aria-label="复制终端输出"
-              className="text-content-secondary hover:bg-surface-base hover:text-content-primary"
-            />
-          )}
-          {onOpenInRightPanel && (
-            <Button
-              aria-label="在右栏打开终端"
-              onClick={() => onOpenInRightPanel(terminal.terminalId)}
-              size="icon-sm"
-              variant="ghost"
-            >
-              <Maximize2 />
-            </Button>
-          )}
-        </div>
-        {terminal.output && failed && details && (
-          <div className="px-3 pb-2 font-mono text-caption text-content-secondary">
-            {details}
-          </div>
-        )}
-      </Terminal>
+      <CommandOutput command={command} output={output} running={status === "running"} />
     </ExecutionRow>
+  );
+}
+
+function CommandOutput({ command, output, running }: {
+  command: string;
+  output: string;
+  running: boolean;
+}) {
+  const viewport = useRef<HTMLPreElement>(null);
+  const follow = useRef(true);
+  const wasRunning = useRef(false);
+  useEffect(() => {
+    const node = viewport.current;
+    if (node && follow.current && (running || wasRunning.current)) {
+      node.scrollTop = node.scrollHeight;
+    }
+    wasRunning.current = running;
+  }, [output, running]);
+
+  return (
+    <div className="min-w-0 overflow-hidden rounded-card bg-surface-panel">
+      <div className="flex min-h-control-md items-center gap-2 px-3 py-1">
+        <code className="min-w-0 flex-1 font-mono text-caption wrap-anywhere text-content-primary">
+          $ {command}
+        </code>
+        {output && <TextActions text={output} copyLabel="复制终端输出" />}
+      </div>
+      <pre
+        ref={viewport}
+        tabIndex={0}
+        role="region"
+        aria-label={`命令输出：${command}`}
+        onScroll={({ currentTarget }) => {
+          const { scrollHeight, clientHeight, scrollTop } = currentTarget;
+          follow.current = scrollHeight - clientHeight - scrollTop <= 2;
+        }}
+        className="sl-code-scroll max-h-96 overflow-auto border-t border-line-subtle p-3 font-mono text-caption leading-relaxed whitespace-pre-wrap wrap-anywhere text-content-primary focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
+      >
+        {output ? <Ansi>{output}</Ansi> : running ? "等待输出…" : "暂无输出"}
+        {running && <span aria-hidden="true" className="ml-0.5 inline-block h-4 w-2 bg-content-primary motion-safe:animate-pulse" />}
+      </pre>
+    </div>
   );
 }

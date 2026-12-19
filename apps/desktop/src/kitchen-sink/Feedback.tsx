@@ -1,10 +1,8 @@
 import { useState } from "react";
-import { Check, CircleAlert, FileText, Info, Play, RefreshCw, TriangleAlert } from "lucide-react";
+import { Check, CircleAlert, FileText, Play, RefreshCw } from "lucide-react";
 import {
-  Alert, AlertDescription, AlertTitle, Avatar, AvatarBadge, AvatarFallback, AvatarGroup, AvatarGroupCount,
-  AvatarImage, Badge, Button, Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle,
-  Kbd, LoadingDots, LoadingSpinner, MessageAvatar, MessageBody, MessageFooter, MessageGroup, MessageHeader,
-  MessageRow, Progress, ScrollShadow, Separator, Sparkline, Trace, TraceCollapsible, TraceCollapsibleContent,
+  Badge, Button, Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle, Kbd,
+  MessageBody, MessageFooter, MessageRow, Progress, ScrollShadow, Sparkline, Trace, TraceCollapsible, TraceCollapsibleContent,
   TraceCollapsibleTrigger, TraceDescription, TraceIcon, TraceLine, TraceTitle,
 } from "@sololab/ui";
 import { Cell, metadata } from "./Cell";
@@ -37,9 +35,6 @@ function StatusCard() {
         <CardHeader>
           <CardTitle>环境健康</CardTitle>
           <CardDescription>检查本机 CLI 和 ACP 连接</CardDescription>
-          <CardAction>
-            <Badge variant={connected ? "success" : "warning"}>{connected ? "就绪" : "待连接"}</Badge>
-          </CardAction>
         </CardHeader>
         <CardContent>Claude Code · OpenAI Codex</CardContent>
         <CardFooter>
@@ -48,23 +43,6 @@ function StatusCard() {
           </Button>
         </CardFooter>
       </Card>
-    </Cell>
-  );
-}
-
-function Load() {
-  const [loading, setLoading] = useState(false);
-  return (
-    <Cell name="LoadingSpinner">
-      <div className="flex flex-wrap items-center gap-2">
-        <Button variant="outline" aria-busy={loading} onClick={() => setLoading(!loading)}>
-          {loading ? <LoadingSpinner /> : <RefreshCw />}{loading ? "取消加载" : "重新读取"}
-        </Button>
-        <Button disabled variant="outline" aria-busy="true"><LoadingSpinner size="sm" />正在读取</Button>
-      </div>
-      <div className="flex items-center gap-2 text-caption text-content-secondary">
-        等待回复 <LoadingDots />
-      </div>
     </Cell>
   );
 }
@@ -95,42 +73,8 @@ export function Feedback() {
           <span className="mr-2 ml-3">取消录入</span><Kbd>Esc</Kbd>
         </div>
       </Cell>
-      <Cell name="Separator">
-        <div className="flex h-control-xs items-center gap-3">
-          已修改 <Separator orientation="vertical" /> 未跟踪
-        </div>
-        <Separator />
-        <p className="text-caption text-content-secondary">没有待提交的更改</p>
-      </Cell>
       <Badges />
-      <Cell name="Avatar">
-        <div className="flex items-center gap-4">
-          <Avatar size="lg">
-            <AvatarImage src="/src-tauri/icons/128x128.png" alt="SoloLab" />
-            <AvatarFallback>SL</AvatarFallback>
-            <AvatarBadge><Check /></AvatarBadge>
-          </Avatar>
-          <Avatar><AvatarFallback>我</AvatarFallback></Avatar>
-          <AvatarGroup>
-            <Avatar size="sm"><AvatarFallback>C</AvatarFallback></Avatar>
-            <Avatar size="sm"><AvatarFallback>G</AvatarFallback></Avatar>
-            <AvatarGroupCount>+3</AvatarGroupCount>
-          </AvatarGroup>
-        </div>
-      </Cell>
-      <Cell name="Alert">
-        <Alert>
-          <Info /><AlertTitle>已归档会话</AlertTitle>
-          <AlertDescription>Codex 与原生归档同步，其他 CLI 会话仅在 SoloLab 中隐藏。</AlertDescription>
-        </Alert>
-        <Alert variant="warning"><TriangleAlert /><AlertTitle>请先归档项目下的对话</AlertTitle></Alert>
-        <Alert variant="destructive">
-          <CircleAlert /><AlertTitle>保存配置失败</AlertTitle>
-          <AlertDescription>请填写 API Base URL</AlertDescription>
-        </Alert>
-      </Cell>
       <StatusCard />
-      <Load />
       <Cell name="Progress">
         <div className="flex items-center justify-between">
           <span className="tabular-nums">已使用 {used}%</span>
@@ -142,19 +86,17 @@ export function Feedback() {
       </Cell>
       <Usage />
       <Cell name="MessageRow">
-        <MessageGroup>
+        <div className="flex flex-col gap-2">
           <MessageRow align="end">
             <MessageBody className="w-fit max-w-4/5">检查本地环境。</MessageBody>
           </MessageRow>
           <MessageRow>
-            <MessageAvatar><Avatar><AvatarFallback>C</AvatarFallback></Avatar></MessageAvatar>
             <MessageBody>
-              <MessageHeader>Codex</MessageHeader>
               已检测到本地 CLI，可以开始对话。
               <MessageFooter>已完成 · 3 秒</MessageFooter>
             </MessageBody>
           </MessageRow>
-        </MessageGroup>
+        </div>
       </Cell>
       <Cell name="Trace">
         <Trace>

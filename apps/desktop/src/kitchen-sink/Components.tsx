@@ -1,9 +1,9 @@
 import {
-  ArrowUp, ChevronDown, CirclePlus, Folder, MessageSquare, Minus, Plus, Settings, Terminal, Trash2,
+  ArrowUp, ChevronDown, CirclePlus, Folder, MessageSquare, Settings, Terminal, Trash2,
 } from "lucide-react";
 import { useState } from "react";
 import {
-  Button, ButtonGroup, ButtonGroupSeparator, ButtonGroupText, Chip, NavigationItem,
+  Button, Chip, NavigationItem,
   Tabs, TabsContent, TabsList, TabsTrigger,
 } from "@sololab/ui";
 import { Cell, metadata } from "./Cell";
@@ -38,23 +38,6 @@ function Actions() {
         {longLabel.slice(0, metadata.get("Button")?.limits.maxLabelChars)}
       </Button>
       <div role="status" className="text-caption text-content-secondary">{action}</div>
-    </Cell>
-  );
-}
-
-function Zoom() {
-  const [scale, setScale] = useState(100);
-  return (
-    <Cell name="ButtonGroup">
-      <ButtonGroup aria-label="画布缩放">
-        <Button variant="outline" size="icon-sm" aria-label="缩小" disabled={scale <= 25} onClick={() => setScale(scale - 25)}><Minus /></Button>
-        <ButtonGroupText asChild>
-          <output aria-label="画布缩放比例">{scale}%</output>
-        </ButtonGroupText>
-        <Button variant="outline" size="icon-sm" aria-label="放大" disabled={scale >= 200} onClick={() => setScale(scale + 25)}><Plus /></Button>
-        <ButtonGroupSeparator />
-        <Button variant="outline" size="sm" onClick={() => setScale(100)}>还原</Button>
-      </ButtonGroup>
     </Cell>
   );
 }
@@ -110,7 +93,6 @@ export function Components() {
       <div className="grid border-t border-l border-line-subtle lg:grid-cols-2">
         <Actions />
         <Navigation />
-        <Zoom />
         <Filters />
         <Fields />
         <Cell name="Tabs">

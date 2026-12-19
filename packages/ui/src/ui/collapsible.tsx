@@ -52,7 +52,7 @@ function CollapsibleContent({
     <CollapsiblePrimitive.Content
       data-slot="collapsible-content"
       className={cn(
-        "min-w-0 outline-none duration-disclose ease-disclose data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:slide-in-from-top-1 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:slide-out-to-top-1",
+        "min-w-0 outline-none duration-disclose ease-disclose motion-safe:data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:slide-in-from-top-1 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:slide-out-to-top-1",
         variant === "panel" && "space-y-3 border-t border-line-subtle p-3",
         variant === "detail" && "space-y-2 border-t border-line-subtle bg-surface-panel px-3.5 py-3 text-caption wrap-anywhere",
         variant === "list" && "flex flex-col gap-2 text-caption",

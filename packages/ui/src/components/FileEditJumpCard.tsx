@@ -15,10 +15,8 @@ export interface FileEditJumpCardProps {
   filePath: string;
   additions?: number | null;
   deletions?: number | null;
-  status?: string | null;
   autoApproved?: boolean;
-  changeId?: string | null;
-  onJumpToDiff?: (filePath: string, changeId?: string | null) => void;
+  onJumpToDiff?: () => void;
 }
 
 export function FileEditJumpCard({
@@ -26,7 +24,6 @@ export function FileEditJumpCard({
   additions,
   deletions,
   autoApproved = false,
-  changeId,
   onJumpToDiff,
 }: FileEditJumpCardProps) {
   return (
@@ -37,13 +34,13 @@ export function FileEditJumpCard({
         {autoApproved && <Badge variant="secondary">Auto</Badge>}
       </CommitFileInfo>
       <CommitFileChanges>
-        <CommitFileAdditions count={additions ?? 0} />
-        <CommitFileDeletions count={deletions ?? 0} />
+        {additions != null && <CommitFileAdditions count={additions} />}
+        {deletions != null && <CommitFileDeletions count={deletions} />}
         {onJumpToDiff && (
           <MessageAction
-            label="查看差异"
+            label={`查看差异：${filePath}`}
             tooltip="查看差异"
-            onClick={() => onJumpToDiff(filePath, changeId)}
+            onClick={onJumpToDiff}
           >
             <FileDiff />
           </MessageAction>

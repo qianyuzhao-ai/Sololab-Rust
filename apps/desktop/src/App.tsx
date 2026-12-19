@@ -239,10 +239,9 @@ export function App() {
             onRetrySession={wb.selectSession}
             onDismissError={wb.clearBannerError}
             onDismissNotice={wb.dismissNotice}
-            onJumpToDiff={wb.jumpToDiff}
             onOpenDoctor={() => openSettings("health")}
-            onOpenTerminalInInspector={wb.openTerminalInInspector}
             onResolvePermission={wb.resolvePermission}
+            onRollbackChange={wb.rollbackChange}
             onSelectProvider={(provider) =>
               wb.newChat(wb.activeWorkspaceId, provider)
             }
@@ -250,7 +249,6 @@ export function App() {
             onSendPrompt={wb.sendPrompt}
             onToggleInspector={() => wb.setInspectorOpen(!wb.inspectorOpen)}
             options={wb.options}
-            totalPendingPermissions={wb.allPendingPermissions.length}
             composerInsert={composerInsert}
           />
 
@@ -264,21 +262,13 @@ export function App() {
             onSyncBrowserTabs={wb.syncBrowserTabs}
             onNewBrowserTab={() => wb.openBrowserTab("")}
             onInsertIntoChat={handleInsertIntoChat}
-            fileChanges={wb.activeSession?.fileChanges ?? []}
             activeTabId={wb.activeInspectorTabId}
             tabs={wb.inspectorTabs}
             onNewTab={wb.newInspectorTab}
             onCloseTab={wb.closeInspectorTab}
             onSelectView={wb.setInspectorView}
-            onResolvePermission={wb.resolvePermission}
-            onRollbackChange={(sessionId, changeId) =>
-              void wb.rollbackChange(sessionId, changeId)
-            }
             onSelectTab={wb.selectInspectorTab}
             open={wb.inspectorOpen}
-            pendingPermissions={wb.allPendingPermissions}
-            rollingBackIds={wb.rollingBackIds}
-            terminals={wb.activeSession?.terminals ?? {}}
           />
         </div>
 

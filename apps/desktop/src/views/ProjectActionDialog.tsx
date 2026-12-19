@@ -4,6 +4,7 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogTitle,
 } from "@sololab/ui";
 import type { WorkspaceProject } from "@sololab/shared-types";
@@ -107,7 +108,7 @@ export function ProjectActionDialog({
                   {error}
                 </p>
               )}
-              <div className="mt-5 flex items-center justify-end gap-2">
+              <DialogFooter className="mt-5">
                 <Button
                   type="button"
                   variant="outline"
@@ -126,7 +127,7 @@ export function ProjectActionDialog({
                 >
                   {removing ? "正在移除…" : "移除项目"}
                 </Button>
-              </div>
+              </DialogFooter>
             </>
           ) : (
             <>
@@ -144,7 +145,7 @@ export function ProjectActionDialog({
                   {error}
                 </p>
               )}
-              <div className="mt-5 flex items-center justify-end gap-2">
+              <DialogFooter className="mt-5">
                 <Button
                   type="button"
                   variant="outline"
@@ -168,7 +169,7 @@ export function ProjectActionDialog({
                         : "归档全部对话"}
                   </Button>
                 )}
-              </div>
+              </DialogFooter>
             </>
           )
         ) : (
@@ -188,7 +189,7 @@ export function ProjectActionDialog({
                 Codex 会同步原生归档，其他 CLI 仅在 SoloLab 中隐藏。
               </p>
             )}
-            <div className="mt-5 flex items-center justify-end gap-2">
+            <DialogFooter className="mt-5">
               <Button
                 type="button"
                 variant="outline"
@@ -208,7 +209,7 @@ export function ProjectActionDialog({
                   归档 {check.archivableIds.length} 个会话
                 </Button>
               )}
-            </div>
+            </DialogFooter>
           </>
         )}
       </DialogContent>

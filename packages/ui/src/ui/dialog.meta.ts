@@ -4,7 +4,6 @@ export const dialogMeta = {
   ...layoutContract,
   component: "Dialog",
   parts: [
-    "DialogTrigger",
     "DialogPortal",
     "DialogClose",
     "DialogOverlay",

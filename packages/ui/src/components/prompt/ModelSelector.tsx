@@ -11,7 +11,7 @@ import {
   CliBrandLogo,
   providerDisplayName,
   providerKey,
-} from "../AgentStatusBadge";
+} from "../CliBrandLogo";
 const agyFullAccess = "sololab-agy-full-access";
 
 export function ModelSelector({

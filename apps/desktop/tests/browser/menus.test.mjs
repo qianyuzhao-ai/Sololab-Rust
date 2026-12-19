@@ -3,6 +3,7 @@ import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { chromium, webkit } from "playwright-core";
 import { createServer } from "vite";
+import { streamTests } from "./stream.mjs";
 
 let server;
 let base;
@@ -52,7 +53,27 @@ for (const engine of [chromium, webkit]) {
       return page;
     }
 
-    for (const [component, role] of [["Select", "listbox"], ["DropdownMenu", "menu"], ["ActionMenu", "menu"]]) {
+    test("a controlled dialog returns focus to its button on Escape", async (t) => {
+      const page = await open(t, "/kitchen-sink#components");
+      const trigger = page.getByRole("button", { name: "重命名对话", exact: true });
+      await trigger.press("Enter");
+      await focused(page.getByRole("textbox", { name: "新标题" }));
+      await page.keyboard.press("Escape");
+      await focused(trigger);
+    });
+
+    test("NativeSelect keeps the system list keyboard accessible", async (t) => {
+      const page = await open(t, "/kitchen-sink#components");
+      const select = page.getByRole("combobox", { name: "新聊天的默认模型" });
+      await select.focus();
+      await focused(select);
+      await select.press("g");
+      assert.equal(await select.inputValue(), "GPT-5.4");
+      assert.ok(await page.getByRole("combobox", { name: "可用的本地模型" }).isDisabled());
+      await checkAccessibility(page);
+    });
+
+    for (const component of ["DropdownMenu", "ActionMenu"]) {
       test(`${component} isolates the background and restores keyboard focus`, async (t) => {
         const page = await open(t, "/kitchen-sink#components");
         const trigger = page.locator(`[data-example="${component}"] button`).first();
@@ -69,9 +90,10 @@ for (const engine of [chromium, webkit]) {
         });
 
         await trigger.press("Enter");
-        const popup = page.getByRole(role);
+        const popup = page.getByRole("menu");
         await popup.waitFor();
-        await page.locator(`[role="${role}"] :focus`).waitFor();
+        assert.equal(await popup.evaluate((menu) => getComputedStyle(menu).opacity), "1");
+        await page.locator('[role="menu"] :focus').waitFor();
         assert.ok(await trigger.evaluate((button) => Boolean(button.closest("[inert]"))));
         assert.equal(await page.locator("#updates").evaluate((el) => el.closest("[inert],[aria-hidden=true]") === null), true);
         await checkAccessibility(page);
@@ -81,8 +103,6 @@ for (const engine of [chromium, webkit]) {
         }
 
         if (component === "DropdownMenu") {
-          await page.keyboard.press("ArrowDown");
-          await focused(page.getByRole("menuitemcheckbox"));
           await page.keyboard.press("ArrowDown");
           const sub = page.getByRole("menuitem", { name: "会话排序" });
           await focused(sub);
@@ -100,7 +120,7 @@ for (const engine of [chromium, webkit]) {
     }
 
     // The web bridge normally returns no projects or session history.
-    async function workspace(page) {
+    async function workspace(page, extra = "") {
       await page.route("**/src/bridge/tauriBridge.ts*", async (route) => {
         const response = await route.fetch();
         const fixture = `
@@ -113,9 +133,11 @@ for (const engine of [chromium, webkit]) {
             sessionId: "test", cwd: "/elsewhere", title: "示例会话", updatedAt: "2026-01-01T00:00:00Z",
           }];
         `;
-        await route.fulfill({ response, body: (await response.text()) + fixture });
+        await route.fulfill({ response, body: (await response.text()) + fixture + extra });
       });
     }
+
+    streamTests({ open, workspace, checkAccessibility, focused });
 
     test("sidebar context menus have a name and respect the next focus target", async (t) => {
       const page = await open(t, "/", workspace);
@@ -123,6 +145,7 @@ for (const engine of [chromium, webkit]) {
       const context = page.getByRole("menu", { name: "演示项目", exact: true });
       await row.click({ button: "right" });
       await context.waitFor();
+      assert.equal(await context.evaluate((menu) => getComputedStyle(menu).opacity), "1");
       assert.equal(await row.evaluate((el) => el.closest("[inert]") === null), true);
       await checkAccessibility(page);
       await page.keyboard.press("Escape");

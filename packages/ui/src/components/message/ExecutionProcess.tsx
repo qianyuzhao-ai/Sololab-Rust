@@ -109,6 +109,9 @@ export function ExecutionProcess({
   }, [running]);
   const steps = parts.flatMap((p) => (p.type === "activity" ? p.steps : []));
   const count = steps.length + parts.filter((p) => p.type === "entry").length;
+  const commands = steps.filter((step) =>
+    step.kind === "tool" && (step.toolCall.kind === "execute" || step.toolCall.terminalId),
+  ).length;
   const active =
     [...steps]
       .reverse()
@@ -130,15 +133,15 @@ export function ExecutionProcess({
         ? `${Math.max(1, Math.floor(elapsed / 1000))}s`
         : formatDuration(elapsed)
       : undefined;
-  const title =
-    plan?.length && duration
-      ? `已执行 ${duration}`
-      : ["执行过程", duration, `${count} 项`].filter(Boolean).join(" · ");
+  const summary = plan?.length && duration
+    ? `已执行 ${duration}`
+    : ["执行过程", duration, count !== commands && `${count} 项`].filter(Boolean).join(" · ");
+  const title = commands ? `${summary} · ${commands} 条命令` : summary;
   return (
     <ExecutionRow
       title={running && label ? `${title} · ${label}` : title}
       openTitle={title}
-      status={running ? "in_progress" : undefined}
+      status={running ? "running" : undefined}
       extraTrigger={
         plan?.length ? (
           <Button

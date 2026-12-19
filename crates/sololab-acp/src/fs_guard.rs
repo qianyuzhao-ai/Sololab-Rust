@@ -12,15 +12,25 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 use uuid::Uuid;
 
+#[derive(Clone)]
+struct RollbackSnapshot {
+    session_id: String,
+    file_path: String,
+    before: Option<String>,
+    // Undoing a creation leaves no file, which differs from writing an empty file.
+    after: Option<String>,
+}
+
 pub struct WorkspaceFsGuard {
     root: PathBuf,
     canonical_root: PathBuf,
-    changes: Mutex<HashMap<String, FileChangeRecord>>,
+    changes: Mutex<HashMap<String, RollbackSnapshot>>,
 }
 
 impl WorkspaceFsGuard {
     pub fn new(root: PathBuf) -> Self {
-        let canonical_root = std::fs::canonicalize(&root).unwrap_or_else(|_| normalize_lexical(&root));
+        let canonical_root =
+            std::fs::canonicalize(&root).unwrap_or_else(|_| normalize_lexical(&root));
         Self {
             root,
             canonical_root,
@@ -57,9 +67,9 @@ impl WorkspaceFsGuard {
         params: ReadTextFileParams,
     ) -> Result<ReadTextFileResult, RpcError> {
         let safe_path = self.resolve_guarded_path(&params.path)?;
-        let full_text = tokio::fs::read_to_string(&safe_path)
-            .await
-            .map_err(|e| RpcError::invalid_params(format!("Failed to read `{}`: {e}", safe_path.display())))?;
+        let full_text = tokio::fs::read_to_string(&safe_path).await.map_err(|e| {
+            RpcError::invalid_params(format!("Failed to read `{}`: {e}", safe_path.display()))
+        })?;
 
         let sliced = slice_lines(&full_text, params.line, params.limit);
         Ok(ReadTextFileResult { content: sliced })
@@ -74,14 +84,16 @@ impl WorkspaceFsGuard {
 
         let old_content = tokio::fs::read_to_string(&safe_path).await.ok();
         if let Some(parent) = safe_path.parent() {
-            tokio::fs::create_dir_all(parent)
-                .await
-                .map_err(|e| RpcError::internal(format!("Failed to create parent directory: {e}")))?;
+            tokio::fs::create_dir_all(parent).await.map_err(|e| {
+                RpcError::internal(format!("Failed to create parent directory: {e}"))
+            })?;
         }
 
         tokio::fs::write(&safe_path, params.content.as_bytes())
             .await
-            .map_err(|e| RpcError::internal(format!("Failed to write `{}`: {e}", safe_path.display())))?;
+            .map_err(|e| {
+                RpcError::internal(format!("Failed to write `{}`: {e}", safe_path.display()))
+            })?;
 
         let display_path = safe_path
             .strip_prefix(&self.canonical_root)
@@ -97,9 +109,7 @@ impl WorkspaceFsGuard {
             FileChangeSource::AcpFsWrite,
         );
 
-        if let Ok(mut map) = self.changes.lock() {
-            map.insert(record.id.clone(), record.clone());
-        }
+        self.remember_change(&record, Some(&record.new_content));
 
         Ok(record)
     }
@@ -130,26 +140,54 @@ impl WorkspaceFsGuard {
             FileChangeSource::AgentToolDiff,
         );
 
-        if let Ok(mut map) = self.changes.lock() {
-            map.insert(record.id.clone(), record.clone());
-        }
+        self.remember_change(&record, Some(&record.new_content));
 
         record
     }
 
-    /// Reverts a recorded change back to `old_content` (or removes the file if it didn't exist before).
+    fn remember_change(&self, record: &FileChangeRecord, after: Option<&str>) {
+        if let Ok(mut map) = self.changes.lock() {
+            map.insert(
+                record.id.clone(),
+                RollbackSnapshot {
+                    session_id: record.session_id.clone(),
+                    file_path: record.file_path.clone(),
+                    before: record.old_content.clone(),
+                    after: after.map(str::to_owned),
+                },
+            );
+        }
+    }
+
+    /// A change in an earlier turn must not overwrite subsequent edits.
     pub async fn rollback_change(&self, change_id: &str) -> Result<FileChangeRecord, RpcError> {
         let original = self
             .changes
             .lock()
             .ok()
             .and_then(|map| map.get(change_id).cloned())
-            .ok_or_else(|| RpcError::invalid_params(format!("Unknown file change ID: {change_id}")))?;
+            .ok_or_else(|| {
+                RpcError::invalid_params(format!("Unknown file change ID: {change_id}"))
+            })?;
 
         let target_path = self.resolve_guarded_path(Path::new(&original.file_path))?;
-        let current_content = tokio::fs::read_to_string(&target_path).await.ok();
+        let current_content = match tokio::fs::read_to_string(&target_path).await {
+            Ok(text) => Some(text),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) => {
+                return Err(RpcError::internal(format!(
+                    "无法读取文件，已取消回滚：{error}"
+                )))
+            }
+        };
+        if current_content != original.after {
+            return Err(RpcError::invalid_params(format!(
+                "文件 `{}` 已有其他改动，未执行回滚。请先检查最新内容。",
+                original.file_path
+            )));
+        }
 
-        let restored_text = match &original.old_content {
+        let restored_text = match &original.before {
             Some(prev) => {
                 if let Some(parent) = target_path.parent() {
                     let _ = tokio::fs::create_dir_all(parent).await;
@@ -177,9 +215,7 @@ impl WorkspaceFsGuard {
             FileChangeSource::AcpFsWrite,
         );
 
-        if let Ok(mut map) = self.changes.lock() {
-            map.insert(rollback_record.id.clone(), rollback_record.clone());
-        }
+        self.remember_change(&rollback_record, original.before.as_deref());
 
         Ok(rollback_record)
     }
@@ -230,9 +266,7 @@ fn slice_lines(content: &str, start_line_1based: Option<u32>, limit: Option<u32>
         return content.to_string();
     }
 
-    let start_idx = start_line_1based
-        .unwrap_or(1)
-        .saturating_sub(1) as usize;
+    let start_idx = start_line_1based.unwrap_or(1).saturating_sub(1) as usize;
     let max_lines = limit.map(|l| l as usize).unwrap_or(usize::MAX);
 
     content

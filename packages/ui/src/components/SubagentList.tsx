@@ -13,14 +13,6 @@ import {
   CollapsibleTrigger,
 } from "../ui/collapsible";
 
-export interface SubagentProgressCardProps {
-  subagent: SubagentProgressInfo;
-}
-
-export function SubagentProgressCard({ subagent }: SubagentProgressCardProps) {
-  return <SubagentList agents={[subagent]} />;
-}
-
 export function SubagentList({ agents }: { agents: SubagentProgressInfo[] }) {
   const done = agents.filter((a) => a.status === "completed").length;
   return (
@@ -68,7 +60,7 @@ export function SubagentList({ agents }: { agents: SubagentProgressInfo[] }) {
   );
 }
 
-export function SubagentDetails({ subagent }: SubagentProgressCardProps) {
+function SubagentDetails({ subagent }: { subagent: SubagentProgressInfo }) {
   return (
     <>
       <p>

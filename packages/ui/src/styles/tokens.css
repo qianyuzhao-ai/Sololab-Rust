@@ -70,75 +70,9 @@
   }
 }
 
-@keyframes sl-pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.3;
-  }
-}
-
-@keyframes sl-diff-flash {
-  0% {
-    box-shadow: 0 0 0 2px var(--color-status-progress);
-  }
-  100% {
-    box-shadow: 0 0 0 0 transparent;
-  }
-}
-
-[data-slot="loading-dots"] > span {
-  width: var(--spacing-step-2);
-  height: var(--spacing-step-2);
-  border-radius: var(--radius-pill);
-  background: currentColor;
-  animation: sl-dot-bounce var(--transition-duration-loading) var(--ease-loading) infinite;
-}
-[data-slot="loading-dots"] > span:nth-child(2) { animation-delay: var(--transition-duration-toggle); }
-[data-slot="loading-dots"] > span:nth-child(3) { animation-delay: calc(2 * var(--transition-duration-toggle)); }
-
-@keyframes sl-dot-bounce {
-  0%,
-  80%,
-  100% {
-    opacity: 0.25;
-  }
-  40% {
-    opacity: 1;
-  }
-}
-
-.sl-streaming-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: var(--radius-pill);
-  background: var(--color-status-progress);
-  animation: sl-pulse var(--transition-duration-loading) var(--ease-loading) infinite;
-  flex-shrink: 0;
-}
-
-.sl-diff-focused {
-  border-color: var(--color-status-progress) !important;
-  animation: sl-diff-flash 1.6s ease-out 1;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .sl-streaming-dot,
-  .sl-diff-focused {
-    animation: none;
-  }
-}
-
-/* Brand assets and syntax token colors are supplied by the CLI and Shiki. */
+/* Monochrome CLI brand assets. */
 :where(:root.dark, :root[data-theme="dark"]) [data-sl-monochrome] {
   filter: invert(1);
-}
-
-:root:is(.dark, [data-theme="dark"]) [data-sl-shiki] {
-  background-color: var(--shiki-dark-bg, transparent) !important;
-  color: var(--shiki-dark, var(--color-content-primary)) !important;
 }
 
 /* Keep the scroll controller in charge of anchoring as messages stream in. */
@@ -149,12 +83,6 @@
 .sl-attachment-preview > img {
   max-width: 84vw;
   max-height: 70dvh;
-}
-
-.sl-numbered-code { counter-reset: line; }
-.sl-numbered-code > span::before {
-  counter-increment: line;
-  content: counter(line);
 }
 
 .sl-shimmer {

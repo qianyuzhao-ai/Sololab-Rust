@@ -1,14 +1,7 @@
 import { CircleDashed } from "lucide-react";
 import { useState } from "react";
 import type { ContextUsageSnapshot } from "@sololab/shared-types";
-import {
-  Context,
-  ContextContent,
-  ContextContentBody,
-  ContextContentFooter,
-  ContextIcon,
-  ContextTrigger,
-} from "../ai-elements/context";
+import { HoverCard, HoverCardContent, HoverCardTrigger } from "../ui/hover-card";
 import { Button } from "../ui/button";
 import { Progress } from "../ui/progress";
 
@@ -32,14 +25,8 @@ export function ContextUsageRing({ usage }: ContextUsageRingProps) {
   ] as const;
 
   return (
-    <Context
-      open={open}
-      onOpenChange={setOpen}
-      closeDelay={120}
-      maxTokens={size}
-      usedTokens={Math.min(used, size)}
-    >
-      <ContextTrigger>
+    <HoverCard open={open} onOpenChange={setOpen} openDelay={0} closeDelay={120}>
+      <HoverCardTrigger asChild>
         <Button
           variant="ghost"
           size="icon-sm"
@@ -49,46 +36,67 @@ export function ContextUsageRing({ usage }: ContextUsageRingProps) {
           onKeyDown={(e) => { if (e.key === "Escape") setOpen(false); }}
           className="ml-auto"
         >
-          {snapshot ? <ContextIcon /> : <CircleDashed />}
+          {snapshot ? <UsageIcon percent={Math.min(percent, 100)} /> : <CircleDashed />}
         </Button>
-      </ContextTrigger>
-      <ContextContent side="top" align="end" sideOffset={10} className="text-caption tabular-nums">
-        <ContextContentBody className="space-y-2">
-          <div className="flex justify-between font-medium">
-            上下文用量
-            {snapshot && <span>{display}</span>}
+      </HoverCardTrigger>
+      <HoverCardContent side="top" align="end" sideOffset={10} padding="none">
+        <div className="text-caption tabular-nums divide-y">
+          <div className="w-full p-3 space-y-2">
+            <div className="flex justify-between font-medium">
+              上下文用量
+              {snapshot && <span>{display}</span>}
+            </div>
+            {snapshot ? (
+              <>
+                <Progress size="sm" value={Math.min(percent, 100)} aria-label="上下文用量" />
+                <p className="text-content-secondary">
+                  已用 {used.toLocaleString()} / {size.toLocaleString()} Tokens
+                </p>
+              </>
+            ) : (
+              <p className="text-content-secondary">当前会话尚未上报上下文用量。</p>
+            )}
           </div>
-          {snapshot ? (
-            <>
-              <Progress size="sm" value={Math.min(percent, 100)} aria-label="上下文用量" />
-              <p className="text-content-secondary">
-                已用 {used.toLocaleString()} / {size.toLocaleString()} Tokens
-              </p>
-            </>
-          ) : (
-            <p className="text-content-secondary">当前会话尚未上报上下文用量。</p>
+          {details.some(([, value]) => value != null) && (
+            <div className="w-full p-3 space-y-1.5">
+              <p className="font-medium">本轮 Tokens</p>
+              {details.map(([label, value]) => value != null && (
+                <div key={label} className="flex justify-between">
+                  <span className="text-content-secondary">{label}</span>
+                  {value.toLocaleString()}
+                </div>
+              ))}
+            </div>
           )}
-        </ContextContentBody>
-        {details.some(([, value]) => value != null) && (
-          <ContextContentBody className="space-y-1.5">
-            <p className="font-medium">本轮 Tokens</p>
-            {details.map(([label, value]) => value != null && (
-              <div key={label} className="flex justify-between">
-                <span className="text-content-secondary">{label}</span>
-                {value.toLocaleString()}
-              </div>
-            ))}
-          </ContextContentBody>
-        )}
-        {snapshot?.costUsd != null && (
-          <ContextContentFooter>
-            <span>累计费用</span>
-            {snapshot.costUsd.toLocaleString("en-US", {
-              style: "currency", currency: "USD", maximumFractionDigits: 6,
-            })}
-          </ContextContentFooter>
-        )}
-      </ContextContent>
-    </Context>
+          {snapshot?.costUsd != null && (
+            <div className="flex items-center justify-between gap-3 bg-surface-panel p-3">
+              <span>累计费用</span>
+              {snapshot.costUsd.toLocaleString("en-US", {
+                style: "currency", currency: "USD", maximumFractionDigits: 6,
+              })}
+            </div>
+          )}
+        </div>
+      </HoverCardContent>
+    </HoverCard>
+  );
+}
+
+function UsageIcon({ percent }: { percent: number }) {
+  return (
+    <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+      <circle cx="12" cy="12" r="10" opacity="0.25" />
+      <circle
+        cx="12"
+        cy="12"
+        r="10"
+        opacity="0.7"
+        pathLength="100"
+        strokeDasharray="100"
+        strokeDashoffset={100 - percent}
+        strokeLinecap="round"
+        transform="rotate(-90 12 12)"
+      />
+    </svg>
   );
 }

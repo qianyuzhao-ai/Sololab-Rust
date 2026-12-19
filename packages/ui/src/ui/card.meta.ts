@@ -7,7 +7,6 @@ export const cardMeta = {
     "CardHeader",
     "CardTitle",
     "CardDescription",
-    "CardAction",
     "CardContent",
     "CardFooter",
   ],

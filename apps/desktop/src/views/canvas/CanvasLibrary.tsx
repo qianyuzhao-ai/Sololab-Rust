@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Button, Dialog, DialogContent, DialogDescription, DialogTitle, Input } from "@sololab/ui";
+import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle, Input } from "@sololab/ui";
 
 import type { Library, CanvasStorage } from "./canvasStorage";
 
@@ -58,10 +58,10 @@ export function CreateCanvasDialog({ library, onClose }: {
           {(duplicate || library.error) && (
             <p className="text-status-error" role="alert">{duplicate ? "已有同名画布，请换个名称。" : library.error}</p>
           )}
-          <div className="flex justify-end gap-2">
+          <DialogFooter>
             <Button type="button" variant="ghost" size="sm" onClick={onClose}>取消</Button>
             <Button type="submit" size="sm" disabled={!trimmed || duplicate || library.disabled}>创建画布</Button>
-          </div>
+          </DialogFooter>
         </form>
       </DialogContent>
     </Dialog>

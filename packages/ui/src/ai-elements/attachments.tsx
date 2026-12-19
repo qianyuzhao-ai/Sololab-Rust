@@ -1,11 +1,5 @@
 "use client";
 
-import { Button } from "../ui/button";
-import {
-  HoverCard,
-  HoverCardContent,
-  HoverCardTrigger,
-} from "../ui/hover-card";
 import { cn } from "../lib/utils";
 import type { FileUIPart, SourceDocumentUIPart } from "./types";
 import {
@@ -15,10 +9,9 @@ import {
   Music2Icon,
   PaperclipIcon,
   VideoIcon,
-  XIcon,
 } from "lucide-react";
-import type { ComponentProps, HTMLAttributes, ReactNode } from "react";
-import { createContext, useCallback, useContext, useMemo } from "react";
+import type { HTMLAttributes, ReactNode } from "react";
+import { createContext, useContext, useMemo } from "react";
 
 // ============================================================================
 // Types
@@ -121,7 +114,6 @@ const AttachmentsContext = createContext<AttachmentsContextValue | null>(null);
 interface AttachmentContextValue {
   data: AttachmentData;
   mediaCategory: AttachmentMediaCategory;
-  onRemove?: () => void;
   variant: AttachmentVariant;
 }
 
@@ -181,12 +173,10 @@ export const Attachments = ({
 
 export type AttachmentProps = HTMLAttributes<HTMLDivElement> & {
   data: AttachmentData;
-  onRemove?: () => void;
 };
 
 export const Attachment = ({
   data,
-  onRemove,
   className,
   children,
   ...props
@@ -195,8 +185,8 @@ export const Attachment = ({
   const mediaCategory = getMediaCategory(data);
 
   const contextValue = useMemo<AttachmentContextValue>(
-    () => ({ data, mediaCategory, onRemove, variant }),
-    [data, mediaCategory, onRemove, variant]
+    () => ({ data, mediaCategory, variant }),
+    [data, mediaCategory, variant]
   );
 
   return (
@@ -306,115 +296,3 @@ export const AttachmentInfo = ({
     </div>
   );
 };
-
-// ============================================================================
-// AttachmentRemove - Remove button
-// ============================================================================
-
-export type AttachmentRemoveProps = ComponentProps<typeof Button> & {
-  label?: string;
-};
-
-export const AttachmentRemove = ({
-  label = "Remove",
-  className,
-  children,
-  ...props
-}: AttachmentRemoveProps) => {
-  const { onRemove, variant } = useAttachmentContext();
-
-  const handleClick = useCallback(
-    (e: React.MouseEvent) => {
-      e.stopPropagation();
-      onRemove?.();
-    },
-    [onRemove]
-  );
-
-  if (!onRemove) {
-    return null;
-  }
-
-  return (
-    <span
-      className={cn(
-        "inline-flex shrink-0 transition-opacity",
-        variant === "grid" && "absolute top-2 right-2",
-        variant !== "list" && "[@media(hover:hover)]:opacity-0 group-hover:opacity-100 focus-within:opacity-100"
-      )}
-    >
-      <Button
-        size={variant === "list" ? "icon" : "icon-xs"}
-        aria-label={label}
-        className={className}
-        onClick={handleClick}
-        type="button"
-        variant={variant === "grid" ? "outline" : "ghost"}
-        {...props}
-      >
-        {children ?? <XIcon />}
-        <span className="sr-only">{label}</span>
-      </Button>
-    </span>
-  );
-};
-
-// ============================================================================
-// AttachmentHoverCard - Hover preview
-// ============================================================================
-
-export type AttachmentHoverCardProps = ComponentProps<typeof HoverCard>;
-
-export const AttachmentHoverCard = ({
-  openDelay = 0,
-  closeDelay = 0,
-  ...props
-}: AttachmentHoverCardProps) => (
-  <HoverCard closeDelay={closeDelay} openDelay={openDelay} {...props} />
-);
-
-export type AttachmentHoverCardTriggerProps = ComponentProps<
-  typeof HoverCardTrigger
->;
-
-export const AttachmentHoverCardTrigger = (
-  props: AttachmentHoverCardTriggerProps
-) => <HoverCardTrigger {...props} />;
-
-export type AttachmentHoverCardContentProps = ComponentProps<
-  typeof HoverCardContent
->;
-
-export const AttachmentHoverCardContent = ({
-  align = "start",
-  className,
-  ...props
-}: AttachmentHoverCardContentProps) => (
-  <HoverCardContent
-    align={align}
-    padding="compact" className={cn("w-auto", className)}
-    {...props}
-  />
-);
-
-// ============================================================================
-// AttachmentEmpty - Empty state
-// ============================================================================
-
-export type AttachmentEmptyProps = HTMLAttributes<HTMLDivElement>;
-
-export const AttachmentEmpty = ({
-  className,
-  children,
-  ...props
-}: AttachmentEmptyProps) => (
-  <div
-    className={cn(
-      "flex items-center justify-center p-4 text-content-secondary text-body",
-      className
-    )}
-    {...props}
-  >
-    {children ?? "No attachments"}
-  </div>
-);

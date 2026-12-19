@@ -56,44 +56,6 @@ function groupSubtitle(group: string) {
     : "";
 }
 
-/** Exported for UsageSettings detail view. */
-export function QuotaGroups({
-  limits,
-  now,
-}: {
-  limits: UsageLimit[];
-  now: number;
-}) {
-  const groups = [...new Set(limits.map((l) => l.group))];
-  return (
-    <div className="quota-groups">
-      {groups.map((group) => (
-        <section key={group}>
-          <header>
-            <strong>{groupName(group)}</strong>
-            <small>{groupSubtitle(group)}</small>
-          </header>
-          {limits
-            .filter((l) => l.group === group)
-            .sort((a, b) => a.minutes - b.minutes)
-            .map((l) => (
-              <div className="quota-window" key={l.minutes}>
-                <header>
-                  <b>{period(l.minutes)}</b>
-                  <small>{reset(l, now)}</small>
-                  <strong style={{ color: tone(l.remaining) }}>
-                    {percent(l.remaining)}
-                  </strong>
-                </header>
-                <Meter limit={l} />
-              </div>
-            ))}
-        </section>
-      ))}
-    </div>
-  );
-}
-
 function AccountCard({
   p,
   s,

@@ -36,8 +36,7 @@ html.usage-window,
   display: none;
 }
 
-.usage-panel header,
-.quota-groups header {
+.usage-panel header {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -58,8 +57,7 @@ html.usage-window,
   flex-shrink: 0;
 }
 
-.usage-panel small,
-.quota-groups small {
+.usage-panel small {
   color: var(--color-content-tertiary);
   font-size: var(--text-meta);
   font-weight: 400;
@@ -154,30 +152,9 @@ html.usage-window,
   transition: width var(--transition-duration-meter) var(--ease-meter);
 }
 
-/* Shared QuotaGroups for UsageSettings */
-.quota-groups {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 20px;
-}
-.quota-groups > section {
-  padding: 13px 12px;
-  background: var(--color-surface-raised);
-  border-radius: var(--radius-group);
-  border: 1px solid var(--color-line);
-}
-.quota-window {
-  margin-top: 13px;
-}
-.quota-window b {
-  font-size: var(--text-caption);
-  font-weight: 500;
-}
-.quota-window strong,
 .quota-mini strong {
   font-size: var(--text-heading);
 }
-.quota-window .quota-track,
 .quota-mini .quota-track {
   margin-top: 6px;
 }

@@ -15,7 +15,7 @@ const server = await createServer({
 const { initialState, reducer } = await server.ssrLoadModule("/src/stores/workbenchStore.ts")
   .finally(() => server.close());
 
-const session = { id: "a", workspaceId: "w", timeline: [], terminals: {}, runningTurn: true };
+const session = { id: "a", workspaceId: "w", timeline: [], terminals: {}, fileChanges: [], runningTurn: true };
 const base = { ...initialState, activeSessionId: "a", activeWorkspaceId: "w",
   sessions: { a: session, b: { ...session, id: "b" } } };
 const open = "agent-browser open https://example.org/close";

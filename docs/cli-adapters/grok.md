@@ -45,7 +45,7 @@ Grok 内置的 `xai-grok-pager` ACP 跟踪器原生发射以下标准 ACP v1 `se
 | :--- | :--- | :--- |
 | **`auto_compact_started` / `auto_compact_completed` / `auto_compact_failed` / `auto_compact_cancelled`** | `percentage`、`tokens_before`、`tokens_after`、`elapsed_ms`、`summary_preview` | 压缩进行中显示轻量加载分隔条 `正在自动压缩上下文…`；完成后更新为 `⎯⎯ 上下文已压缩（tokens_before → tokens_after）⎯⎯`，悬停或展开可查看 `summary_preview` |
 | **`retry_state` / `auto_recovery_started` / `auto_recovery_exhausted` / `backend_responsive`** | `attempt`、`max_retries`、`responsive` | 网络抖动或限流重试期间在对话流底部显示临时琥珀色重试提示条，恢复响应后自动隐藏 |
-| **`diff_review`** | 文件变更汇总快照 | 辅助校验或聚合当前回合的多文件变更摘要，联动右侧「变更审查」标签页 |
+| **`diff_review`** | 文件变更汇总快照 | 辅助校验或聚合当前回合的多文件变更摘要，在消息流中按轮次审阅文件差异 |
 | **`hook_annotation`** | `event_name`、`hook_execution` | 当用户配置了本地 Hook 时，在对应消息或工具卡旁渲染低调的 Hook 执行标记（若 Hook 阻断了执行则高亮原因） |
 | **`subagent_progress` / `subagent_finished`** | `agentAddress`、`turn_count`、`context_usage_pct`、`tools_used`、`error_count` | 在子代理工具卡片上实时跳动显示「已执行 N 轮 · 调用 M 次工具 · 上下文占用 X%」，比单纯转圈更具掌控感 |
 | **`task_backgrounded` / `task_snapshot` / `task_completed`** | `monitor_description`、`background_reason`、`tasks`、`will_wake` | 当长耗时命令转入后台运行时，在工具卡标注 `已转入后台运行`，并在后台完成唤醒时衔接后续流式输出 |

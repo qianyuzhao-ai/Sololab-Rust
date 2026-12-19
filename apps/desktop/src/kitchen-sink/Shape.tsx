@@ -1,6 +1,7 @@
+import { useState } from "react";
 import {
   Button, Card, CardContent, Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader,
-  DialogTitle, DialogTrigger, Input,
+  DialogTitle, Input,
 } from "@sololab/ui";
 import { design, extra, jobs, useReadout, variable } from "./readouts";
 
@@ -50,6 +51,7 @@ function Layer({ name }: { name: string }) {
 }
 
 export function Shape() {
+  const [open, setOpen] = useState(false);
   const spacing = Object.keys(design.spacing);
   return (
     <div className="space-y-8">
@@ -58,8 +60,8 @@ export function Shape() {
       </div>
       <div className="flex flex-wrap items-center gap-3">
         <div className="w-full max-w-sm"><NestedField /></div>
-        <Dialog>
-          <DialogTrigger asChild><Button variant="outline">在对话框中查看</Button></DialogTrigger>
+        <Button variant="outline" onClick={() => setOpen(true)}>在对话框中查看</Button>
+        <Dialog open={open} onOpenChange={setOpen}>
           <DialogContent size="sm">
             <DialogHeader>
               <DialogTitle>重命名项目</DialogTitle>

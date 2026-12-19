@@ -102,7 +102,7 @@ Sololab-Rust/
         │   └── views/
         │       ├── Sidebar.tsx       # 多项目工作区与会话树
         │       ├── SessionStage.tsx  # 统一对话与执行舞台
-        │       ├── Inspector.tsx     # 权限审批队列与文件变更 Diff 抽屉
+        │       ├── Inspector.tsx     # 交互终端、浏览器和画布
         │       └── DoctorModal.tsx   # CLI & ACP 环境健康向导
         └── src-tauri/                # 轻量 Tauri 宿主壳（仅负责窗口管理与将 crates/* 暴露为 Commands/Events）
             ├── Cargo.toml
@@ -174,7 +174,7 @@ flowchart TD
 - **可视化权限网关（`permissions.rs`）**：拦截 `session/request_permission`，记录待决审批项并向前端广播审批选项（`Allow Once` / `Allow Always` / `Reject`）；支持会话级策略记忆与键盘快捷审批。
 - **双重文件变更捕获（`fs_guard.rs`）**：
   - 对走 ACP `fs/write_text_file` 回调的写入，先校验工作区目录边界，再自动拍摄写入前快照计算 Unified Diff；
-  - 对部分在自身工具内直接修改磁盘的 CLI，辅以工作区轻量 `git diff` 增量快照，确保所有代码改动均可在右侧审查面板统一审阅与一键回滚。
+  - CLI 自行写入时，消息流显示工具上报的差异。仅宿主写入且保留了快照的记录支持回滚，执行前检查文件内容是否仍与快照一致。
 
 ### 5.4 macOS 原生质感视觉规范（`@sololab/ui` + `apps/desktop`）
 - **克制且真实的原生层级**：摒弃蓝紫霓虹渐变、毛玻璃堆砌与 Emoji 装饰；采用 OKLCH 冷灰中性色语义令牌，浅色模式使用 `rgba(0,0,0,0.08)` 细边框，深色模式遵循 macOS 原生面板明度阶梯，默认跟随系统深浅色并支持手动切换。
@@ -195,7 +195,7 @@ flowchart TD
 
 ### 阶段三：前端共享层与 macOS 桌面工作台界面
 - 在 `@sololab/shared-types` 与 `@sololab/ui` 中沉淀设计令牌、HostBridge 契约及消息流 / 思维链 / 工具卡片 / 权限卡片 / Diff 查看器组件；
-- 在 `apps/desktop` 中装配三栏工作台（左侧多项目与会话树、中间流式多 Agent 舞台与动态 Mode/Model/Slash 菜单 Composer、右侧权限审批与变更审查抽屉）。
+- 在 `apps/desktop` 中装配三栏工作台（左侧多项目与会话树、中间消息流承载对话、审批、文件变更和命令输出，下方为输入框，右侧保留交互终端、浏览器和画布）。
 
 ### 阶段四：CLI & ACP 环境健康中心（Doctor & Onboarding）
 - 实现四大 CLI（`agy`、`grok`、`codex`、`pi`）与自定义 ACP Agent 的健康面板；
