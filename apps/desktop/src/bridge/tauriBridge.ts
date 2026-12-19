@@ -10,6 +10,7 @@ import type {
   FileChangeRecord,
   HostBridge,
   PromptAttachment,
+  NoteReference,
   ProjectContext,
   ProjectProcess,
   AcpSessionInfo,
@@ -170,11 +171,13 @@ export const tauriBridge: HostBridge = {
     sessionId: string,
     text: string,
     attachments: PromptAttachment[] = [],
+    notes?: NoteReference[],
   ): Promise<PromptResult> {
     return invoke<PromptResult>("send_acp_prompt", {
       sessionId,
       text,
       attachments: attachments.map((a) => a.content),
+      notes,
     });
   },
 

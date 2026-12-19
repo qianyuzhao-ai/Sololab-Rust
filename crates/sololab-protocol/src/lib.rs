@@ -1,5 +1,6 @@
 pub mod acp;
 pub mod events;
+pub mod notes;
 pub mod rpc;
 
 pub use acp::*;

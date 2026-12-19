@@ -15,6 +15,7 @@ export type TimelineEntry =
       id: string;
       kind: "user";
       text: string;
+      noteIds?: string[];
       attachments?: (string | { name: string; imageUrl: string })[];
       createdAt: string;
       files?: PromptAttachment[];

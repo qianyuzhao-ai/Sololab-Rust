@@ -83,7 +83,7 @@ export function serializePrompt(editor: Editor) {
 }
 
 export function parsePrompt(editor: Editor, text: string): JSONContent {
-  if (hasMarkdown(text) && editor.markdown) {
+  if ((hasMarkdown(text) || text.includes("](#sololab-note-")) && editor.markdown) {
     return editor.markdown.parse(text);
   }
   return {

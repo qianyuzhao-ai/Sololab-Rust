@@ -397,6 +397,7 @@ export function useComposer(
         [id]: {
           ...prev,
           draft: {
+            ...prev.draft,
             text: payload.text
               ? [prev.draft.text, payload.text].filter(Boolean).join("\n\n")
               : prev.draft.text,

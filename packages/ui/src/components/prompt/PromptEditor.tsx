@@ -5,8 +5,9 @@ import {
   useLayoutEffect,
   type RefObject,
 } from "react";
-import type { AvailableCommandInfo } from "@sololab/shared-types";
-import { Command, FileCode2, Maximize2, Minimize2 } from "lucide-react";
+import type { AvailableCommandInfo, NoteSuggestion } from "@sololab/shared-types";
+import { Command, FileCode2, FileText, Maximize2, Minimize2 } from "lucide-react";
+import { matchingNotes, mentionToken, NoteMention, restoreMentions } from "./noteMention";
 import { Editor } from "@tiptap/core";
 import { StarterKit } from "@tiptap/starter-kit";
 import { Markdown } from "@tiptap/markdown";
@@ -25,9 +26,12 @@ import { ScrollShadow } from "../../ui/scroll-shadow";
 type EditorProps = {
   editor: RefObject<Editor | null>;
   text: string;
-  setText: (text: string) => void;
+  setText: (text: string, noteIds?: string[]) => void;
   commands: AvailableCommandInfo[];
   files: string[];
+  notes?: NoteSuggestion[];
+  noteIds?: string[];
+  onQueryNotes?: () => void;
   placeholder: string;
   submit: () => void;
   submitAlternate?: () => void;
@@ -40,14 +44,18 @@ export function PromptEditor({
   setText,
   commands,
   files,
+  notes,
+  noteIds,
+  onQueryNotes,
   placeholder,
   submit,
   submitAlternate,
   attach,
 }: EditorProps) {
   const host = useRef<HTMLDivElement>(null);
-  const callbacks = useRef({ setText, attach });
-  callbacks.current = { setText, attach };
+  const callbacks = useRef({ setText, attach, onQueryNotes });
+  callbacks.current = { setText, attach, onQueryNotes };
+  const dismissed = useRef<number | null>(null);
   const value = useRef(text);
   const [active, select] = useState(0);
   const [token, setToken] = useState<string>();
@@ -58,12 +66,14 @@ export function PromptEditor({
     const { $from, empty } = instance.state.selection;
     const before = $from.parent.textBetween(0, $from.parentOffset, "", "\n");
     const match =
-      before.match(/(?:^|[\s，。])(@[^\s@]*)$/u)?.[1] ??
+      mentionToken(before) ??
       ($from.start() === 1 ? before.match(/^(\/[^\s/]*)$/u)?.[1] : undefined);
+    if (!match || $from.pos - match.length !== dismissed.current) dismissed.current = null;
+    const show = empty && instance.isFocused && !instance.view.composing &&
+      !instance.isActive("codeBlock") && !instance.isActive("code") && dismissed.current == null;
+    if (show && match && !match.startsWith("/")) callbacks.current.onQueryNotes?.();
     setToken(
-      empty && !instance.view.composing && !instance.isActive("codeBlock")
-        ? match
-        : undefined,
+      show ? match : undefined,
     );
     select(0);
   }
@@ -88,6 +98,7 @@ export function PromptEditor({
         }),
         Markdown,
         InlineMarkdown,
+        NoteMention,
         TableKit.configure({ table: { renderWrapper: true } }),
       ],
       editorProps: {
@@ -98,6 +109,10 @@ export function PromptEditor({
           class: "sl-prompt-document",
         },
         handleDOMEvents: {
+          compositionstart: () => { setToken(undefined); },
+          compositionend: () => {
+            setTimeout(() => { if (!instance.isDestroyed) suggestions(instance); }, 0);
+          },
           paste: (_, event) => {
             if (
               !event.clipboardData ||
@@ -115,7 +130,11 @@ export function PromptEditor({
       },
       onUpdate: ({ editor: current }) => {
         value.current = serializePrompt(current);
-        callbacks.current.setText(value.current);
+        const ids = new Set<string>();
+        current.state.doc.descendants(node => {
+          if (node.type.name === "noteMention") ids.add(node.attrs.pageId);
+        });
+        callbacks.current.setText(value.current, ids.size ? [...ids] : undefined);
         suggestions(current);
       },
       onBlur: () => setToken(undefined),
@@ -124,7 +143,7 @@ export function PromptEditor({
     if (value.current)
       instance
         .chain()
-        .setContent(parsePrompt(instance, value.current), { emitUpdate: false })
+        .setContent(restoreMentions(parsePrompt(instance, value.current), noteIds), { emitUpdate: false })
         .setMeta("addToHistory", false)
         .run();
     const observer = new ResizeObserver(() =>
@@ -143,17 +162,37 @@ export function PromptEditor({
     if (!text) expand(false);
     if (!instance || text === value.current) return;
     value.current = text;
+    dismissed.current = null;
     setToken(undefined);
     instance
       .chain()
-      .setContent(parsePrompt(instance, text), { emitUpdate: false })
+      .setContent(restoreMentions(parsePrompt(instance, text), noteIds), { emitUpdate: false })
       .setMeta("addToHistory", false)
       .run();
-  }, [text, editor]);
+  }, [text, editor, noteIds]);
+
+  useLayoutEffect(() => {
+    const current = editor.current;
+    if (!current || !noteIds?.length || !notes || current.view.composing) return;
+    const tr = current.state.tr;
+    current.state.doc.descendants((node, pos) => {
+      if (node.type.name !== "noteMention") return;
+      const title = notes.find(note => note.pageId === node.attrs.pageId)?.title;
+      if (title && title !== node.attrs.title) tr.setNodeMarkup(pos, undefined, { ...node.attrs, title });
+    });
+    if (tr.docChanged) current.view.dispatch(tr.setMeta("addToHistory", false));
+  }, [editor, notes, noteIds]);
 
   const slash = token?.startsWith("/");
   const needle = token?.slice(1).toLowerCase();
-  const options =
+  const matches = token && !slash ? matchingNotes(notes ?? [], needle ?? "") : [];
+  const noteItems = matches.slice(0, 30).map(note => ({
+    note, label: "@" + note.title, detail: note.current ? "当前页" : note.path || "笔记",
+  }));
+  const fileItems = !slash && needle != null ? files
+    .filter(f => f.toLowerCase().includes(needle)).slice(0, 6)
+    .map(f => ({ label: "@" + f, detail: "项目文件" })) : [];
+  const options: { label: string; detail?: string | null; hint?: string | null; note?: NoteSuggestion }[] =
     !token || needle === undefined
       ? []
       : slash
@@ -169,22 +208,33 @@ export function PromptEditor({
               detail: c.description,
               hint: c.inputHint,
             }))
-        : files
-            .filter((f) => f.toLowerCase().includes(needle))
-            .slice(0, 6)
-            .map((f) => ({ label: "@" + f, detail: "项目文件", hint: null }));
+        : [...noteItems.slice(0, 3), ...fileItems, ...noteItems.slice(3)];
   const index = active % Math.max(1, options.length);
+  useLayoutEffect(() => {
+    const el = editor.current?.view.dom;
+    if (!el) return;
+    if (token) el.setAttribute("aria-controls", "prompt-options");
+    else el.removeAttribute("aria-controls");
+    if (options.length) el.setAttribute("aria-activedescendant", "suggestion-" + index);
+    else el.removeAttribute("aria-activedescendant");
+  }, [editor, token, index, options.length]);
   function choose(i: number) {
     const item = options[i];
     if (!item || !token) return;
     const current = editor.current;
     if (!current) return;
     const end = current.state.selection.from;
-    current.view.dispatch(
-      current.state.tr
-        .insertText(item.label + " ", end - token.length, end)
-        .scrollIntoView(),
-    );
+    const tr = current.state.tr;
+    if (item.note) {
+      const atom = current.schema.nodes.noteMention.create({
+        pageId: item.note.pageId, title: item.note.title,
+      });
+      tr.replaceWith(end - token.length, end, atom);
+    } else {
+      dismissed.current = end - token.length;
+      tr.insertText(item.label + " ", end - token.length, end);
+    }
+    current.view.dispatch(tr.scrollIntoView());
     current.commands.focus();
     setToken(undefined);
   }
@@ -201,6 +251,7 @@ export function PromptEditor({
     if (matchesKey("collapse", event)) {
       event.preventDefault();
       event.stopPropagation();
+      if (token) dismissed.current = current.state.selection.from - token.length;
       setToken(undefined);
       expand(false);
       return;
@@ -218,6 +269,10 @@ export function PromptEditor({
       (matchesKey("complete", event) || matchesKey("choose", event))
     ) {
       choose(index);
+    } else if (token && !slash && matchesKey("choose", event)) {
+      // An empty or still loading list should not submit an incomplete reference.
+      dismissed.current = current.state.selection.from - token.length;
+      setToken(undefined);
     } else if (
       matchesKey("send", event) ||
       matchesKey("sendAlternate", event) ||
@@ -240,27 +295,30 @@ export function PromptEditor({
       {token && (
         <div
           role="listbox"
-          aria-label={slash ? "指令" : "项目文件"}
+          id="prompt-options"
+          aria-label={slash ? "指令" : "引用笔记或项目文件"}
           className="absolute bottom-full left-0 z-(--z-dropdown) mb-2 max-h-48 w-101 max-w-full overflow-y-auto rounded-group border bg-surface-raised p-1.5 text-ui shadow-floating"
         >
-          <div className="px-2.5 py-1.5 text-caption text-content-secondary">
-            {slash ? "命令与工作流" : "引用项目路径"}
-          </div>
+          {slash && <div aria-hidden="true" className="px-2.5 py-1.5 text-caption text-content-secondary">
+            命令与工作流
+          </div>}
           {!options.length && (
-            <div className="px-2.5 py-2 text-content-secondary">
+            <div role="option" aria-disabled="true" aria-selected="false" className="px-2.5 py-2 text-content-secondary">
               没有匹配项 · {formatKeys(binding("collapse"))} 关闭
             </div>
           )}
           {options.map((o, i) => (
             <NavigationItem
-              key={o.label}
+              key={o.note?.pageId ?? o.label}
+              title={o.note ? [o.note.path, o.note.title].filter(Boolean).join(" / ") : o.label}
+              tabIndex={-1}
               role="option"
               id={"suggestion-" + i}
               aria-selected={i === index}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => choose(i)}
             >
-              {slash ? <Command size={15} /> : <FileCode2 size={15} />}
+              {slash ? <Command size={15} /> : o.note ? <FileText size={15} /> : <FileCode2 size={15} />}
               <span className="min-w-0 flex-1 truncate" title={o.label}>
                 {o.label}
               </span>

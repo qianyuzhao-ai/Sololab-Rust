@@ -1,6 +1,8 @@
 import logo from "../../src-tauri/icons/128x128@2x.png";
 import { startVoice, supportsVoice } from "../bridge/voice";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { mentionOptions } from "./notes/model";
+import type { NotesStore } from "./notes/store";
 import { isTauriRuntime, readMessageImage } from "../bridge/tauriBridge";
 import { ProjectSummary } from "./ProjectSummary";
 import { useComposer } from "./useComposer";
@@ -35,12 +37,15 @@ import type {
   ThinkingEffortLevel,
   WorkspaceProject,
   PromptAttachment,
+  NoteReference,
 } from "@sololab/shared-types";
 import type { SessionViewModel } from "../stores/workbenchStore";
 
 import type { ChatOptions } from "../stores/useChatOptions";
 
 export interface SessionStageProps {
+  notes: NotesStore;
+  onOpenNote: (id: string) => void;
   loading: boolean;
   agents: AgentHealthStatus[];
   activeWorkspace: WorkspaceProject | null;
@@ -65,6 +70,7 @@ export interface SessionStageProps {
     attachments: PromptAttachment[],
     onTarget: (id: string) => void,
     sessionId?: string,
+    notes?: NoteReference[],
   ) => Promise<boolean>;
   onCancelTurn: (sessionId?: string) => Promise<void>;
   onChangeMode: (modeId: string) => void;
@@ -88,6 +94,8 @@ export interface SessionStageProps {
 }
 
 export function SessionStage({
+  notes,
+  onOpenNote,
   loading,
   agents,
   activeWorkspace,
@@ -130,12 +138,16 @@ export function SessionStage({
     (path: string) => readMessageImage(path, sessionId),
     [sessionId],
   );
+  const library = useSyncExternalStore(notes.subscribe, notes.index);
+  const currentNote = useSyncExternalStore(notes.subscribe, () => notes.snapshot().current?.id);
+  const noteOptions = useMemo(() => mentionOptions(library?.pages ?? [], currentNote), [library, currentNote]);
   const composer = useComposer(
     activeSession,
     sessions,
     activeWorkspace,
-    (d, onTarget, targetSessionId) =>
-      onSendPrompt(d.text, d.files, onTarget, targetSessionId),
+    async (d, onTarget, targetSessionId) =>
+      onSendPrompt(d.text, d.files, onTarget, targetSessionId,
+        d.noteIds?.length ? await notes.references(d.noteIds) : undefined),
     onCancelTurn,
   );
 
@@ -360,7 +372,9 @@ export function SessionStage({
                     .join("\n") + "\n\n",
                 )
               }
-              onResend={(text, files) => onSendPrompt(text, files, () => {})}
+              onOpenNote={onOpenNote}
+              onResend={async (text, files, ids) => onSendPrompt(text, files, () => {}, activeSession.id,
+                ids?.length ? await notes.references(ids) : undefined)}
               stopped={activeSession.stopReason === "cancelled"}
             />
           )}
@@ -414,6 +428,8 @@ export function SessionStage({
                 ) : null
               }
               references={composer.context?.files}
+              notes={noteOptions}
+              onQueryNotes={() => { void notes.ensureIndex().catch(console.error); }}
               workspace={
                 draft
                   ? {

@@ -31,6 +31,7 @@ import type {
   HostBridge,
   PendingElicitationRequest,
   PromptAttachment,
+  NoteReference,
   AcpSessionInfo,
   LoadedSession,
   SessionModelsState,
@@ -45,6 +46,8 @@ import type {
 import {
   linkEditChanges,
   providerDisplayName,
+  replayedPrompt,
+  visiblePrompt,
   providerKey,
   type StreamChange,
   type StreamPermission,
@@ -88,7 +91,7 @@ export interface SessionViewModel {
   updatedAt: string;
 }
 
-export type InspectorView = "terminal" | "browser" | "canvas" | "git" | "launcher";
+export type InspectorView = "terminal" | "browser" | "canvas" | "git" | "notes" | "launcher";
 
 export interface RemoteBrowserTab {
   id: string;
@@ -175,6 +178,7 @@ type Action =
       type: "APPEND_USER_TURN";
       sessionId: string;
       text: string;
+      noteIds?: string[];
       files?: PromptAttachment[];
       attachments?: Extract<TimelineEntry, { kind: "user" }>["attachments"];
     }
@@ -199,7 +203,7 @@ type Action =
   | { type: "SET_INSPECTOR_VIEW"; view: InspectorView; browserUrl?: string }
   | { type: "BROWSER_PROBED"; probe: BrowserProbe; ready: boolean }
   | { type: "OPEN_BROWSER_IN_INSPECTOR" }
-  | { type: "OPEN_GIT_IN_INSPECTOR" }
+  | { type: "OPEN_GIT_IN_INSPECTOR" | "OPEN_NOTES_IN_INSPECTOR" }
   | { type: "SUBMIT_PERMISSION"; sessionId: string; approvalId: string; error?: string }
   | { type: "SET_ROLLBACK"; sessionId: string; changeId: string; rollback: StreamChange["rollback"] }
   | { type: "SET_BANNER_ERROR"; message: string | null }
@@ -471,7 +475,7 @@ function reduceAcpEvent(
       ) {
         timeline[timeline.length - 1] = {
           ...last,
-          text: last.text + event.text,
+          ...replayedPrompt(last.text + event.text),
           attachments: image
             ? [...(last.attachments ?? []), image]
             : last.attachments,
@@ -480,7 +484,7 @@ function reduceAcpEvent(
         timeline.push({
           id,
           kind: "user",
-          text: event.text,
+          ...replayedPrompt(event.text),
           createdAt: "",
           attachments: image ? [image] : undefined,
         });
@@ -1147,7 +1151,7 @@ function reduceWorkbench(state: WorkbenchState, action: Action): WorkbenchState 
       const createdAt = new Date().toISOString();
       const isFirstUserTurn = !s.timeline.some((t) => t.kind === "user");
       const autoTitle = isFirstUserTurn
-        ? action.text.trim().split("\n")[0].slice(0, 38) || s.title
+        ? visiblePrompt(action.text).trim().split("\n")[0].slice(0, 38) || s.title
         : s.title;
 
       return {
@@ -1166,6 +1170,7 @@ function reduceWorkbench(state: WorkbenchState, action: Action): WorkbenchState 
                 id: crypto.randomUUID(),
                 kind: "user",
                 text: action.text,
+                noteIds: action.noteIds,
                 attachments: action.attachments,
                 files: action.files,
                 createdAt,
@@ -1314,7 +1319,7 @@ function reduceWorkbench(state: WorkbenchState, action: Action): WorkbenchState 
     }
 
     case "SET_INSPECTOR_VIEW": {
-      if (action.view === "canvas" || action.view === "git") {
+      if (action.view === "canvas" || action.view === "git" || action.view === "notes") {
         const existing = state.inspectorTabs.find((tab) => tab.view === action.view);
         if (existing) return { ...state, activeInspectorTabId: existing.id };
       }
@@ -1355,8 +1360,10 @@ function reduceWorkbench(state: WorkbenchState, action: Action): WorkbenchState 
     case "OPEN_BROWSER_IN_INSPECTOR":
       return focusOrOpenBrowserInspector(state);
 
-    case "OPEN_GIT_IN_INSPECTOR": {
-      const existing = state.inspectorTabs.find((tab) => tab.view === "git");
+    case "OPEN_GIT_IN_INSPECTOR":
+    case "OPEN_NOTES_IN_INSPECTOR": {
+      const view = action.type === "OPEN_GIT_IN_INSPECTOR" ? "git" : "notes";
+      const existing = state.inspectorTabs.find((tab) => tab.view === view);
       if (existing) {
         return { ...state, inspectorOpen: true, activeInspectorTabId: existing.id };
       }
@@ -1366,7 +1373,7 @@ function reduceWorkbench(state: WorkbenchState, action: Action): WorkbenchState 
           ...state,
           inspectorOpen: true,
           inspectorTabs: state.inspectorTabs.map((t) =>
-            t.id === activeTab.id ? { id: activeTab.id, view: "git" } : t,
+            t.id === activeTab.id ? { id: activeTab.id, view } : t,
           ),
         };
       }
@@ -1374,7 +1381,7 @@ function reduceWorkbench(state: WorkbenchState, action: Action): WorkbenchState 
       return {
         ...state,
         inspectorOpen: true,
-        inspectorTabs: [...state.inspectorTabs, { id, view: "git" }],
+        inspectorTabs: [...state.inspectorTabs, { id, view }],
         activeInspectorTabId: id,
         nextInspectorTabId: id + 1,
       };
@@ -1846,6 +1853,7 @@ export function useWorkbenchController(bridge: HostBridge) {
       files: PromptAttachment[] = [],
       onTarget?: (id: string) => void,
       sessionId?: string,
+      notes?: NoteReference[],
     ) => {
       const attachments = files.map(({ name, content }) =>
         content.type === "image"
@@ -1877,7 +1885,7 @@ export function useWorkbenchController(bridge: HostBridge) {
       if (!targetSessionId) {
         const workspaceId = activeWorkspace?.id ?? null;
         const title =
-          text.split("\n")[0].slice(0, 38) ||
+          visiblePrompt(text).split("\n")[0].slice(0, 38) ||
           files[0]?.name ||
           providerDisplayName(provider);
         const position = navigation.current;
@@ -1924,12 +1932,13 @@ export function useWorkbenchController(bridge: HostBridge) {
         type: "APPEND_USER_TURN",
         sessionId: targetSessionId,
         text,
+        noteIds: notes?.map(item => item.pageId),
         files,
         attachments,
       });
 
       try {
-        await bridge.sendPrompt(targetSessionId, text, files);
+        await bridge.sendPrompt(targetSessionId, text, files, notes);
         syncProvider(provider, targetSessionId);
         return true;
       } catch (err) {
@@ -2231,6 +2240,7 @@ export function useWorkbenchController(bridge: HostBridge) {
     openBrowserTab,
     openBrowserInInspector,
     openGitInInspector: () => dispatch({ type: "OPEN_GIT_IN_INSPECTOR" }),
+    openNotesInInspector: () => dispatch({ type: "OPEN_NOTES_IN_INSPECTOR" }),
     syncBrowserTabs,
     rollbackChange,
     setInspectorOpen: (open: boolean) =>

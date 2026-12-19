@@ -1,3 +1,4 @@
+import type { NoteReference } from "./notes";
 import type {
   ActiveSessionSummary,
   PromptResult,
@@ -86,6 +87,7 @@ export interface HostBridge {
     sessionId: string,
     text: string,
     attachments?: PromptAttachment[],
+    notes?: NoteReference[],
   ): Promise<PromptResult>;
   cancelPrompt(sessionId: string): Promise<void>;
   setMode(sessionId: string, modeId: string): Promise<void>;

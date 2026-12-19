@@ -11,6 +11,9 @@
     "tauri": "tauri"
   },
   "dependencies": {
+    "@blocknote/ariakit": "0.58.0",
+    "@blocknote/core": "0.58.0",
+    "@blocknote/react": "0.58.0",
     "@sololab/shared-types": "workspace:*",
     "@sololab/ui": "workspace:*",
     "@tauri-apps/api": "^2.3.0",

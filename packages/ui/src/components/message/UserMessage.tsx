@@ -1,4 +1,6 @@
-import { useState } from "react";
+import { useMemo, useRef, useState, type ComponentProps } from "react";
+import { defaultComponents } from "streamdown";
+import { editablePrompt, editPrompt, noteAnchor, submittedPrompt, visiblePrompt } from "../prompt/noteLinks";
 import { ImageOff, Pencil } from "lucide-react";
 import { Button } from "../../ui/button";
 import { Textarea } from "../../ui/textarea";
@@ -81,18 +83,31 @@ export function UserMessage({
   entry,
   loadImage,
   onResend,
+  onOpenNote,
   disabled,
 }: {
   entry: Extract<TimelineEntry, { kind: "user" }>;
   loadImage?: (path: string) => Promise<Blob>;
-  onResend?: (text: string, files: PromptAttachment[]) => Promise<boolean>;
+  onResend?: (text: string, files: PromptAttachment[], noteIds?: string[]) => Promise<boolean>;
+  onOpenNote?: (id: string) => void;
   disabled?: boolean;
 }) {
   const imageComponents = useMessageImageComponents(loadImage);
+  const openNote = useRef(onOpenNote);
+  openNote.current = onOpenNote;
+  const components = useMemo(() => ({
+    ...imageComponents,
+    a: (props: ComponentProps<typeof defaultComponents.a>) => {
+      const id = noteAnchor.exec(props.href ?? "")?.[1];
+      if (!id || !openNote.current) return <defaultComponents.a {...props} />;
+      return <a href={props.href} className="rounded-tiny bg-tag-blue-surface px-1 text-tag-blue underline underline-offset-2"
+        onClick={e => { e.preventDefault(); openNote.current?.(id); }}>{props.children}</a>;
+    },
+  }), [imageComponents]);
   const files = entry.attachments?.filter((item) => typeof item === "string");
   const images = entry.attachments?.filter((item) => typeof item !== "string");
   const hasAttachments = Boolean(images?.length || files?.length);
-  const [edit, setEdit] = useState<string>();
+  const [edit, setEdit] = useState<ReturnType<typeof editablePrompt>>();
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   const [lightbox, setLightbox] = useState<ImageLightboxItem | null>(null);
@@ -106,7 +121,7 @@ export function UserMessage({
         /^data:image\/[\w.+-]+;base64,/i.test(item.imageUrl),
     );
   async function resend() {
-    if (!onResend || !edit?.trim() || sending || disabled) return;
+    if (!onResend || !edit?.text.trim() || sending || disabled) return;
     setSending(true);
     setError("");
     try {
@@ -121,7 +136,8 @@ export function UserMessage({
           },
         })) ??
         [];
-      if (canResend && (await onResend(edit, attachments))) setEdit(undefined);
+      const { text, ids } = submittedPrompt(edit);
+      if (canResend && (await onResend(text, attachments, ids))) setEdit(undefined);
       else setError("发送未确认，请核对会话。");
     } catch (err) {
       setError(String(err));
@@ -179,7 +195,7 @@ export function UserMessage({
                 <MessageResponse
                   isAnimating={false}
                   remarkPlugins={messageRemarkPlugins}
-                  components={imageComponents}
+                  components={components}
                 >
                   {entry.text}
                 </MessageResponse>
@@ -190,10 +206,10 @@ export function UserMessage({
               size="lg"
               autoFocus
               aria-label="编辑消息"
-              value={edit}
+              value={edit.text}
               disabled={sending}
               className="w-96 max-w-full"
-              onChange={(e) => setEdit(e.target.value)}
+              onChange={(e) => setEdit(editPrompt(edit, e.target.value, e.target.selectionStart))}
             />
           )}
           {error && (
@@ -215,7 +231,7 @@ export function UserMessage({
                     })}
                   </time>
                 )}
-                <TextActions text={entry.text} />
+                <TextActions text={visiblePrompt(entry.text)} />
                 {onResend && (
                   <Button
                     size="icon-xs"
@@ -223,7 +239,7 @@ export function UserMessage({
                     aria-label="编辑并重新发送"
                     title={canResend ? "编辑并重新发送" : "历史附件内容不可用"}
                     disabled={disabled || !canResend}
-                    onClick={() => setEdit(entry.text)}
+                    onClick={() => setEdit(editablePrompt(entry.text, entry.noteIds))}
                   >
                     <Pencil />
                   </Button>
@@ -244,7 +260,7 @@ export function UserMessage({
                 </Button>
                 <Button
                   size="xs"
-                  disabled={disabled || sending || !edit.trim()}
+                  disabled={disabled || sending || !edit.text.trim()}
                   onClick={resend}
                 >
                   重新发送

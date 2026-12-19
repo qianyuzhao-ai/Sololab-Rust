@@ -267,7 +267,7 @@ export function streamTests({ open, workspace, checkAccessibility, focused }) {
     assert.equal(await page.getByRole("group", { name: "允许执行操作？" }).count(), 0);
   });
 
-  test("the launcher keeps three tools and approvals have just one interactive copy", async (t) => {
+  test("the launcher includes global notes and approvals have just one interactive copy", async (t) => {
     const page = await chat(t);
     const request = {
       type: "permission_requested",
@@ -284,7 +284,7 @@ export function streamTests({ open, workspace, checkAccessibility, focused }) {
     await page.getByRole("button", { name: "打开右侧扩展工作台" }).click();
     const tools = page.getByRole("group", { name: "打开工具" });
     await tools.waitFor();
-    assert.deepEqual(await tools.getByRole("button").allTextContents(), ["终端", "浏览器", "画布"]);
+    assert.deepEqual(await tools.getByRole("button").allTextContents(), ["终端", "浏览器", "画布", "Git", "笔记"]);
     const approval = page.getByRole("group", { name: "允许运行命令？" });
     await approval.waitFor();
     assert.equal(await page.locator("[data-turn-id]").getByRole("group", { name: "允许运行命令？" }).count(), 1);

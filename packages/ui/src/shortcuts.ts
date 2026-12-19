@@ -5,6 +5,7 @@ export const shortcuts = {
   cancelVoice: ["语音输入", "取消听写", "Escape"],
   toggleSidebar: ["侧栏", "切换左侧栏", "Mod+BracketLeft"],
   toggleInspector: ["侧栏", "切换右侧栏", "Mod+BracketRight"],
+  captureNote: ["笔记", "快速捕获到今日笔记", "Mod+Shift+KeyJ"],
   send: ["消息编辑", "发送消息", "Enter"],
   sendAlternate: ["消息编辑", "回复中切换发送方式（打断 / 排队）", "Mod+Enter"],
   newline: ["消息编辑", "插入换行", "Shift+Enter"],
@@ -89,8 +90,14 @@ export function binding(id: Shortcut, keys = current) {
 }
 
 function variants(combo: string) {
-  return combo.startsWith("Mod+") ? ["Meta", "Control"].map(mod => combo.replace("Mod", mod)) : [combo];
+  if (!combo.startsWith("Mod+")) return [combo];
+  const parts = combo.split("+").slice(1);
+  const key = parts.pop()!;
+  // Keep keyCombo's physical modifier order on both platforms.
+  return [[...parts, "Meta", key].join("+"), ["Control", ...parts, key].join("+")];
 }
+
+const windowActions: Shortcut[] = ["find", "address", "toggleSidebar", "toggleInspector", "captureNote"];
 
 export function matchesKey(id: Shortcut, event: KeyEvent) {
   return variants(binding(id)).includes(keyCombo(event));
@@ -100,7 +107,7 @@ export function bindingProblem(id: Shortcut, combo: string, keys = current) {
   const parts = combo.split("+");
   const code = parts.at(-1)!;
   const global = id === "dictate" || id === "cancelVoice" || id === "screenshot";
-  const windowWide = id === "find" || id === "address" || id === "toggleSidebar" || id === "toggleInspector";
+  const windowWide = windowActions.includes(id);
   if (!/^(Key[A-Z]|Digit[0-9]|F([1-9]|1[0-9]|20)|Space|Enter|Tab|Home|End|Escape|Backspace|Delete|PageUp|PageDown|Arrow(Up|Down|Left|Right)|Comma|Period|Slash|Minus|Equal|Backquote|BracketLeft|BracketRight|Backslash|Semicolon|Quote)$/.test(code))
     return "暂不支持这个按键";
   const needsModifier = global || windowWide ||
@@ -116,7 +123,7 @@ export function bindingProblem(id: Shortcut, combo: string, keys = current) {
     // Enter accepts a suggestion first, otherwise sends the prompt.
     if ([id, other].every(k => k === "send" || k === "choose")) continue;
     const overlap = shortcuts[id][0] === shortcuts[other][0] ||
-      [id, other].some(k => k === "dictate" || k === "screenshot" || k === "find" || k === "address" || k === "toggleSidebar" || k === "toggleInspector");
+      [id, other].some(k => k === "dictate" || k === "screenshot" || windowActions.includes(k));
     if (overlap && variants(combo).some(v => variants(binding(other, keys)).includes(v)))
       return "与「" + shortcuts[other][1] + "」冲突";
   }

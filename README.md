@@ -9,6 +9,14 @@
 - **可视化安全网关与 Unified Diff 审查**：实时拦截 `session/request_permission` 权限请求，自动捕获文件写入快照生成 Unified Diff 并支持一键回滚。
 - **CLI & ACP 环境健康中心**：自动提取 macOS 登录 Shell `$PATH`、一键执行 `initialize` 协议握手自检、应用专属目录隔离安装 `codex-acp` / `pi-acp`（不污染全局 `npm`）。
 
+## 本地笔记
+
+在左栏点「笔记」进入独立空间。每页都能写正文、挂子页和设置标签。用 `/` 插入块，输入 `[[` 连接另一页。`⌘⇧J` 将随手记录追加到今日笔记，任务中心汇总所有页面的清单。快捷键可在设置里更改。
+
+点「在工作台打开」将同一页放到对话右侧。在消息里用 `@` 选中笔记，发送时会把该页的文本交给当前 Agent。支持 MCP 的会话还可以按需查找和编辑笔记。详见[使用和备份](docs/notes.md)与[笔记工具](docs/cli-adapters/notes-mcp.md)。
+
+`pnpm dev` 使用正式的本地 SQLite 笔记库。`pnpm dev:web` 的浏览器预览使用独立临时库，关闭开发服务器后清空。
+
 ## 本地会话
 
 SoloLab 通过各 CLI 的 ACP 接口列出、恢复和继续会话。聊天内容与历史索引由 CLI 保存。工作区目录匹配的会话显示在对应项目下，其他会话显示在「最近」。移除项目或断开连接均保留 CLI 历史。
@@ -41,6 +49,7 @@ SoloLab 通过各 CLI 的 ACP 接口列出、恢复和继续会话。聊天内�
 - `packages/ui`：浅深色主题、共享交互控件与核心会话/工具/权限/Diff UI 组件
 - `apps/desktop`：macOS 桌面工作台应用（Tauri v2 + React 19 + Vite + Tailwind v4）
 - `docs/architecture-plan.md`：详细架构设计与实施路线
+- [笔记系统](docs/notes.md)与[块编辑器调研](docs/notes-editor-research.md)记录使用方法、规划、选型和本地验证结果。
 
 ## 设计系统
 

@@ -197,23 +197,29 @@ pub struct LoadedSession {
     history: Vec<WorkbenchEvent>,
 }
 
-fn canvas_server(
+fn session_servers(
     app: AppHandle,
     id: &str,
     workspace_id: Option<String>,
     preview: bool,
-) -> Option<sololab_acp::session::SessionMcp> {
+) -> Vec<sololab_acp::session::SessionMcp> {
     if preview {
-        return None;
+        return vec![];
     }
     #[cfg(unix)]
     {
-        crate::canvas_mcp::registration(app, id.to_string(), workspace_id)
+        [
+            crate::canvas_mcp::registration(app.clone(), id.to_string(), workspace_id),
+            crate::notes::registration(app, id.to_string()),
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
     }
     #[cfg(not(unix))]
     {
         let _ = (app, id, workspace_id);
-        None
+        vec![]
     }
 }
 
@@ -259,7 +265,7 @@ pub async fn load_acp_session(
     let preview = preview.unwrap_or(false);
     let full_access =
         !preview && provider == AgentProviderId::Agy && mode_id.as_deref() == Some(AGY_FULL_ACCESS);
-    let server = canvas_server(app, &session_id, matched_workspace.map(|w| w.id), preview);
+    let server = session_servers(app, &session_id, matched_workspace.map(|w| w.id), preview);
     let request = StartSessionRequest {
         workbench_session_id: Some(session_id),
         provider: provider.clone(),
@@ -510,7 +516,7 @@ pub async fn start_acp_session(
 
     let full_access =
         !preview && provider == AgentProviderId::Agy && mode_id.as_deref() == Some(AGY_FULL_ACCESS);
-    let server = canvas_server(app, &id, workspace_id, preview);
+    let server = session_servers(app, &id, workspace_id, preview);
     let (mut summary, _) = state
         .session_manager
         .open_with_mcp(
@@ -605,11 +611,15 @@ pub async fn start_acp_session(
 #[tauri::command]
 pub async fn send_acp_prompt(
     session_id: String,
-    text: String,
+    mut text: String,
     attachments: Option<Vec<PromptContentBlock>>,
+    notes: Option<Vec<sololab_protocol::notes::NoteReference>>,
     state: State<'_, DesktopHostState>,
 ) -> Result<PromptResult, String> {
     let mut blocks = Vec::new();
+    if let Some(refs) = notes.filter(|items| !items.is_empty()) {
+        text.push_str(&crate::notes::prompt_context(refs).await?);
+    }
     if !text.trim().is_empty() {
         blocks.push(PromptContentBlock::Text { text });
     }

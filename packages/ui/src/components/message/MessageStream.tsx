@@ -30,7 +30,8 @@ export interface MessageStreamProps {
   terminals?: Record<string, TerminalLiveOutput>;
   permissions?: StreamPermission[];
   onQuote?: (text: string) => void;
-  onResend?: (text: string, files: PromptAttachment[]) => Promise<boolean>;
+  onResend?: (text: string, files: PromptAttachment[], noteIds?: string[]) => Promise<boolean>;
+  onOpenNote?: (id: string) => void;
   fileChanges?: StreamChange[];
   onRollback?: ComponentProps<typeof UnifiedDiffViewer>["onRollback"];
   onOpenUrl?: (url: string) => void;
@@ -52,6 +53,7 @@ export function MessageStream({
   permissions,
   onQuote,
   onResend,
+  onOpenNote,
   fileChanges,
   onOpenUrl,
   onOpenFileDiff,
@@ -148,6 +150,7 @@ export function MessageStream({
                     entry={e}
                     loadImage={loadImage}
                     onResend={onResend}
+                    onOpenNote={onOpenNote}
                     disabled={running}
                   />
                 );

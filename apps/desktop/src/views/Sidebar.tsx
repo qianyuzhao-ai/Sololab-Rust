@@ -18,6 +18,7 @@ import {
   FolderOpenIcon,
   FolderPlusIcon,
   GlobeIcon,
+  NotebookPenIcon,
   MoreHorizontalIcon,
   PanelLeftCloseIcon,
   PanelLeftOpenIcon,
@@ -67,6 +68,7 @@ export interface SidebarProps {
   activeSessionId: string | null;
   onStartNewChat: () => void;
   onOpenBrowser: () => void;
+  onOpenNotes: () => void;
   onPickWorkspace: () => void;
   onAddWorkspacePath: (path: string) => Promise<unknown>;
   onRequestArchiveWorkspace: (workspace: WorkspaceProject) => void;
@@ -164,6 +166,7 @@ export function Sidebar({
   activeSessionId,
   onStartNewChat,
   onOpenBrowser,
+  onOpenNotes,
   onPickWorkspace,
   onAddWorkspacePath,
   onRequestArchiveWorkspace,
@@ -570,6 +573,10 @@ export function Sidebar({
             <NavigationItem onClick={onStartNewChat} aria-current={!activeSessionId ? "page" : undefined}>
               <SquarePenIcon aria-hidden="true" />
               <span>新聊天</span>
+            </NavigationItem>
+            <NavigationItem onClick={onOpenNotes}>
+              <NotebookPenIcon aria-hidden="true" />
+              <span>笔记</span>
             </NavigationItem>
             <NavigationItem onClick={onOpenBrowser}>
               <GlobeIcon aria-hidden="true" />

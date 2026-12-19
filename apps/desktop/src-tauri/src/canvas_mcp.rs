@@ -1,11 +1,16 @@
-//! The desktop executable doubles as an MCP stdio adapter. No agent-supplied
-//! path or session ID is used to choose a canvas.
+//! Canvas handlers run in the active webview for the owning session.
 use serde_json::{json, Value};
-use std::io::{self, BufRead, Read, Write};
+pub(crate) const SERVICE: crate::mcp::Service = crate::mcp::Service {
+    name: "sololab-canvas",
+    flag: "--canvas-mcp",
+    socket: "SOLOLAB_CANVAS_SOCKET",
+    secret: "SOLOLAB_CANVAS_SECRET",
+    tools,
+};
 
-const LIMIT: u64 = 2 * 1024 * 1024;
-const SOCKET: &str = "SOLOLAB_CANVAS_SOCKET";
-const SECRET: &str = "SOLOLAB_CANVAS_SECRET";
+pub fn run_stdio() -> std::io::Result<()> {
+    crate::mcp::run_stdio(SERVICE)
+}
 
 fn tools() -> Value {
     let name = json!({"type":"string","minLength":1,"maxLength":120});
@@ -33,115 +38,10 @@ fn tools() -> Value {
     ])
 }
 
-fn tool_result(result: Result<Value, String>) -> Value {
-    let (text, error) = match result {
-        Ok(value) => (value.to_string(), false),
-        Err(message) => (message, true),
-    };
-    json!({"content":[{"type":"text","text":text}],"isError":error})
-}
-
-fn rpc(request: Value, call: impl FnOnce(&Value) -> Result<Value, String>) -> Option<Value> {
-    let id = request.get("id")?;
-    let method = request["method"].as_str().unwrap_or_default();
-    let params = &request["params"];
-    let result = match method {
-        "initialize" => {
-            let version = match params["protocolVersion"].as_str() {
-                Some(v @ ("2024-11-05" | "2025-03-26" | "2025-06-18" | "2025-11-25")) => v,
-                _ => "2025-11-25",
-            };
-            json!({"protocolVersion":version,"capabilities":{"tools":{}},
-                "serverInfo":{"name":"sololab-canvas","version":env!("CARGO_PKG_VERSION")}})
-        }
-        "ping" => json!({}),
-        "tools/list" => json!({"tools":tools()}),
-        "tools/call" if known_tool(&params["name"]) => tool_result(call(params)),
-        "tools/call" => {
-            return Some(
-                json!({"jsonrpc":"2.0","id":id,"error":{"code":-32602,"message":"Unknown canvas tool"}}),
-            )
-        }
-        _ => {
-            return Some(
-                json!({"jsonrpc":"2.0","id":id,"error":{"code":-32601,"message":"Method not found"}}),
-            )
-        }
-    };
-    Some(json!({"jsonrpc":"2.0","id":id,"result":result}))
-}
-
-fn known_tool(name: &Value) -> bool {
-    matches!(
-        name.as_str(),
-        Some("canvas_list" | "frame_read" | "frame_create" | "frame_update")
-    )
-}
-
-fn forward(params: &Value) -> Result<Value, String> {
-    use std::os::unix::net::UnixStream;
-    let socket = std::env::var_os(SOCKET).ok_or("画布会话未连接")?;
-    let secret = std::env::var(SECRET).map_err(|_| "画布会话未连接")?;
-    let mut stream = UnixStream::connect(socket).map_err(|_| "画布会话已结束")?;
-    let timeout = Some(std::time::Duration::from_secs(12));
-    stream
-        .set_read_timeout(timeout)
-        .map_err(|e| e.to_string())?;
-    stream
-        .set_write_timeout(timeout)
-        .map_err(|e| e.to_string())?;
-    writeln!(stream, "{}", json!({"secret":secret,"params":params})).map_err(|e| e.to_string())?;
-    let reply: Result<Value, String> = serde_json::from_reader(stream.take(4 * LIMIT))
-        .map_err(|_| "画布响应超时或已断开，请先读取画布确认操作结果")?;
-    reply
-}
-
-pub fn run_stdio() -> io::Result<()> {
-    let mut input = io::stdin().lock();
-    let mut out = io::stdout().lock();
-    loop {
-        let mut line = Vec::new();
-        if input
-            .by_ref()
-            .take(LIMIT + 1)
-            .read_until(b'\n', &mut line)?
-            == 0
-        {
-            return Ok(());
-        }
-        if line.len() as u64 > LIMIT {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "MCP message too large",
-            ));
-        }
-        let reply = match serde_json::from_slice(&line) {
-            Ok(request) => rpc(request, forward),
-            Err(_) => Some(
-                json!({"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"Parse error"}}),
-            ),
-        };
-        if let Some(reply) = reply {
-            writeln!(out, "{reply}")?;
-            out.flush()?;
-        }
-    }
-}
-
 use sololab_acp::session::SessionMcp;
-use std::{
-    collections::HashMap,
-    os::unix::fs::DirBuilderExt,
-    path::PathBuf,
-    sync::{Arc, Mutex},
-    time::Duration,
-};
+use std::{collections::HashMap, sync::Mutex, time::Duration};
 use tauri::{AppHandle, Emitter, Manager, State};
-use tokio::{
-    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
-    net::UnixListener,
-    sync::oneshot,
-};
+use tokio::sync::oneshot;
 use uuid::Uuid;
 
 #[derive(Default)]
@@ -208,111 +108,15 @@ async fn dispatch(
         .map_err(|_| "画布请求已取消")?
 }
 
-struct Lease {
-    dir: PathBuf,
-    task: Option<tokio::task::JoinHandle<()>>,
-}
-
-impl Drop for Lease {
-    fn drop(&mut self) {
-        if let Some(task) = self.task.take() {
-            task.abort();
-        }
-        let _ = std::fs::remove_file(self.dir.join("rpc"));
-        let _ = std::fs::remove_dir(&self.dir);
-    }
-}
-
 pub fn registration(
     app: AppHandle,
     session_id: String,
     workspace_id: Option<String>,
 ) -> Option<SessionMcp> {
-    register(move |params| {
+    crate::mcp::register(SERVICE, move |params| {
         let app = app.clone();
         let session_id = session_id.clone();
         let workspace_id = workspace_id.clone();
         async move { dispatch(&app, &session_id, &workspace_id, &params).await }
     })
-}
-
-fn register<F, Fut>(handler: F) -> Option<SessionMcp>
-where
-    F: Fn(Value) -> Fut + Send + Sync + 'static,
-    Fut: std::future::Future<Output = Result<Value, String>> + Send,
-{
-    // Use a short private path: macOS sockaddr_un has a small sun_path.
-    let dir = PathBuf::from("/tmp").join(format!("sololab-{}", Uuid::new_v4()));
-    std::fs::DirBuilder::new().mode(0o700).create(&dir).ok()?;
-    let mut lease = Lease { dir, task: None };
-    let socket = lease.dir.join("rpc");
-    let listener = UnixListener::bind(&socket).ok()?;
-    let secret = Uuid::new_v4().to_string();
-    let config = json!({"name":"sololab-canvas","command":std::env::current_exe().ok()?,
-        "args":["--canvas-mcp"],"env":[{"name":SOCKET,"value":socket},{"name":SECRET,"value":secret}]});
-    lease.task = Some(tokio::spawn(async move {
-        while let Ok((mut stream, _)) = listener.accept().await {
-            // Serial dispatch keeps commands and undo order consistent per session.
-            let serve = async {
-                let mut line = Vec::new();
-                let mut reader = BufReader::new((&mut stream).take(LIMIT + 1));
-                let read = tokio::time::timeout(
-                    Duration::from_secs(1),
-                    reader.read_until(b'\n', &mut line),
-                )
-                .await;
-                if !matches!(read, Ok(Ok(_))) || line.len() as u64 > LIMIT {
-                    return;
-                }
-                let Ok(envelope) = serde_json::from_slice::<Value>(&line) else {
-                    return;
-                };
-                if envelope["secret"] != secret || !known_tool(&envelope["params"]["name"]) {
-                    return;
-                }
-                let result = handler(envelope["params"].clone()).await;
-                if let Ok(bytes) = serde_json::to_vec(&result) {
-                    let _ = stream.write_all(&bytes).await;
-                }
-            };
-            let _ = tokio::time::timeout(Duration::from_secs(11), serve).await;
-        }
-    }));
-    Some(SessionMcp {
-        config,
-        lease: Arc::new(lease),
-    })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use tokio::net::UnixStream;
-
-    #[tokio::test]
-    async fn socket_is_private_authenticated_and_removed_with_the_session() {
-        use std::os::unix::fs::PermissionsExt;
-        let server = register(|params| async move { Ok(params["name"].clone()) }).unwrap();
-        let env = &server.config["env"];
-        let socket = PathBuf::from(env[0]["value"].as_str().unwrap());
-        let dir = socket.parent().unwrap();
-        assert_eq!(dir.metadata().unwrap().permissions().mode() & 0o077, 0);
-        for (secret, expected) in [
-            (json!("wrong"), ""),
-            (env[1]["value"].clone(), r#"{"Ok":"canvas_list"}"#),
-        ] {
-            let mut stream = UnixStream::connect(&socket).await.unwrap();
-            let envelope = json!({"secret":secret,"params":{"name":"canvas_list"}});
-            stream
-                .write_all(format!("{envelope}\n").as_bytes())
-                .await
-                .unwrap();
-            let mut reply = String::new();
-            stream.read_to_string(&mut reply).await.unwrap();
-            assert_eq!(reply, expected);
-        }
-        drop(server);
-        assert!(!socket.exists());
-        assert!(!dir.exists());
-    }
 }

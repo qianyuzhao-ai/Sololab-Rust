@@ -24,6 +24,10 @@ test("physical keys match Option characters and both primary modifier defaults",
   assert.ok(matchesKey("sendAlternate", { code: "Enter", ctrlKey: true }));
   assert.ok(!matchesKey("sendAlternate", { code: "Enter" }));
   assert.ok(!matchesKey("sendAlternate", { code: "Enter", shiftKey: true }));
+  assert.ok(matchesKey("captureNote", { code: "KeyJ", shiftKey: true, metaKey: true }));
+  assert.ok(matchesKey("captureNote", { code: "KeyJ", shiftKey: true, ctrlKey: true }));
+  assert.ok(!matchesKey("captureNote", { code: "KeyJ", metaKey: true }));
+  assert.match(bindingProblem("send", "Shift+Meta+KeyJ"), /快速捕获/);
 });
 
 test("global conflicts include aliases and previously customized actions", () => {

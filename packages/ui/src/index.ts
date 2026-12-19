@@ -32,6 +32,7 @@ export * from "./components/CliBrandLogo";
 export * from "./components/AttachmentCards";
 export * from "./components/ContextUsageRing";
 export * from "./components/PromptComposer";
+export { visiblePrompt, replayedPrompt } from "./components/prompt/noteLinks";
 export { buildModelMenu } from "./components/prompt/modelMenu";
 export * from "./components/ConversationStream";
 export * from "./components/MarkdownContent";

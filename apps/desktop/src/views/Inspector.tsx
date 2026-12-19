@@ -5,6 +5,7 @@ import {
   GlobeIcon,
   Maximize2Icon,
   Minimize2Icon,
+  NotebookPenIcon,
   PlusIcon,
   ShapesIcon,
   TerminalSquareIcon,
@@ -32,13 +33,15 @@ const views = {
   browser: { label: "浏览器", icon: GlobeIcon },
   canvas: { label: "画布", icon: ShapesIcon },
   git: { label: "Git", icon: GitBranchIcon },
+  notes: { label: "笔记", icon: NotebookPenIcon },
 };
 
-const tools = (["terminal", "browser", "canvas", "git"] as const).map((id) => ({
+const tools = (["terminal", "browser", "canvas", "git", "notes"] as const).map((id) => ({
   id, ...views[id],
 }));
 
 interface ContentProps {
+  notesHost: (element: HTMLDivElement | null) => void;
   projects: WorkspaceProject[];
   onProject: (id?: string | null) => void;
   canvasSessionId?: string;
@@ -85,7 +88,11 @@ export function Inspector({
   useLayoutEffect(() => {
     const area = pane.current?.parentElement;
     if (!area) return;
-    const measure = () => setAvailable(area.clientWidth - 380);
+    const measure = () => {
+      // Full-space notes hide the workbench. Keep its last real width so
+      // returning to the inspector doesn't reflow the document twice.
+      if (area.clientWidth) setAvailable(area.clientWidth - 380);
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(area);
@@ -286,6 +293,7 @@ export function Inspector({
 }
 
 function InspectorContent({
+  notesHost,
   projects,
   onProject,
   visible,
@@ -339,6 +347,8 @@ function InspectorContent({
             ))}
           </div>
         </div>
+      ) : tab === "notes" ? (
+        <div ref={notesHost} className="flex min-h-0 flex-1" />
       ) : tab === "canvas" ? (
         <Suspense fallback={<div className="p-4 text-caption text-content-secondary">正在打开画布…</div>}>
           <CanvasPane

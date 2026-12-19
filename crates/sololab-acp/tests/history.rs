@@ -168,7 +168,7 @@ async fn live_sessions_register_mcp_and_release_the_server_on_close() {
           printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{}}'
           read -r line
           case "$line" in
-            *'"mcpServers":[{"name":"sololab-canvas"'*) ;;
+            *'"mcpServers":[{"name":"sololab-canvas"'*'"name":"sololab-notes"'*) ;;
             *) exit 1 ;;
           esac
           printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"native"}}'
@@ -180,6 +180,10 @@ async fn live_sessions_register_mcp_and_release_the_server_on_close() {
         let weak = Arc::downgrade(&lease);
         let server = SessionMcp {
             config: serde_json::json!({"name":"sololab-canvas","command":"example","args":[],"env":[]}),
+            lease: lease.clone(),
+        };
+        let notes = SessionMcp {
+            config: serde_json::json!({"name":"sololab-notes","command":"example","args":[],"env":[]}),
             lease,
         };
         let request = StartSessionRequest {
@@ -190,7 +194,7 @@ async fn live_sessions_register_mcp_and_release_the_server_on_close() {
             auto_approve: false,
         };
         manager
-            .open_with_mcp(request, native, false, Some(server))
+            .open_with_mcp(request, native, false, [server, notes])
             .await
             .unwrap();
         assert!(weak.upgrade().is_some());

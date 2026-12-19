@@ -28,6 +28,7 @@ import type {
   SessionSpeedOption,
   ThinkingEffortLevel,
   PromptAttachment,
+  NoteSuggestion,
 } from "@sololab/shared-types";
 import { Input } from "../ui/input";
 import { Button } from "../ui/button";
@@ -40,6 +41,7 @@ import {
 } from "./prompt/ModelSelector";
 import type { Editor } from "@tiptap/core";
 import { PromptEditor } from "./prompt/PromptEditor";
+import { visiblePrompt } from "./prompt/noteLinks";
 import { binding, formatKeys, getKeys, subscribeKeys } from "../shortcuts";
 import { type Dictate, VoiceButton, useDictation } from "./prompt/VoiceButton";
 import { readAttachment } from "./prompt/attachments";
@@ -48,7 +50,7 @@ import {
   type WorkspaceControls,
 } from "./prompt/PromptWorkspace";
 
-export type PromptDraft = { text: string; files: PromptAttachment[] };
+export type PromptDraft = { text: string; files: PromptAttachment[]; noteIds?: string[] };
 export type RunningSubmitMode = "queue" | "interrupt";
 export interface PromptComposerProps {
   dictate?: Dictate;
@@ -79,6 +81,8 @@ export interface PromptComposerProps {
   onSelectSpeed?: (speed: string) => void;
   workspace?: WorkspaceControls;
   references?: string[];
+  notes?: NoteSuggestion[];
+  onQueryNotes?: () => void;
   draft: PromptDraft;
   onDraft: (draft: PromptDraft) => void;
   onSend: (draft: PromptDraft) => void;
@@ -205,8 +209,8 @@ export function PromptComposer(props: PromptComposerProps) {
     report(issues.join(" · "));
     loading(false);
   }
-  function setText(value: string) {
-    onDraft({ ...draft, text: value });
+  function setText(value: string, noteIds?: string[]) {
+    onDraft({ ...draft, text: value, noteIds });
   }
   function insert(value: string) {
     editor.current
@@ -259,7 +263,7 @@ export function PromptComposer(props: PromptComposerProps) {
           />
           <span className="shrink-0 text-content-secondary">正在打断并发送</span>
           <span className="min-w-0 flex-1 truncate text-content-primary">
-            {interruptingDraft.text || interruptingDraft.files[0]?.name}
+            {visiblePrompt(interruptingDraft.text) || interruptingDraft.files[0]?.name}
           </span>
           {onCancelInterrupt && (
             <Button
@@ -296,7 +300,7 @@ export function PromptComposer(props: PromptComposerProps) {
               className="flex items-center gap-1 p-1"
             >
               <span className="min-w-0 flex-1 truncate">
-                {item.text || item.files[0]?.name}
+                {visiblePrompt(item.text) || item.files[0]?.name}
               </span>
               {running && onInterrupt && !interruptingDraft && (
                 <Button
@@ -446,7 +450,7 @@ export function PromptComposer(props: PromptComposerProps) {
               files={files}
               busy={busy}
               remove={(file) =>
-                onDraft({ text, files: files.filter((f) => f !== file) })
+                onDraft({ ...draft, files: files.filter((f) => f !== file) })
               }
             />
           )}
@@ -473,6 +477,9 @@ export function PromptComposer(props: PromptComposerProps) {
               setText={setText}
               commands={props.availableCommands ?? []}
               files={props.references ?? []}
+              notes={props.notes}
+              noteIds={draft.noteIds}
+              onQueryNotes={props.onQueryNotes}
               submit={submit}
               submitAlternate={submitAlternate}
               attach={attach}

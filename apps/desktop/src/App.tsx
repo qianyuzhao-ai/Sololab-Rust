@@ -27,12 +27,14 @@ import { Sidebar } from "./views/Sidebar";
 import { SessionStage } from "./views/SessionStage";
 import { useCanvasBridge } from "./bridge/canvas";
 import { Inspector } from "./views/Inspector";
+import { useNotesHost } from "./views/notes/NotesHost";
 import type { GitFocusRequest } from "./views/git/GitPane";
 import { DoctorModal } from "./views/DoctorModal";
 
 export function App() {
   useCanvasBridge();
   const wb = useWorkbenchController(tauriBridge);
+  const notes = useNotesHost(wb.openNotesInInspector);
   const [menuStyle, setMenuStyle] = useState(readMenuStyle);
   const [runningSubmitMode, setRunningSubmitMode] = useState(
     readRunningSubmitMode,
@@ -78,7 +80,7 @@ export function App() {
   const toggleInspectorRef = useRef<() => void>(() => {});
   toggleInspectorRef.current = () => wb.setInspectorOpen(!wb.inspectorOpen);
   useEffect(() => {
-    if (wb.startup || settings) return;
+    if (wb.startup || settings || notes.space) return;
     function onKeyDown(event: KeyboardEvent) {
       if (
         event.isComposing ||
@@ -100,9 +102,10 @@ export function App() {
     }
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [wb.startup, settings]);
+  }, [wb.startup, settings, notes.space]);
   const [settingsNavTick, setSettingsNavTick] = useState(0);
   function openSettings(tab: SettingsTab) {
+    notes.setSpace(false);
     setSettings(tab);
     setSettingsNavTick((n) => n + 1);
   }
@@ -184,57 +187,62 @@ export function App() {
         className="sl-workbench flex h-full w-full overflow-hidden text-content-primary"
         data-sidebar-open={sidebarOpen || !!settings}
       >
-        <Sidebar
-          inspectorOpen={wb.inspectorOpen}
-          activeSessionId={wb.activeSessionId}
-          onAddWorkspacePath={openProject}
-          onCreateSession={(id) => wb.newChat(id)}
-          onRefresh={wb.refreshSessions}
-          syncing={wb.syncing}
-          syncError={wb.syncError}
-          onSettings={() => openSettings("appearance")}
-          onScreenshot={supportsScreenshot ? handleScreenshot : undefined}
-          settingsNav={
-            settings ? (
-              <SettingsSidebar
-                tab={settings}
-                onSelectTab={openSettings}
-                onBack={() => setSettings(null)}
-                agents={wb.agents}
-              />
-            ) : undefined
-          }
-          onPickWorkspace={() => void openProject()}
-          onRequestArchiveWorkspace={(ws) =>
-            setProjectDialog({ mode: "archive", workspaceId: ws.id })
-          }
-          onRequestRemoveWorkspace={(ws) =>
-            setProjectDialog({ mode: "remove", workspaceId: ws.id })
-          }
-          onSelectSession={wb.selectSession}
-          onRenameSession={setRenaming}
-          onStartNewChat={() => wb.newChat(null)}
-          onOpenBrowser={wb.openBrowserInInspector}
-          onToggleOpen={() => setSidebarOpen((v) => !v)}
-          open={sidebarOpen || !!settings}
-          sessions={wb.orderedSessions}
-          archivedSessions={wb.archivedSessions}
-          archiveBusy={wb.archiveBusy}
-          onArchive={archive}
-          workspaces={wb.workspaces}
-        />
+        <div className={notes.space ? "hidden" : "contents"} inert={notes.space}>
+          <Sidebar
+            inspectorOpen={wb.inspectorOpen}
+            activeSessionId={wb.activeSessionId}
+            onAddWorkspacePath={openProject}
+            onCreateSession={(id) => wb.newChat(id)}
+            onRefresh={wb.refreshSessions}
+            syncing={wb.syncing}
+            syncError={wb.syncError}
+            onSettings={() => openSettings("appearance")}
+            onScreenshot={supportsScreenshot ? handleScreenshot : undefined}
+            settingsNav={
+              settings ? (
+                <SettingsSidebar
+                  tab={settings}
+                  onSelectTab={openSettings}
+                  onBack={() => setSettings(null)}
+                  agents={wb.agents}
+                />
+              ) : undefined
+            }
+            onPickWorkspace={() => void openProject()}
+            onRequestArchiveWorkspace={(ws) =>
+              setProjectDialog({ mode: "archive", workspaceId: ws.id })
+            }
+            onRequestRemoveWorkspace={(ws) =>
+              setProjectDialog({ mode: "remove", workspaceId: ws.id })
+            }
+            onSelectSession={wb.selectSession}
+            onRenameSession={setRenaming}
+            onStartNewChat={() => wb.newChat(null)}
+            onOpenBrowser={wb.openBrowserInInspector}
+            onOpenNotes={() => notes.setSpace(true)}
+            onToggleOpen={() => setSidebarOpen((v) => !v)}
+            open={sidebarOpen || !!settings}
+            sessions={wb.orderedSessions}
+            archivedSessions={wb.archivedSessions}
+            archiveBusy={wb.archiveBusy}
+            onArchive={archive}
+            workspaces={wb.workspaces}
+          />
+        </div>
 
         <div
-          hidden={!!settings}
-          inert={!!settings}
+          hidden={!!settings || notes.space}
+          inert={!!settings || notes.space}
           data-inspector-open={wb.inspectorOpen}
           className={
-            settings
+            settings || notes.space
               ? "sl-workarea hidden min-w-0 flex-1"
               : "sl-workarea flex min-w-0 flex-1"
           }
         >
           <SessionStage
+            notes={notes.store}
+            onOpenNote={notes.showPane}
             loading={wb.loading}
             projects={wb.workspaces}
             onProject={selectProject}
@@ -272,9 +280,10 @@ export function App() {
           />
 
           <Inspector
+            notesHost={notes.setSideHost}
             projects={wb.workspaces}
             onProject={selectProject}
-            canvasSessionId={!settings && wb.activeSession?.live && !wb.activeSession.readOnly &&
+            canvasSessionId={!settings && !notes.space && wb.activeSession?.live && !wb.activeSession.readOnly &&
               wb.activeSession.runningTurn ? wb.activeSession.id : undefined}
             activeWorkspaceId={wb.activeWorkspaceId}
             activeWorkspaceName={wb.activeWorkspace?.name ?? null}
@@ -292,6 +301,8 @@ export function App() {
             open={wb.inspectorOpen}
           />
         </div>
+
+        {notes.content}
 
         {settings && (
           <SettingsContent

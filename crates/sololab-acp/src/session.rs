@@ -91,7 +91,7 @@ pub struct SessionMcp {
 }
 
 struct LiveSession {
-    mcp: Option<SessionMcp>,
+    mcp: Vec<SessionMcp>,
     transport: AcpTransportConfig,
     model: Mutex<Option<String>>,
     speed: Arc<Mutex<Option<SessionSpeedState>>>,
@@ -344,7 +344,7 @@ impl AcpSessionManager {
         req: StartSessionRequest,
         native_id: String,
     ) -> Result<(ActiveSessionSummary, Vec<WorkbenchEvent>), TransportError> {
-        self.open_session(req, Some(native_id), true, false, None, None)
+        self.open_session(req, Some(native_id), true, false, Vec::new(), None)
             .await
     }
 
@@ -353,10 +353,17 @@ impl AcpSessionManager {
         req: StartSessionRequest,
         native_id: Option<String>,
         full_access: bool,
-        mcp: Option<SessionMcp>,
+        mcp: impl IntoIterator<Item = SessionMcp>,
     ) -> Result<(ActiveSessionSummary, Vec<WorkbenchEvent>), TransportError> {
-        self.open_session(req, native_id, false, full_access, mcp, None)
-            .await
+        self.open_session(
+            req,
+            native_id,
+            false,
+            full_access,
+            mcp.into_iter().collect(),
+            None,
+        )
+        .await
     }
 
     async fn open_session(
@@ -365,7 +372,7 @@ impl AcpSessionManager {
         native_id: Option<String>,
         preview: bool,
         full_access: bool,
-        mcp: Option<SessionMcp>,
+        mcp: Vec<SessionMcp>,
         replacing: Option<(&Arc<LiveSession>, &str)>,
     ) -> Result<(ActiveSessionSummary, Vec<WorkbenchEvent>), TransportError> {
         let full_access = full_access && req.provider == AgentProviderId::Agy && !preview;

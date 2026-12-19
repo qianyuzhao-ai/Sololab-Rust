@@ -6,7 +6,10 @@ pub mod commands;
 #[cfg(target_os = "macos")]
 mod fullscreen;
 mod git;
+#[cfg(unix)]
+mod mcp;
 mod message_image;
+pub mod notes;
 mod project_context;
 mod project_processes;
 #[cfg(target_os = "macos")]
@@ -189,6 +192,7 @@ pub fn run() {
             set_agy_plan_preference,
             start_acp_session,
             send_acp_prompt,
+            notes::notes_request,
             canvas_files::load_project_canvas,
             canvas_files::save_project_canvas,
             project_context::project_context,

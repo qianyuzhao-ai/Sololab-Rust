@@ -7,8 +7,11 @@ license.workspace = true
 [dependencies]
 sololab-protocol.workspace = true
 anyhow.workspace = true
+base64 = "0.23"
 chrono.workspace = true
 dirs.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2 = "0.11"
 uuid.workspace = true
+rusqlite = { version = "0.37", features = ["bundled", "backup"] }

@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { chromium, webkit } from "playwright-core";
 import { createServer } from "vite";
 import { streamTests } from "./stream.mjs";
+import { notesTests } from "./notes.mjs";
 
 let server;
 let base;
@@ -138,6 +139,7 @@ for (const engine of [chromium, webkit]) {
     }
 
     streamTests({ open, workspace, checkAccessibility, focused });
+    notesTests({ open, workspace, checkAccessibility, engine });
 
     test("sidebar context menus have a name and respect the next focus target", async (t) => {
       const page = await open(t, "/", workspace);
