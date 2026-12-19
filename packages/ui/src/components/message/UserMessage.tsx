@@ -95,7 +95,8 @@ export const UserMessage = memo(function UserMessage({
   onOpenNote?: (id: string) => void;
   disabled?: boolean;
 }) {
-  const imageComponents = useMessageImageComponents(loadImage);
+  const [lightbox, setLightbox] = useState<ImageLightboxItem | null>(null);
+  const imageComponents = useMessageImageComponents(loadImage, setLightbox);
   const openNote = useRef(onOpenNote);
   openNote.current = onOpenNote;
   const components = useMemo(() => ({
@@ -124,7 +125,6 @@ export const UserMessage = memo(function UserMessage({
   const [edit, setEdit] = useState<ReturnType<typeof editablePrompt>>();
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
-  const [lightbox, setLightbox] = useState<ImageLightboxItem | null>(null);
   const formattedTime = useMemo(() => {
     const time = new Date(entry.createdAt);
     if (!Number.isFinite(+time)) return null;

@@ -1,7 +1,22 @@
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Children,
+  isValidElement,
+  memo,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { RefreshCwIcon } from "lucide-react";
 import { defaultComponents, type Components } from "streamdown";
-import { useMessageImageComponents, messageRemarkPlugins } from "./message/MessageImage";
+import { ImageLightbox, type ImageLightboxItem } from "./AttachmentCards";
+import {
+  LocalImageLinkCard,
+  messageRemarkPlugins,
+  resolveLocalImageLinkPath,
+  useMessageImageComponents,
+} from "./message/MessageImage";
 import { TextActions } from "./message/TextActions";
 import { findChange, type StreamChange } from "./message/results";
 import {
@@ -59,6 +74,7 @@ function linkInlineAddresses(node: MarkdownNode) {
 const browserPlugins = [...messageRemarkPlugins, () => linkInlineAddresses];
 
 const FILE_SCHEME_PREFIX = "streamdown://file/";
+const GALLERY_SEPARATOR_RE = /^[\s·•・,|/、，;；-]+$/;
 
 function preserveFileProtocolLinks(markdown: string): string {
   if (!markdown.includes("file://")) return markdown;
@@ -66,6 +82,45 @@ function preserveFileProtocolLinks(markdown: string): string {
     /\]\(file:\/\/([^)]+)\)/g,
     (_m, rest: string) => `](${FILE_SCHEME_PREFIX}${rest})`,
   );
+}
+
+function extractText(node: ReactNode): string {
+  if (typeof node === "string" || typeof node === "number") return String(node);
+  if (Array.isArray(node)) return node.map(extractText).join("");
+  if (isValidElement<{ children?: ReactNode }>(node)) {
+    return extractText(node.props.children);
+  }
+  return "";
+}
+
+function collectImageGalleryItems(
+  children: ReactNode,
+  hasLoadImage: boolean,
+): ReactNode[] | null {
+  const items = Children.toArray(children);
+  const visual: ReactNode[] = [];
+  for (const item of items) {
+    if (typeof item === "string") {
+      if (GALLERY_SEPARATOR_RE.test(item)) continue;
+      return null;
+    }
+    if (isValidElement<{ href?: unknown; src?: unknown }>(item)) {
+      if (typeof item.props.src === "string") {
+        visual.push(item);
+        continue;
+      }
+      if (
+        hasLoadImage &&
+        typeof item.props.href === "string" &&
+        resolveLocalImageLinkPath(item.props.href)
+      ) {
+        visual.push(item);
+        continue;
+      }
+    }
+    return null;
+  }
+  return visual.length > 0 ? visual : null;
 }
 
 export const MarkdownContent = memo(function MarkdownContent({
@@ -86,17 +141,44 @@ export const MarkdownContent = memo(function MarkdownContent({
     () => preserveFileProtocolLinks(text),
     [text],
   );
+  const [lightbox, setLightbox] = useState<ImageLightboxItem | null>(null);
 
   const changesRef = useRef(changes);
   changesRef.current = changes;
 
-  const imageComponents = useMessageImageComponents(loadImage);
+  const imageComponents = useMessageImageComponents(loadImage, setLightbox);
   const components = useMemo<Components>(
     () => ({
       ...imageComponents,
+      p: ({ children, ...rest }) => {
+        const gallery = collectImageGalleryItems(children, Boolean(loadImage));
+        if (gallery) {
+          return (
+            <div className="my-2 flex flex-wrap items-start gap-2.5">
+              {gallery}
+            </div>
+          );
+        }
+        const DefaultParagraph = defaultComponents.p;
+        if (DefaultParagraph) {
+          return <DefaultParagraph {...rest}>{children}</DefaultParagraph>;
+        }
+        return <p {...rest}>{children}</p>;
+      },
       a: ({ href, children, onClick, ...rest }) => {
         const rawHref = typeof href === "string" ? href : "";
         const DefaultAnchor = defaultComponents.a;
+        const localImage = loadImage ? resolveLocalImageLinkPath(rawHref) : undefined;
+        if (localImage && loadImage) {
+          return (
+            <LocalImageLinkCard
+              path={localImage}
+              label={extractText(children)}
+              loadImage={loadImage}
+              onPreview={setLightbox}
+            />
+          );
+        }
         if (onOpenUrl && isWebAddress(rawHref)) {
           return (
             <a href={rawHref} className="break-all text-selected-content underline decoration-content-tertiary underline-offset-2 transition-colors hover:decoration-selected-content"
@@ -131,7 +213,7 @@ export const MarkdownContent = memo(function MarkdownContent({
         );
       },
     }),
-    [onJump, imageComponents, onOpenUrl],
+    [onJump, imageComponents, loadImage, onOpenUrl],
   );
 
   return (
@@ -170,6 +252,7 @@ export const MarkdownContent = memo(function MarkdownContent({
             </MessageAction>
           </MessageActions>
         )}
+        <ImageLightbox item={lightbox} onClose={() => setLightbox(null)} />
       </MessageBody>
     </MessageRow>
   );

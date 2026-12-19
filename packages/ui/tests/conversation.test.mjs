@@ -1,4 +1,4 @@
-import { toolImages } from "../src/components/message/toolImages.ts";
+import { resolveLocalImageLinkPath, toolImages } from "../src/components/message/toolImages.ts";
 import { activityRuns, replacementInput, timelineAdapter } from "../src/components/message/adapters.ts";
 import { commandState, inlineChanges, findChange, groupResults, linkEditChanges } from "../src/components/message/results.ts";
 import assert from "node:assert/strict";
@@ -634,4 +634,20 @@ test("only hide an exact Codex question echo next to its form", () => {
   assert.deepEqual(groups([echo]), ["u", "f"]);
   assert.deepEqual(groups([echo, form], "agy"), ["u", "f", "q"]);
   assert.deepEqual(groups([{ ...echo, text: echo.text + "\n附加说明" }, form]), ["u", "f", "q"]);
+});
+
+test("resolveLocalImageLinkPath recognizes local image links and ignores web or non-image URLs", () => {
+  assert.equal(resolveLocalImageLinkPath("/tmp/plan7763.png"), "/tmp/plan7763.png");
+  assert.equal(resolveLocalImageLinkPath("file:///tmp/plan7763.png"), "/tmp/plan7763.png");
+  assert.equal(resolveLocalImageLinkPath("streamdown://file//tmp/plan7763.png"), "/tmp/plan7763.png");
+  assert.equal(
+    resolveLocalImageLinkPath("file://localhost/tmp/%E9%A2%84%E8%A7%88.WEBP?v=1"),
+    "/tmp/预览.WEBP",
+  );
+  assert.equal(resolveLocalImageLinkPath("./screenshots/after.jpg"), "./screenshots/after.jpg");
+  assert.equal(resolveLocalImageLinkPath("https://example.com/plan7763.png"), undefined);
+  assert.equal(resolveLocalImageLinkPath("//cdn.example.com/plan7763.png"), undefined);
+  assert.equal(resolveLocalImageLinkPath("/tmp/report.md"), undefined);
+  assert.equal(resolveLocalImageLinkPath("streamdown://file//project/src/App.tsx#L10"), undefined);
+  assert.equal(resolveLocalImageLinkPath("#sololab-note-1.png"), undefined);
 });

@@ -2,6 +2,24 @@ import type { ToolCallSnapshot } from "@sololab/shared-types";
 
 const imageFile = /\.(?:png|jpe?g|gif|webp|avif|icns)$/i;
 
+export function resolveLocalImageLinkPath(href: string): string | undefined {
+  const trimmed = href.trim();
+  if (!trimmed || trimmed.startsWith("#")) return undefined;
+  const stripped = trimmed.replace(
+    /^(?:streamdown:\/\/file\/|file:\/\/)(?:localhost)?(?=\/)/i,
+    "",
+  );
+  if (/^(?:\/\/|[a-z][\w+.-]*:)/i.test(stripped)) return undefined;
+  let cleaned: string;
+  try {
+    cleaned = decodeURIComponent(stripped.split(/[?#]/)[0]);
+  } catch {
+    return undefined;
+  }
+  if (!cleaned || !imageFile.test(cleaned)) return undefined;
+  return cleaned;
+}
+
 export function toolImages(tool: ToolCallSnapshot): string[] {
   if (tool.imageUrls?.length) return tool.imageUrls;
   if (tool.status !== "completed") return [];

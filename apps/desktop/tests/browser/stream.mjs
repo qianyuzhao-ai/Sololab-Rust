@@ -154,6 +154,72 @@ export function streamTests({ open, workspace, checkAccessibility, focused }) {
     assert.ok(await image.evaluate((node, previous) => node === previous, original));
   });
 
+  test("local image links in replies render inline preview cards and open the lightbox on click", async (t) => {
+    const pngBase64 = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGP4z8AARAwQCgAf7gP9i18U1AAAAABJRU5ErkJggg==";
+    const page = await open(t, "/", async (page) => {
+      await workspace(page, host);
+      await page.route("**/src/views/SessionStage.tsx*", async (route) => {
+        const res = await route.fetch();
+        const body = (await res.text()).replace(
+          /loadImage:\s*isTauriRuntime\(\)\s*\?\s*loadImage\s*:\s*(?:void 0|undefined)/,
+          "loadImage: window.mockReadImage || (isTauriRuntime() ? loadImage : void 0)",
+        );
+        await route.fulfill({ response: res, body });
+      });
+      await page.addInitScript((b64) => {
+        const raw = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+        window.mockImageRequests = [];
+        window.mockReadImage = async (path) => {
+          window.mockImageRequests.push(path);
+          if (path === "/tmp/missing.png") throw "图片不存在";
+          return new Blob([raw], { type: "image/png" });
+        };
+      }, pngBase64);
+    });
+    await page.getByRole("button", { name: "示例会话", exact: true }).click();
+    await page.waitForFunction(() => window.liveSession);
+
+    await send(page, user("预览调整效果"), {
+      type: "message_delta",
+      text: [
+        "调整后预览",
+        "",
+        "[Codex](/tmp/plan7763.png) · [Antigravity](file:///tmp/plan7764.png) · [Grok](./preview.webp)",
+        "",
+        "[失效图](/tmp/missing.png)",
+      ].join("\n"),
+    }, { type: "turn_completed", stopReason: "end_turn" });
+
+    const codexPreview = page.getByRole("button", { name: "放大预览 Codex" });
+    await codexPreview.waitFor();
+    await page.getByRole("button", { name: "放大预览 Antigravity" }).waitFor();
+    await page.getByRole("button", { name: "放大预览 Grok" }).waitFor();
+    await page.getByText("图片不存在").waitFor();
+
+    // Gallery row omits floating separator dots between preview cards.
+    assert.equal(await page.getByText("·", { exact: true }).count(), 0);
+    assert.deepEqual(
+      await page.evaluate(() => [...new Set(window.mockImageRequests)].sort()),
+      ["./preview.webp", "/tmp/missing.png", "/tmp/plan7763.png", "/tmp/plan7764.png"],
+    );
+
+    await codexPreview.click();
+    const dialog = page.getByRole("dialog");
+    await dialog.waitFor();
+    await dialog.getByRole("heading", { name: "Codex" }).waitFor();
+    await checkAccessibility(page);
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+
+    // Keyboard activation restores focus to the preview card on Escape.
+    await codexPreview.focus();
+    await codexPreview.press("Enter");
+    await dialog.waitFor();
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+    await focused(codexPreview);
+  });
+
   for (const provider of ["codex", "agy"]) {
     test(`${provider} updates one timeline plan and preserves delivered text after completion`, async (t) => {
       const page = await chat(t, { provider });
