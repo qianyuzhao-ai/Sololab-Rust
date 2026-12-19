@@ -22,8 +22,15 @@ pub struct Service {
     pub socket: &'static str,
     pub secret: &'static str,
     pub tools: fn() -> Value,
+    pub timeout_secs: u64,
 }
-fn tool_result(result: Result<Value, String>) -> Value {
+fn tool_result(name: &Value, result: Result<Value, String>) -> Value {
+    // Screenshots belong in MCP image content, never in the model's text stream.
+    if name == "browser_screenshot" {
+        if let Ok(image) = &result {
+            return json!({"content":[{"type":"image","data":image["data"],"mimeType":image["mimeType"]}],"isError":false});
+        }
+    }
     let (text, error) = match result {
         Ok(value) => (value.to_string(), false),
         Err(message) => (message, true),
@@ -50,7 +57,9 @@ fn rpc(
         }
         "ping" => json!({}),
         "tools/list" => json!({"tools":(service.tools)()}),
-        "tools/call" if service.known_tool(&params["name"]) => tool_result(call(params)),
+        "tools/call" if service.known_tool(&params["name"]) => {
+            tool_result(&params["name"], call(params))
+        }
         "tools/call" => {
             return Some(
                 json!({"jsonrpc":"2.0","id":id,"error":{"code":-32602,"message":"Unknown tool"}}),
@@ -78,7 +87,7 @@ fn forward(service: Service, params: &Value) -> Result<Value, String> {
     let socket = std::env::var_os(service.socket).ok_or("工具会话未连接")?;
     let secret = std::env::var(service.secret).map_err(|_| "工具会话未连接")?;
     let mut stream = UnixStream::connect(socket).map_err(|_| "工具会话已结束")?;
-    let timeout = Some(std::time::Duration::from_secs(12));
+    let timeout = Some(std::time::Duration::from_secs(service.timeout_secs + 1));
     stream
         .set_read_timeout(timeout)
         .map_err(|e| e.to_string())?;
@@ -178,7 +187,7 @@ where
                     let _ = stream.write_all(&bytes).await;
                 }
             };
-            let _ = tokio::time::timeout(Duration::from_secs(11), serve).await;
+            let _ = tokio::time::timeout(Duration::from_secs(service.timeout_secs), serve).await;
         }
     }));
     Some(SessionMcp {

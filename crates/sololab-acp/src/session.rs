@@ -22,7 +22,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, watch};
 use uuid::Uuid;
 
 #[derive(Debug, Clone)]
@@ -90,7 +90,24 @@ pub struct SessionMcp {
     pub lease: Arc<dyn Send + Sync>,
 }
 
+/// A dropped/cancelled prompt must also revoke pending host tools. A late return
+/// from a cancelled prompt cannot revoke a newer turn.
+struct PromptGuard<'a>(&'a watch::Sender<Option<Uuid>>, Uuid);
+
+impl Drop for PromptGuard<'_> {
+    fn drop(&mut self) {
+        self.0.send_if_modified(|turn| {
+            if *turn != Some(self.1) {
+                return false;
+            }
+            *turn = None;
+            true
+        });
+    }
+}
+
 struct LiveSession {
+    turn: watch::Sender<Option<Uuid>>,
     mcp: Vec<SessionMcp>,
     transport: AcpTransportConfig,
     model: Mutex<Option<String>>,
@@ -642,6 +659,7 @@ impl AcpSessionManager {
         }
 
         let live = Arc::new(LiveSession {
+            turn: watch::channel(None).0,
             mcp,
             transport: req.transport,
             model: Mutex::new(summary.models.as_ref().map(|m| m.current_model_id.clone())),
@@ -670,6 +688,7 @@ impl AcpSessionManager {
             return Err(TransportError::ChannelClosed);
         }
         if let Some((old, _)) = replacing {
+            old.turn.send_replace(None);
             old.process.terminate().await;
         }
 
@@ -687,12 +706,23 @@ impl AcpSessionManager {
         Ok((summary, history))
     }
 
+    /// Subscribe only while a writable session is processing a prompt.
+    /// Any change invalidates this invocation, including a subsequent prompt.
+    pub fn active_prompt(&self, id: &str) -> Option<watch::Receiver<Option<Uuid>>> {
+        let session = self.get_live_session(id).ok()?;
+        let mut receiver = session.turn.subscribe();
+        receiver.borrow_and_update().as_ref()?;
+        Some(receiver)
+    }
+
     pub async fn send_prompt(
         &self,
         workbench_session_id: &str,
         prompt: Vec<PromptContentBlock>,
     ) -> Result<PromptResult, TransportError> {
         let live = self.get_live_session(workbench_session_id)?;
+        let guard = PromptGuard(&live.turn, Uuid::new_v4());
+        live.turn.send_replace(Some(guard.1));
         let params = PromptParams {
             session_id: live.summary.acp_session_id.clone(),
             prompt,
@@ -724,6 +754,7 @@ impl AcpSessionManager {
 
     pub fn cancel_prompt(&self, workbench_session_id: &str) -> Result<(), TransportError> {
         let live = self.get_live_session(workbench_session_id)?;
+        live.turn.send_replace(None);
         // Per ACP v1 spec: cancel all waiting permission prompts and elicitations first.
         let cancelled = self.permissions.cancel_session(workbench_session_id);
         for (approval_id, outcome) in cancelled {
@@ -921,6 +952,7 @@ impl AcpSessionManager {
             .ok()
             .and_then(|mut map| map.remove(workbench_session_id));
         if let Some(live) = removed {
+            live.turn.send_replace(None);
             live.process.terminate().await;
             let _ = self.event_tx.send(WorkbenchEvent::SessionClosed {
                 session_id: workbench_session_id.to_string(),

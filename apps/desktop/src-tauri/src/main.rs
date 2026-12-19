@@ -15,5 +15,12 @@ fn main() {
         }
         return;
     }
+    #[cfg(unix)]
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--browser-mcp")) {
+        if let Err(error) = sololab_desktop_lib::run_browser_stdio() {
+            eprintln!("browser MCP: {error}");
+        }
+        return;
+    }
     sololab_desktop_lib::run()
 }

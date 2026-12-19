@@ -151,3 +151,25 @@ test("revealing an existing browser preserves the page the agent is using", () =
   assert.equal(shown.activeInspectorTabId, 2);
   assert.equal(shown.inspectorTabs.length, 3);
 });
+
+test("live MCP actions reveal only their foreground workspace, once per user dismissal", () => {
+  const event = { sessionId: "a", workspaceId: "w", phase: "started", reveal: true, tool: "browser_open" };
+  const receive = (patch = {}, state = base) => reducer(state, {
+    type: "BROWSER_ACTION", event: { ...event, ...patch },
+  });
+  for (const patch of [{ sessionId: "b" }, { workspaceId: "other" }, { phase: "failed" },
+    { phase: "completed" }, { phase: "waiting" }, { reveal: false }]) {
+    assert.equal(receive(patch), base);
+  }
+  for (const patch of [{ runningTurn: false }, { readOnly: true }, { browserRevealMuted: true }]) {
+    const state = { ...base, sessions: { a: { ...session, ...patch } } };
+    assert.equal(receive({}, state), state);
+  }
+  const opened = receive();
+  assert.equal(opened.inspectorOpen, true);
+  assert.equal(opened.inspectorTabs[0].existingOnly, true);
+  assert.equal(opened.browserProbe, undefined);
+  assert.equal(receive({}, { ...opened, browserIsolated: true, inspectorOpen: false }).inspectorOpen, false);
+  const closed = reducer(opened, { type: "SET_INSPECTOR_OPEN", open: false });
+  assert.equal(receive({}, closed).inspectorOpen, false);
+});

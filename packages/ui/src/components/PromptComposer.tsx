@@ -52,7 +52,14 @@ import {
 
 export type PromptDraft = { text: string; files: PromptAttachment[]; noteIds?: string[] };
 export type RunningSubmitMode = "queue" | "interrupt";
+export interface PromptReferenceAction {
+  label: string;
+  detail: string;
+  select: () => void;
+}
+
 export interface PromptComposerProps {
+  referenceActions?: PromptReferenceAction[];
   dictate?: Dictate;
   disabled?: boolean;
   running?: boolean;
@@ -477,6 +484,7 @@ export function PromptComposer(props: PromptComposerProps) {
               setText={setText}
               commands={props.availableCommands ?? []}
               files={props.references ?? []}
+              referenceActions={props.referenceActions}
               notes={props.notes}
               noteIds={draft.noteIds}
               onQueryNotes={props.onQueryNotes}

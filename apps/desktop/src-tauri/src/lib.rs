@@ -1,4 +1,6 @@
 mod browser;
+#[cfg(unix)]
+pub use browser::automation::run_stdio as run_browser_stdio;
 mod canvas_files;
 #[cfg(unix)]
 pub mod canvas_mcp;
@@ -167,6 +169,7 @@ pub fn run() {
             browser::browser_detach,
             browser::browser_input,
             browser::browser_command,
+            browser::automation::browser_control,
             terminal::open_terminal,
             terminal::read_terminal,
             terminal::write_terminal,

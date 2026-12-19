@@ -197,18 +197,45 @@ pub struct LoadedSession {
     history: Vec<WorkbenchEvent>,
 }
 
+fn configure_browser(
+    app: &AppHandle,
+    env: &mut HashMap<String, String>,
+    name: &str,
+    security: HashMap<String, String>,
+) {
+    use tauri::Manager;
+    sololab_env::browser::apply_managed_browser_env(env, name.to_owned(), security);
+    app.state::<crate::browser::AgentBrowserManager>()
+        .configure_pause(name, env);
+}
+
 fn session_servers(
     app: AppHandle,
     id: &str,
     workspace_id: Option<String>,
+    browser_session: String,
     preview: bool,
+    provider: &AgentProviderId,
+    env: &mut HashMap<String, String>,
 ) -> Vec<sololab_acp::session::SessionMcp> {
     if preview {
         return vec![];
     }
     #[cfg(unix)]
     {
+        let browser = crate::browser::automation::registration(
+            app.clone(),
+            id.to_owned(),
+            workspace_id.clone(),
+            browser_session,
+        );
+        if let (AgentProviderId::Pi, Some(server)) = (provider, &browser) {
+            if let Err(error) = sololab_env::browser::configure_pi_browser(env, &server.config) {
+                tracing::warn!(%error, "Cannot install Pi browser extension");
+            }
+        }
         [
+            browser,
             crate::canvas_mcp::registration(app.clone(), id.to_string(), workspace_id),
             crate::notes::registration(app, id.to_string()),
         ]
@@ -218,7 +245,7 @@ fn session_servers(
     }
     #[cfg(not(unix))]
     {
-        let _ = (app, id, workspace_id);
+        let _ = (app, id, workspace_id, browser_session, provider, env);
         vec![]
     }
 }
@@ -253,19 +280,24 @@ pub async fn load_acp_session(
         })
         .unwrap_or_default();
     let mut extra_env = HashMap::new();
-    sololab_env::browser::apply_managed_browser_env(
-        &mut extra_env,
-        sololab_env::browser::workspace_browser_session(
-            matched_workspace.as_ref().map(|w| w.root_path.as_str()),
-        ),
-        security_env,
+    let browser_session = sololab_env::browser::workspace_browser_session(
+        matched_workspace.as_ref().map(|w| w.root_path.as_str()),
     );
+    configure_browser(&app, &mut extra_env, &browser_session, security_env);
     let agent = builtin_agent(&provider)?;
-    let transport = build_transport_for_agent(&agent, Some(cwd), extra_env)?;
+    let mut transport = build_transport_for_agent(&agent, Some(cwd), extra_env)?;
     let preview = preview.unwrap_or(false);
     let full_access =
         !preview && provider == AgentProviderId::Agy && mode_id.as_deref() == Some(AGY_FULL_ACCESS);
-    let server = session_servers(app, &session_id, matched_workspace.map(|w| w.id), preview);
+    let server = session_servers(
+        app,
+        &session_id,
+        matched_workspace.map(|w| w.id),
+        browser_session,
+        preview,
+        &provider,
+        &mut transport.env,
+    );
     let request = StartSessionRequest {
         workbench_session_id: Some(session_id),
         provider: provider.clone(),
@@ -509,14 +541,22 @@ pub async fn start_acp_session(
     let browser_session = sololab_env::browser::workspace_browser_session(
         workspace_id.as_ref().map(|_| workspace_root.as_str()),
     );
-    sololab_env::browser::apply_managed_browser_env(&mut extra_env, browser_session, security_env);
+    configure_browser(&app, &mut extra_env, &browser_session, security_env);
 
-    let transport =
+    let mut transport =
         build_transport_for_agent(&agent_status, Some(workspace_root.clone()), extra_env)?;
 
     let full_access =
         !preview && provider == AgentProviderId::Agy && mode_id.as_deref() == Some(AGY_FULL_ACCESS);
-    let server = session_servers(app, &id, workspace_id, preview);
+    let server = session_servers(
+        app,
+        &id,
+        workspace_id,
+        browser_session,
+        preview,
+        &provider,
+        &mut transport.env,
+    );
     let (mut summary, _) = state
         .session_manager
         .open_with_mcp(

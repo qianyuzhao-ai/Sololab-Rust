@@ -2,7 +2,7 @@ import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PromptAttachment } from "@sololab/shared-types";
 import { X } from "lucide-react";
-import { Button, matchesKey, NativeMenuContext } from "@sololab/ui";
+import { Button, matchesKey, NativeMenuContext, type PromptReferenceAction } from "@sololab/ui";
 import {
   SettingsContent,
   SettingsSidebar,
@@ -48,6 +48,7 @@ export function App() {
     workspaceId: string;
   }>();
   const [doctorOpen, setDoctorOpen] = useState(false);
+  const [browserReferences, setBrowserReferences] = useState<PromptReferenceAction[]>([]);
   const [composerInsert, setComposerInsert] = useState<{
     seq: number;
     text?: string;
@@ -287,6 +288,7 @@ export function App() {
             onSendPrompt={wb.sendPrompt}
             onToggleInspector={() => wb.setInspectorOpen(!wb.inspectorOpen)}
             options={wb.options}
+            browserReferences={browserReferences}
             composerInsert={composerInsert}
           />
 
@@ -298,6 +300,13 @@ export function App() {
             activeWorkspaceName={wb.activeWorkspace?.name ?? null}
             gitFocusRequest={gitFocusRequest}
             gitRefreshSignal={gitRefreshSignal}
+            browserChat={{
+              sessionId: wb.activeSession?.id ?? null,
+              readOnly: !!wb.activeSession?.readOnly,
+              sessions: wb.sessions,
+              onCancel: wb.cancelTurn,
+              onReferences: setBrowserReferences,
+            }}
             onSyncBrowserTabs={wb.syncBrowserTabs}
             onNewBrowserTab={() => wb.openBrowserTab("")}
             onInsertIntoChat={handleInsertIntoChat}

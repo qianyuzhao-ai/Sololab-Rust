@@ -24,6 +24,7 @@ import {
   formatKeys,
   getKeys,
   PromptComposer,
+  type PromptReferenceAction,
   MessageStream,
   cn,
   conversationColumn,
@@ -88,6 +89,7 @@ export interface SessionStageProps {
   onOpenUrl: (url: string) => void;
   onOpenGit?: (filePath?: string) => void;
   onToggleInspector: () => void;
+  browserReferences?: PromptReferenceAction[];
   composerInsert?: {
     seq: number;
     text?: string;
@@ -130,6 +132,7 @@ export function SessionStage({
   onOpenGit,
   onToggleInspector,
   composerInsert,
+  browserReferences,
 }: SessionStageProps) {
   const summaryTrigger = useRef<HTMLButtonElement>(null);
   const [summaryOpen, setSummaryOpen] = useState(false);
@@ -454,6 +457,7 @@ export function SessionStage({
                   ) : null
                 }
                 references={composer.context?.files}
+                referenceActions={browserReferences}
                 notes={noteOptions}
                 onQueryNotes={() => { void notes.ensureIndex().catch(console.error); }}
                 workspace={

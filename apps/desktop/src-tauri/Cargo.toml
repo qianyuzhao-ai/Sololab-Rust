@@ -19,6 +19,7 @@ sololab-storage.workspace = true
 
 serde.workspace = true
 serde_json.workspace = true
+regex = "1"
 sha2 = "0.11"
 chrono.workspace = true
 uuid.workspace = true

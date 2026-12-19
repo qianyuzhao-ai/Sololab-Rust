@@ -13,6 +13,7 @@ pub const AGENT_BROWSER_PACKAGE: &str = "agent-browser";
 pub const AGENT_BROWSER_SESSION_ENV: &str = "AGENT_BROWSER_SESSION";
 pub const AGENT_BROWSER_HEADED_ENV: &str = "AGENT_BROWSER_HEADED";
 pub const AGENT_BROWSER_ARGS_ENV: &str = "AGENT_BROWSER_ARGS";
+pub const SOLOLAB_BROWSER_PAUSE_ENV: &str = "SOLOLAB_BROWSER_PAUSE";
 pub const SOLOLAB_SHIM_DIR_ENV: &str = "SOLOLAB_AGENT_BROWSER_SHIM_DIR";
 pub const DEFAULT_BROWSER_SESSION: &str = "sololab-default";
 
@@ -29,6 +30,12 @@ const HEADLESS_SHIM_SCRIPT: &str = r#"#!/bin/sh
 # Sololab headless shim for agent-browser: strips `--headed` so AI agents keep
 # rendering inside Sololab's right-sidebar browser instead of popping up desktop Chrome.
 set -eu
+
+# A workspace pause also applies to agents using the legacy shell path.
+if [ -n "${SOLOLAB_BROWSER_PAUSE:-}" ] && [ -d "$SOLOLAB_BROWSER_PAUSE" ]; then
+  echo "SoloLab browser is under user control. Wait for the user to resume and take a new snapshot." >&2
+  exit 75
+fi
 
 SHIM_DIR="${SOLOLAB_AGENT_BROWSER_SHIM_DIR:-$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)}"
 
@@ -94,21 +101,63 @@ pub fn managed_shims_dir() -> PathBuf {
 /// Writes (or updates) the headless `agent-browser` wrapper script inside `dir`.
 #[cfg(unix)]
 pub fn write_headless_browser_shim(dir: &Path) -> std::io::Result<PathBuf> {
+    write_shim(dir, "agent-browser", HEADLESS_SHIM_SCRIPT, 0o755)
+}
+
+#[cfg(unix)]
+fn write_shim(dir: &Path, name: &str, script: &str, mode: u32) -> std::io::Result<PathBuf> {
     use std::os::unix::fs::PermissionsExt;
     std::fs::create_dir_all(dir)?;
-    let path = dir.join("agent-browser");
+    let path = dir.join(name);
     let unchanged = std::fs::read_to_string(&path)
         .ok()
-        .is_some_and(|existing| existing == HEADLESS_SHIM_SCRIPT);
+        .is_some_and(|existing| existing == script);
     if !unchanged {
-        let tmp = dir.join("agent-browser.tmp");
-        std::fs::write(&tmp, HEADLESS_SHIM_SCRIPT)?;
-        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755))?;
+        let tmp = dir.join(format!("{name}.{}.tmp", uuid::Uuid::new_v4()));
+        std::fs::write(&tmp, script)?;
+        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(mode))?;
         std::fs::rename(&tmp, &path)?;
     } else {
-        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755));
+        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode));
     }
     Ok(path)
+}
+
+/// pi-acp 0.0.36 accepts ACP mcpServers but doesn't forward them to pi --mode rpc.
+/// Keep the browser registration in the child environment. The two shared files
+/// contain no session data. Respect a user-supplied Pi launcher.
+#[cfg(unix)]
+pub fn configure_pi_browser(
+    env: &mut HashMap<String, String>,
+    server: &serde_json::Value,
+) -> std::io::Result<()> {
+    if env.contains_key("PI_ACP_PI_COMMAND") || server["name"] != "sololab-browser" {
+        return Ok(());
+    }
+    let Some(dir) = env.get(SOLOLAB_SHIM_DIR_ENV).map(PathBuf::from) else {
+        return Ok(());
+    };
+    write_shim(
+        &dir,
+        "sololab-pi.mjs",
+        include_str!("pi-browser.mjs"),
+        0o600,
+    )?;
+    let command = write_shim(
+        &dir,
+        "sololab-pi",
+        r#"#!/bin/sh
+unset PI_ACP_PI_COMMAND
+exec pi --extension "$0.mjs" "$@"
+"#,
+        0o700,
+    )?;
+    env.insert(
+        "PI_ACP_PI_COMMAND".into(),
+        command.to_string_lossy().into_owned(),
+    );
+    env.insert("SOLOLAB_PI_BROWSER".into(), server.to_string());
+    Ok(())
 }
 
 #[cfg(not(unix))]
@@ -536,6 +585,55 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn pi_browser_registration_is_process_local_and_respects_custom_commands() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("sololab pi {}", uuid::Uuid::new_v4()));
+        let mut env = HashMap::from([
+            (
+                SOLOLAB_SHIM_DIR_ENV.to_owned(),
+                dir.to_string_lossy().into_owned(),
+            ),
+            ("PI_ACP_PI_COMMAND".into(), "custom-pi".into()),
+        ]);
+        let config = serde_json::json!({
+            "name":"sololab-browser", "command":"desktop", "args":["--browser-mcp"],
+            "env":[{"name":"SOLOLAB_BROWSER_SECRET","value":"fixture-secret"}]
+        });
+        configure_pi_browser(&mut env, &config).unwrap();
+        assert_eq!(env["PI_ACP_PI_COMMAND"], "custom-pi");
+        assert!(!dir.exists());
+        env.remove("PI_ACP_PI_COMMAND");
+        configure_pi_browser(&mut env, &config).unwrap();
+        assert_eq!(env["SOLOLAB_PI_BROWSER"], config.to_string());
+        for name in ["sololab-pi", "sololab-pi.mjs"] {
+            let path = dir.join(name);
+            assert_eq!(path.metadata().unwrap().permissions().mode() & 0o077, 0);
+            assert!(!std::fs::read_to_string(path)
+                .unwrap()
+                .contains("fixture-secret"));
+        }
+        let pi = dir.join("pi");
+        std::fs::write(&pi, "#!/bin/sh\nprintf '%s\\n' \"$@\"\n").unwrap();
+        std::fs::set_permissions(&pi, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let output = std::process::Command::new(&env["PI_ACP_PI_COMMAND"])
+            .envs(&env)
+            .env("PATH", &dir)
+            .args(["--mode", "rpc", "--session", "a b"])
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        assert_eq!(
+            String::from_utf8(output.stdout).unwrap(),
+            format!(
+                "--extension\n{}/sololab-pi.mjs\n--mode\nrpc\n--session\na b\n",
+                dir.display()
+            )
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn headless_shim_strips_headed_flags_and_preserves_other_args() {
         use std::os::unix::fs::PermissionsExt;
 
@@ -588,6 +686,14 @@ mod tests {
             "HEADED=0\nARG=open\nARG=https://www.youtube.com/\nARG=--text\nARG=keep --headed inside\n"
         );
 
+        let blocked = std::process::Command::new(&shim_bin)
+            .arg("tab")
+            .env("PATH", &combined_path)
+            .env(SOLOLAB_BROWSER_PAUSE_ENV, &root)
+            .output()
+            .unwrap();
+        assert_eq!(blocked.status.code(), Some(75));
+        assert!(blocked.stdout.is_empty());
         let _ = std::fs::remove_dir_all(&root);
     }
 }

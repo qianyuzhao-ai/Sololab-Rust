@@ -7,6 +7,8 @@ import {
   ArrowRightIcon,
   BotIcon,
   CameraIcon,
+  HandIcon,
+  ScanSearchIcon,
   CopyIcon,
   DownloadIcon,
   FileDownIcon,
@@ -29,6 +31,8 @@ import {
 import { Button, Chip, cn, Input, NativeSelect, Switch, Textarea } from "@sololab/ui";
 import { isTauriRuntime } from "../bridge/tauriBridge";
 import { BrowserDevDrawer, type DevDrawerTab } from "./BrowserDevDrawer";
+import { useBrowserAutomation } from "./useBrowserAutomation";
+import { useBrowserReferences } from "./BrowserReferences";
 import { useBrowser, type BrowserProps } from "./useBrowser";
 
 function Tool({
@@ -94,6 +98,9 @@ function BrowserSession(props: BrowserProps & {
     setSecDenyActions(browser.security.denyActions);
   }, [browser.security]);
   const { url, connected, connecting, env, envLoading, envReady } = browser;
+  const automation = useBrowserAutomation(props, props.privateSession ? "" : browser.sessionName, connected, browser.setNotice);
+  const refs = useBrowserReferences(props, browser, props.active && !menu && !browser.error);
+  const activeAction = automation.action ?? browser.activeAgentAction;
   const displayUrl = browser.navigationError?.url ?? (url === "about:blank" ? "" : url);
   const ready = !!displayUrl && connected && !browser.error;
   const issueCount =
@@ -139,8 +146,8 @@ function BrowserSession(props: BrowserProps & {
       ? `工作区共享 · ${props.workspaceName}`
       : "工作区共享 · 默认";
 
-  const statusTooltip = browser.activeAgentAction
-    ? `Agent 正在执行 ${browser.activeAgentAction}（点击查看操作流）`
+  const statusTooltip = activeAction
+    ? `Agent 正在执行 ${activeAction}（点击查看操作流）`
     : `${sessionScopeLabel}${browser.sessionName ? `\nAGENT_BROWSER_SESSION=${browser.sessionName}（点击复制）` : ""}`;
 
   return (
@@ -197,9 +204,9 @@ function BrowserSession(props: BrowserProps & {
             variant="ghost"
             type="button"
             title={statusTooltip}
-            aria-label={browser.activeAgentAction ? `Agent 正在执行 ${browser.activeAgentAction}` : sessionScopeLabel}
+            aria-label={activeAction ? `Agent 正在执行 ${activeAction}` : sessionScopeLabel}
             onClick={async () => {
-              if (browser.activeAgentAction) {
+              if (activeAction) {
                 setMenu(false);
                 setDrawerTab("activity");
                 setDrawerOpen(true);
@@ -214,7 +221,7 @@ function BrowserSession(props: BrowserProps & {
               }
             }}
           >
-            {browser.activeAgentAction ? (
+            {activeAction ? (
               <BotIcon className="size-3.5 animate-pulse text-status-progress" strokeWidth={1.9} />
             ) : (
               <>
@@ -269,17 +276,24 @@ function BrowserSession(props: BrowserProps & {
         </div>
 
         {envReady && (
-          <div className="flex shrink-0 items-center gap-0.5 @max-md/browser:ml-auto">
+          <div className="flex shrink-0 flex-wrap items-center gap-0.5 @max-md/browser:ml-auto">
+            {!props.privateSession && (
+              <Tool icon={HandIcon} label={automation.pause ? "交还浏览器控制权" : "接管浏览器"}
+                selected={!!automation.pause} disabled={!automation.state || automation.pending}
+                onClick={() => void automation.control(automation.pause ? "resume" : "pause")} />
+            )}
+            <Tool icon={ScanSearchIcon} label="选取网页元素" selected={refs.picking}
+              disabled={!refs.canPick || !!refs.busy} onClick={() => void refs.capture("element")} />
             <Button
               size="icon-xs"
               variant="ghost"
               type="button"
               aria-label="截图插入对话"
               title="截图插入对话（按住 Shift 截取整页）"
-              disabled={!connected || browser.capturingScreenshot}
-              onClick={(event) => void browser.captureScreenshotToChat(event.shiftKey)}
+              disabled={!refs.enabled || !!refs.busy}
+              onClick={(event) => void refs.capture("screenshot", { fullPage: event.shiftKey })}
             >
-              {browser.capturingScreenshot ? (
+              {refs.busy === "screenshot" ? (
                 <Loader2Icon className="size-3.5 animate-spin" />
               ) : (
                 <CameraIcon className="size-3.5" strokeWidth={1.8} />
@@ -292,8 +306,8 @@ function BrowserSession(props: BrowserProps & {
               type="button"
               aria-label="页面快照插入对话"
               title="抓取页面快照 (@ref) 插入对话"
-              disabled={!connected || browser.snapshotLoading}
-              onClick={() => void browser.sendSnapshotToChat()}
+              disabled={!refs.enabled || browser.snapshotLoading || !!refs.busy}
+              onClick={() => void refs.capture("snapshot")}
             >
               <ScanTextIcon className="size-3.5" strokeWidth={1.8} />
             </Button>
@@ -355,6 +369,21 @@ function BrowserSession(props: BrowserProps & {
         />
       </form>
 
+      {refs.dialog}
+      {automation.pause && (
+        <div className="flex flex-wrap items-center gap-2 border-b border-line-subtle bg-status-warning-subtle px-3 py-2">
+          <div className="min-w-32 flex-1 wrap-anywhere text-status-warning" role="status">
+            <div className="font-medium">{automation.owner ? automation.owner + " 请求你接管浏览器" : "你已接管浏览器"}</div>
+            {automation.pause.reason && <div>{automation.pause.reason}</div>}
+            <div className="text-meta">已暂停工作区内的浏览器工具和托管命令。</div>
+          </div>
+          {automation.stop && <Button variant="outline" size="xs" disabled={automation.pending}
+            onClick={() => void automation.stop?.()}>停止任务</Button>}
+          <Button size="xs" disabled={automation.pending} onClick={() => void automation.control("resume")}>
+            交还控制权
+          </Button>
+        </div>
+      )}
       {!menu && connected && browser.navigationError && (
         <div role="alert" className="flex items-center gap-2 border-b border-line-subtle px-3 py-2 text-caption">
           <span className="min-w-0 flex-1 break-words text-status-error">
@@ -701,13 +730,16 @@ function BrowserSession(props: BrowserProps & {
             className={cn(
               "block shrink-0 select-none",
               !browser.hasFrame && "opacity-0",
+              refs.picking && "cursor-crosshair",
             )}
             onContextMenu={(event) => event.preventDefault()}
-            onMouseDown={browser.handlers.onMouseDown}
-            onMouseUp={browser.handlers.onMouseUp}
-            onMouseMove={browser.handlers.onMouseMove}
+            onMouseDown={refs.picking ? event => event.preventDefault() : browser.handlers.onMouseDown}
+            onMouseUp={refs.picking ? undefined : browser.handlers.onMouseUp}
+            onMouseMove={refs.picking ? undefined : browser.handlers.onMouseMove}
+            onClick={refs.picking ? refs.pick : undefined}
             onWheel={browser.handlers.onWheel}
           />
+          {refs.hint}
 
           {!connected && !connecting ? (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-surface-base/85 p-6 text-center">
@@ -732,7 +764,8 @@ function BrowserSession(props: BrowserProps & {
           onSelectTab={setDrawerTab}
           onClose={() => setDrawerOpen(false)}
           connected={connected}
-          activities={browser.activities}
+          canReference={refs.enabled && !refs.busy}
+          activities={[...automation.entries, ...browser.activities].sort((a, b) => b.timestamp - a.timestamp)}
           consoleLogs={browser.consoleLogs}
           pageErrors={browser.pageErrors}
           snapshotText={browser.snapshotText}
@@ -760,9 +793,9 @@ function BrowserSession(props: BrowserProps & {
           }}
           onRefreshErrors={browser.refreshPageErrors}
           onClearLogs={browser.clearLogs}
-          onClearActivities={browser.clearActivities}
-          onSendSnapshotToChat={browser.sendSnapshotToChat}
-          onSendErrorsToChat={browser.sendErrorsToChat}
+          onClearActivities={() => { browser.clearActivities(); void automation.control("clear"); }}
+          onSendSnapshotToChat={() => refs.capture("snapshot")}
+          onSendErrorsToChat={errorsOnly => void refs.capture("console", { errorsOnly })}
           onRunA11y={browser.runA11yAudit}
           onRunVitals={browser.runVitalsCheck}
           onSendDiagnosticsToChat={browser.sendDiagnosticsToChat}
@@ -771,7 +804,7 @@ function BrowserSession(props: BrowserProps & {
           onAddNetworkRoute={browser.addNetworkRoute}
           onRemoveNetworkRoute={browser.removeNetworkRoute}
           onToggleHar={browser.toggleHarRecording}
-          onSendNetworkToChat={browser.sendNetworkToChat}
+          onSendNetworkToChat={filter => void refs.capture("network", { errorsOnly: false, filter })}
           onCaptureDiffBaseline={browser.captureDiffBaseline}
           onRunDiffSnapshot={browser.runDiffSnapshot}
           onRunDiffScreenshot={browser.runDiffScreenshot}

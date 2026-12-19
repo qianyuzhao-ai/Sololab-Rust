@@ -6,6 +6,7 @@ pub(crate) const SERVICE: crate::mcp::Service = crate::mcp::Service {
     socket: "SOLOLAB_CANVAS_SOCKET",
     secret: "SOLOLAB_CANVAS_SECRET",
     tools,
+    timeout_secs: 11,
 };
 
 pub fn run_stdio() -> std::io::Result<()> {

@@ -11,7 +11,7 @@ import {
   TerminalSquareIcon,
   XIcon,
 } from "lucide-react";
-import { Button, NativeSelect, SearchField, cn } from "@sololab/ui";
+import { Button, NativeSelect, SearchField, cn, providerDisplayName } from "@sololab/ui";
 import type { PromptAttachment } from "@sololab/shared-types";
 import type {
   InspectorTab,
@@ -19,6 +19,7 @@ import type {
   RemoteBrowserTab,
 } from "../stores/workbenchStore";
 import { readSearchEngine } from "../bridge/browserAddress";
+import type { BrowserChat } from "./useBrowser";
 import { BrowserPane } from "./BrowserPane";
 import type { GitFocusRequest } from "./git/GitPane";
 import { usePaneWidth } from "./usePaneWidth";
@@ -41,6 +42,7 @@ const tools = (["terminal", "browser", "canvas", "git", "notes"] as const).map((
 }));
 
 interface ContentProps {
+  browserChat: BrowserChat;
   notesHost: (element: HTMLDivElement | null) => void;
   canvasSessionId?: string;
   activeWorkspaceId: string | null;
@@ -114,6 +116,7 @@ export function Inspector({
 
   const activeRef = useRef<HTMLDivElement>(null);
   const closeRemoteTabRef = useRef<((browserTabId: string) => void) | null>(null);
+  const [owners, setOwners] = useState<Record<string, string>>({});
   const browserTabs = tabs.filter((t) => t.view === "browser");
   const activeTab = tabs.find((t) => t.id === activeTabId) ?? null;
   const isBrowserActive = open && activeTab?.view === "browser";
@@ -160,7 +163,9 @@ export function Inspector({
               if (overflow && !event.deltaX) event.currentTarget.scrollLeft += event.deltaY;
             }}
           >
-            {tabs.map(({ id, view, terminalNumber, browserTitle }) => {
+            {tabs.map(({ id, view, terminalNumber, browserTitle, browserTabId }) => {
+              const session = browserTabId ? content.browserChat.sessions[owners[browserTabId]] : undefined;
+              const owner = session?.live ? providerDisplayName(session.provider) : null;
               const active = id === activeTabId;
               const { label: title, icon: Icon } = views[view];
               const label = terminalNumber ? `${title} ${terminalNumber}` : browserTitle || title;
@@ -178,7 +183,7 @@ export function Inspector({
                   <Button
                     variant="ghost"
                     size="xs"
-                    title={label}
+                    title={owner ? [label, owner, session?.title].filter(Boolean).join(" · ") : label}
                     aria-pressed={active}
                     onClick={() => onSelectTab(id)}
                     type="button"
@@ -190,6 +195,7 @@ export function Inspector({
                       />
                     )}
                     <span className="max-w-36 truncate">{label}</span>
+                    {owner && <span className="max-w-20 truncate text-meta text-content-tertiary">{owner}</span>}
                   </Button>
                   <Button
                     variant="ghost"
@@ -274,6 +280,8 @@ export function Inspector({
           )}
         >
           <BrowserPane
+            chat={content.browserChat}
+            onOwners={setOwners}
             active={isBrowserActive}
             activeTab={activeTab?.view === "browser" ? activeTab : null}
             browserTabCount={browserTabs.length}

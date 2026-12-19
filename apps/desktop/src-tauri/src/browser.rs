@@ -4,6 +4,9 @@
 //! each session's loopback WebSocket stream (without an `Origin` header, as required
 //! by `agent-browser`'s loopback origin guard) to the frontend via Tauri Channels.
 
+pub mod automation;
+mod context;
+
 use crate::commands::DesktopHostState;
 use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
@@ -30,6 +33,7 @@ const CLI_TIMEOUT: Duration = Duration::from_secs(25);
 
 #[derive(Default)]
 pub struct AgentBrowserManager {
+    automation: Mutex<HashMap<String, std::sync::Arc<automation::Workspace>>>,
     streams: Mutex<HashMap<String, StreamHandle>>,
     managed_sessions: Mutex<HashSet<String>>,
     recordings: Mutex<HashMap<String, PathBuf>>,
@@ -162,6 +166,8 @@ pub struct ViewportSpec {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct BrowserTabInfo {
+    #[serde(default, skip_serializing)]
+    target_id: Option<String>,
     pub id: String,
     pub label: Option<String>,
     pub url: String,
@@ -222,6 +228,7 @@ pub struct BrowserNetworkRequest {
     pub url: String,
     pub method: String,
     pub status: Option<u16>,
+    pub error: Option<String>,
     pub resource_type: String,
     pub duration_ms: Option<u64>,
 }
@@ -273,6 +280,8 @@ pub struct BrowserAttachResult {
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BrowserCommandResult {
+    pub element: Option<Value>,
+    pub diagnostics: Option<Value>,
     pub url: Option<String>,
     pub title: Option<String>,
     pub tabs: Option<Vec<BrowserTabInfo>>,
@@ -541,6 +550,7 @@ pub enum BrowserCommand {
     Snapshot {
         interactive: bool,
         compact: bool,
+        page: Option<context::Page>,
     },
     Highlight {
         selector: String,
@@ -549,8 +559,18 @@ pub enum BrowserCommand {
         clear: bool,
     },
     ClearConsole,
+    InspectElement {
+        point: Option<context::Point>,
+        page: context::Page,
+    },
+    Diagnostics {
+        source: context::Source,
+        errors_only: bool,
+        filter: Option<String>,
+    },
     Screenshot {
         full_page: bool,
+        page: Option<context::Page>,
     },
     RecordStart,
     RecordStop,
@@ -765,6 +785,10 @@ fn parse_tab_list(value: &Value) -> Vec<BrowserTabInfo> {
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
             BrowserTabInfo {
+                target_id: item["targetId"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned),
                 id,
                 label,
                 url,
@@ -826,7 +850,10 @@ fn parse_ws_event(text: &str) -> Option<BrowserStreamEvent> {
                 .and_then(Value::as_str)
                 .unwrap_or("")
                 .to_string(),
-            params: value.get("params").cloned().unwrap_or(Value::Null),
+            params: match value["action"].as_str() {
+                Some("fill" | "type" | "keyboard" | "eval") => Value::Null,
+                _ => value.get("params").cloned().unwrap_or(Value::Null),
+            },
             timestamp: value.get("timestamp").and_then(Value::as_u64).unwrap_or(0),
         }),
         "result" => Some(BrowserStreamEvent::Result {
@@ -1005,6 +1032,9 @@ async fn fetch_session_info(
         .await
         .map(|value| parse_tab_list(&value))
         .unwrap_or_default();
+    if !tabs.is_empty() {
+        manager.workspace(session_name).sync_tabs(&tabs);
+    }
     let (url, title) = tabs
         .iter()
         .find(|tab| tab.active)
@@ -1112,6 +1142,8 @@ pub async fn browser_attach(
     require_session_name(&session_name)?;
     manager.sync_security_env(&state);
 
+    let workspace = manager.workspace(&session_name);
+    let _lock = workspace.serial.lock().await;
     // Each attach attempt has its own ID, including retries for the same UI pane.
     if let Some(prev) = manager.streams.lock().unwrap().remove(&tab_id) {
         prev.abort();
@@ -1333,6 +1365,47 @@ fn encode_base64(input: &[u8]) -> String {
         }
     }
     out
+}
+
+async fn screenshot(
+    manager: &AgentBrowserManager,
+    session: &str,
+    full_page: bool,
+    limit: Option<u64>,
+) -> Result<BrowserScreenshotPayload, String> {
+    struct Capture(PathBuf);
+    impl Drop for Capture {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.0);
+        }
+    }
+    let path =
+        Capture(std::env::temp_dir().join(format!("sololab-browser-{}.png", uuid::Uuid::new_v4())));
+    let mut args = vec!["screenshot"];
+    if full_page {
+        args.push("--full");
+    }
+    let file = path.0.to_string_lossy();
+    args.push(&file);
+    run_cli_json(manager, session, &args).await?;
+    if let Some(limit) = limit {
+        let size = tokio::fs::metadata(&path.0)
+            .await
+            .map_err(|e| e.to_string())?
+            .len();
+        if size > limit {
+            return Err("截图过大，请缩小浏览器视口后重试".into());
+        }
+    }
+    let bytes = tokio::fs::read(&path.0)
+        .await
+        .map_err(|e| format!("读取截图文件失败: {e}"))?;
+    Ok(BrowserScreenshotPayload {
+        data: encode_base64(&bytes),
+        mime_type: "image/png".into(),
+        size: bytes.len(),
+        file_name: format!("browser-{}.png", chrono::Local::now().format("%H%M%S")),
+    })
 }
 
 fn parse_snapshot_text(value: &Value) -> String {
@@ -1603,6 +1676,10 @@ fn parse_network_requests(value: &Value) -> Vec<BrowserNetworkRequest> {
                 .or_else(|| item.get("duration"))
                 .and_then(Value::as_u64);
             BrowserNetworkRequest {
+                error: item["error"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned),
                 id,
                 url,
                 method,
@@ -1704,6 +1781,9 @@ pub async fn browser_command(
 ) -> Result<BrowserCommandResult, String> {
     require_session_name(&session_name)?;
     manager.sync_security_env(&state);
+    // Keep UI tab changes out of MCP's switch-and-act critical section.
+    let workspace = manager.workspace(&session_name);
+    let _lock = workspace.serial.lock().await;
     match command {
         BrowserCommand::Navigate { url } => {
             if !allowed(&url) {
@@ -1768,8 +1848,10 @@ pub async fn browser_command(
         }
         BrowserCommand::ListTabs => {
             let value = run_cli_json(&manager, &session_name, &["tab"]).await?;
+            let tabs = parse_tab_list(&value);
+            workspace.sync_tabs(&tabs);
             Ok(BrowserCommandResult {
-                tabs: Some(parse_tab_list(&value)),
+                tabs: Some(tabs),
                 ..Default::default()
             })
         }
@@ -1826,6 +1908,7 @@ pub async fn browser_command(
             if tabs.is_empty() {
                 tabs = parse_tab_list(&run_cli_json(&manager, &session_name, &["tab"]).await?);
             }
+            workspace.sync_tabs(&tabs);
             let active = tabs.iter().find(|tab| tab.active);
             Ok(BrowserCommandResult {
                 url: active.map(|tab| tab.url.clone()),
@@ -1867,6 +1950,7 @@ pub async fn browser_command(
             manager.har_sessions.lock().unwrap().remove(&session_name);
             manager.detach_streams_for_session(&session_name);
             manager.untrack_session(&session_name);
+            workspace.reset();
             Ok(BrowserCommandResult {
                 notice: Some("已停止当前浏览器会话".into()),
                 recording: Some(BrowserRecordingState {
@@ -1882,6 +1966,7 @@ pub async fn browser_command(
         BrowserCommand::Snapshot {
             interactive,
             compact,
+            page,
         } => {
             let mut args = vec!["snapshot"];
             if interactive {
@@ -1890,7 +1975,13 @@ pub async fn browser_command(
             if compact {
                 args.push("-c");
             }
-            let val = run_cli_json(&manager, &session_name, &args).await?;
+            let val = context::on_page(
+                &manager,
+                &session_name,
+                page.as_ref(),
+                run_cli_json(&manager, &session_name, &args),
+            )
+            .await?;
             Ok(BrowserCommandResult {
                 snapshot: Some(parse_snapshot_text(&val)),
                 ..Default::default()
@@ -1927,32 +2018,40 @@ pub async fn browser_command(
             run_cli_json(&manager, &session_name, &["console", "--clear"]).await?;
             Ok(BrowserCommandResult::default())
         }
-        BrowserCommand::Screenshot { full_page } => {
-            let tmp_path =
-                std::env::temp_dir().join(format!("sololab-browser-{}.png", uuid::Uuid::new_v4()));
-            let tmp_str = tmp_path.to_string_lossy().into_owned();
-            let args: Vec<&str> = if full_page {
-                vec!["screenshot", "--full", &tmp_str]
-            } else {
-                vec!["screenshot", &tmp_str]
-            };
-            let run_res = run_cli_json(&manager, &session_name, &args).await;
-            if let Err(err) = run_res {
-                let _ = tokio::fs::remove_file(&tmp_path).await;
-                return Err(err);
-            }
-            let bytes = tokio::fs::read(&tmp_path)
-                .await
-                .map_err(|e| format!("读取截图文件失败: {e}"))?;
-            let _ = tokio::fs::remove_file(&tmp_path).await;
-            let file_name = format!("browser-{}.png", chrono::Local::now().format("%H%M%S"));
+        BrowserCommand::Screenshot { full_page, page } => Ok(BrowserCommandResult {
+            screenshot: Some(
+                context::on_page(
+                    &manager,
+                    &session_name,
+                    page.as_ref(),
+                    screenshot(&manager, &session_name, full_page, None),
+                )
+                .await?,
+            ),
+            ..Default::default()
+        }),
+        BrowserCommand::InspectElement { point, page } => {
+            let element = context::inspect(&manager, &session_name, point, &page).await?;
             Ok(BrowserCommandResult {
-                screenshot: Some(BrowserScreenshotPayload {
-                    data: encode_base64(&bytes),
-                    mime_type: "image/png".into(),
-                    size: bytes.len(),
-                    file_name,
-                }),
+                element: Some(element),
+                ..Default::default()
+            })
+        }
+        BrowserCommand::Diagnostics {
+            source,
+            errors_only,
+            filter,
+        } => {
+            let diagnostics = context::diagnostics(
+                &manager,
+                &session_name,
+                source,
+                errors_only,
+                filter.as_deref(),
+            )
+            .await?;
+            Ok(BrowserCommandResult {
+                diagnostics: Some(diagnostics),
                 ..Default::default()
             })
         }
@@ -2408,7 +2507,10 @@ mod tests {
         .unwrap();
         assert!(matches!(
             parsed_cmd,
-            BrowserCommand::Screenshot { full_page: true }
+            BrowserCommand::Screenshot {
+                full_page: true,
+                page: None
+            }
         ));
 
         let parsed_route: BrowserCommand = serde_json::from_value(json!({

@@ -2,7 +2,7 @@
 
 桌面端实现见 [正式对话时间线与 Codex、agy 的适配规则](timeline.md)。
 
-会话附加工具见[笔记 MCP 和消息引用](notes-mcp.md)与[画布 MCP](canvas-mcp.md)。
+会话附加工具见[浏览器 MCP 与网页引用](browser-mcp.md)、[笔记 MCP 和消息引用](notes-mcp.md)和[画布 MCP](canvas-mcp.md)。
 
 ## 本地历史与续聊
 

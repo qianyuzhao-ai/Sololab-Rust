@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIcon,
   AlertTriangleIcon,
@@ -51,6 +51,7 @@ interface BrowserDevDrawerProps {
   onSelectTab: (tab: DevDrawerTab) => void;
   onClose: () => void;
   connected: boolean;
+  canReference: boolean;
   activities: BrowserActivityEntry[];
   consoleLogs: BrowserConsoleEntry[];
   pageErrors: string[];
@@ -76,7 +77,7 @@ interface BrowserDevDrawerProps {
   onClearLogs: () => Promise<void>;
   onClearActivities: () => void;
   onSendSnapshotToChat: () => Promise<void>;
-  onSendErrorsToChat: () => void;
+  onSendErrorsToChat: (errorsOnly: boolean) => void;
   onRunA11y: () => Promise<void>;
   onRunVitals: () => Promise<void>;
   onSendDiagnosticsToChat: () => void;
@@ -91,7 +92,7 @@ interface BrowserDevDrawerProps {
   }) => Promise<boolean>;
   onRemoveNetworkRoute: (urlPattern?: string) => Promise<void>;
   onToggleHar: () => Promise<void>;
-  onSendNetworkToChat: () => void;
+  onSendNetworkToChat: (filter: string) => void;
   onCaptureDiffBaseline: () => Promise<void>;
   onRunDiffSnapshot: () => Promise<void>;
   onRunDiffScreenshot: () => Promise<void>;
@@ -169,6 +170,7 @@ export function BrowserDevDrawer({
   onSelectTab,
   onClose,
   connected,
+  canReference,
   activities,
   consoleLogs,
   pageErrors,
@@ -218,8 +220,13 @@ export function BrowserDevDrawer({
   const [routeResourceType, setRouteResourceType] = useState("");
   const [routeAllowOrigin, setRouteAllowOrigin] = useState("");
 
+  // An empty response is a valid result. Avoid retrying continuously when the
+  // browser has no requests, the filter misses or a snapshot is unavailable.
+  const requested = useRef<DevDrawerTab | null>(null);
   useEffect(() => {
-    if (!connected) return;
+    if (!connected) { requested.current = null; return; }
+    if (requested.current === tab) return;
+    requested.current = tab;
     if (tab === "console") {
       void onRefreshErrors();
     } else if (tab === "snapshot" && !snapshotText && !snapshotLoading) {
@@ -404,11 +411,11 @@ export function BrowserDevDrawer({
                     size="xs"
                     variant="secondary"
                     type="button"
-                    disabled={!errorCount}
-                    onClick={onSendErrorsToChat}
+                    disabled={!canReference}
+                    onClick={() => onSendErrorsToChat(consoleFilter === "errors")}
                   >
                     <SendIcon className="size-3" />
-                    发给 Agent 排查
+                    引用日志
                   </Button>
                   <Button
                     size="icon-xs"
@@ -498,11 +505,11 @@ export function BrowserDevDrawer({
                     size="xs"
                     variant="secondary"
                     type="button"
-                    disabled={!connected || snapshotLoading}
+                    disabled={!canReference || snapshotLoading}
                     onClick={() => void onSendSnapshotToChat()}
                   >
                     <SendIcon className="size-3" />
-                    发到对话
+                    引用快照
                   </Button>
                   <Button
                     size="icon-xs"
@@ -623,11 +630,11 @@ export function BrowserDevDrawer({
                   <Button
                     size="icon-xs"
                     variant="ghost"
-                    aria-label="发送请求日志给 Agent"
+                    aria-label="引用请求日志"
                     type="button"
-                    disabled={!networkRequests.length}
-                    title="发送请求日志给 Agent"
-                    onClick={onSendNetworkToChat}
+                    disabled={!canReference}
+                    title="引用请求日志"
+                    onClick={() => onSendNetworkToChat(netFilter)}
                   >
                     <SendIcon className="size-3" />
                   </Button>
@@ -777,8 +784,8 @@ export function BrowserDevDrawer({
                         <span className="w-10 shrink-0 font-semibold text-content-secondary">
                           {req.method}
                         </span>
-                        <span className={cn("w-8 shrink-0 tabular-nums", statusTone(req.status))}>
-                          {req.status ?? "…"}
+                        <span title={req.error ?? undefined} className={cn("w-8 shrink-0 tabular-nums", req.error ? "text-status-error" : statusTone(req.status))}>
+                          {req.error ? "失败" : req.status ?? "…"}
                         </span>
                         <span className="w-12 shrink-0 truncate text-micro text-content-tertiary">
                           {req.resourceType}

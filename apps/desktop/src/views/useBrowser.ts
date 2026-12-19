@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { PromptAttachment } from "@sololab/shared-types";
-import type { InspectorTab, RemoteBrowserTab } from "../stores/workbenchStore";
+import type { PromptReferenceAction } from "@sololab/ui";
+import type { InspectorTab, RemoteBrowserTab, SessionViewModel } from "../stores/workbenchStore";
 import {
   attachBrowserStream,
   type BrowserInput,
@@ -30,7 +31,17 @@ import { browserAddress } from "../bridge/browserAddress";
 import { mergeTitles, newPopup, placeholderTitle, type PopupIntent } from "./browserSync";
 import { isTauriRuntime } from "../bridge/tauriBridge";
 
+export interface BrowserChat {
+  sessionId: string | null;
+  readOnly: boolean;
+  sessions: Record<string, SessionViewModel>;
+  onCancel: (id: string) => Promise<void>;
+  onReferences: (actions: PromptReferenceAction[]) => void;
+}
+
 export interface BrowserProps {
+  chat: BrowserChat;
+  onOwners: (owners: Record<string, string>) => void;
   active: boolean;
   activeTab: InspectorTab | null;
   browserTabCount: number;
@@ -193,7 +204,6 @@ export function useBrowser(
     path: null,
   });
   const [recordingBusy, setRecordingBusy] = useState(false);
-  const [capturingScreenshot, setCapturingScreenshot] = useState(false);
   const [a11yReport, setA11yReport] = useState<BrowserA11yReport | null>(null);
   const [vitalsReport, setVitalsReport] = useState<BrowserVitalsReport | null>(null);
   const [auditLoading, setAuditLoading] = useState(false);
@@ -533,7 +543,7 @@ export function useBrowser(
               {
                 id: event.id || `cmd-${event.timestamp}-${prev.length}`,
                 action: event.action,
-                params: event.params,
+                params: ["fill", "type", "keyboard", "eval"].includes(event.action) ? null : event.params,
                 status: "running" as const,
                 timestamp: event.timestamp || Date.now(),
               },
@@ -895,89 +905,6 @@ export function useBrowser(
     setActivities([]);
   }, []);
 
-  const captureScreenshotToChat = useCallback(
-    async (fullPage = false) => {
-      if (!sessionName || !connected || capturingScreenshot) return;
-      setCapturingScreenshot(true);
-      try {
-        const res = await runBrowserCommand(sessionName, {
-          type: "screenshot",
-          fullPage,
-        });
-        if (!res.screenshot) {
-          setNotice("未能获取网页截图");
-          return;
-        }
-        onInsertIntoChat({
-          attachments: [
-            {
-              name: res.screenshot.fileName,
-              size: res.screenshot.size,
-              content: {
-                type: "image",
-                data: res.screenshot.data,
-                mimeType: res.screenshot.mimeType,
-              },
-            },
-          ],
-        });
-        setNotice("已将网页截图插入对话输入框");
-      } catch (reason) {
-        setNotice(String(reason));
-      } finally {
-        setCapturingScreenshot(false);
-      }
-    },
-    [capturingScreenshot, connected, onInsertIntoChat, sessionName],
-  );
-
-  const sendSnapshotToChat = useCallback(async () => {
-    if (!sessionName || !connected) return;
-    const text = snapshotText.trim() || (await captureSnapshot(snapshotInteractive)).trim();
-    if (!text) {
-      setNotice("当前页面暂无可发送的快照内容");
-      return;
-    }
-    const header = url && url !== "about:blank" ? `# Page Snapshot (${url})\n\n` : "# Page Snapshot\n\n";
-    const body = header + text;
-    onInsertIntoChat({
-      attachments: [
-        {
-          name: "browser-snapshot.txt",
-          size: new Blob([body]).size,
-          content: { type: "text", text: body },
-        },
-      ],
-    });
-    setNotice("已将页面快照插入对话输入框");
-  }, [captureSnapshot, connected, onInsertIntoChat, sessionName, snapshotInteractive, snapshotText, url]);
-
-  const sendErrorsToChat = useCallback(() => {
-    const errorLogs = consoleLogs
-      .filter((entry) => entry.level === "error" || entry.level === "warning")
-      .slice(-30)
-      .map((entry) => `[console.${entry.level}] ${entry.text}`);
-    const uncaught = pageErrors.map((err) => `[uncaught] ${err}`);
-    const combined = [...uncaught, ...errorLogs];
-    if (!combined.length) {
-      setNotice("当前没有可发送的错误或警告日志");
-      return;
-    }
-    const pageLabel = url && url !== "about:blank" ? `（${url}）` : "";
-    const report = combined.join("\n");
-    onInsertIntoChat({
-      text: `请帮我排查当前页面${pageLabel}的以下运行时与控制台错误：`,
-      attachments: [
-        {
-          name: "browser-errors.log",
-          size: new Blob([report]).size,
-          content: { type: "text", text: report },
-        },
-      ],
-    });
-    setNotice("已将错误日志插入对话输入框");
-  }, [consoleLogs, onInsertIntoChat, pageErrors, url]);
-
   const toggleRecording = useCallback(async () => {
     if (!sessionName || !connected || recordingBusy) return;
     if (!recording.active && env && !env.ffmpegAvailable) {
@@ -1129,33 +1056,6 @@ export function useBrowser(
     if (!sessionName || !connected) return;
     await exec({ type: harRecording ? "networkHarStop" : "networkHarStart" });
   }, [connected, exec, harRecording, sessionName]);
-
-  const sendNetworkToChat = useCallback(() => {
-    if (!networkRequests.length) {
-      setNotice("暂无网络请求记录可发送");
-      return;
-    }
-    const failed = networkRequests.filter((r) => r.status !== null && r.status >= 400);
-    const list = (failed.length ? failed : networkRequests.slice(-40))
-      .map(
-        (r) =>
-          `${r.method} ${r.status ?? "pending"} [${r.resourceType}] ${r.url}${r.durationMs ? ` (${r.durationMs}ms)` : ""}`,
-      )
-      .join("\n");
-    onInsertIntoChat({
-      text: failed.length
-        ? "请帮我排查当前页面的以下失败网络请求："
-        : "这是当前页面的网络请求日志，请结合上下文分析：",
-      attachments: [
-        {
-          name: "browser-network.log",
-          size: new Blob([list]).size,
-          content: { type: "text", text: list },
-        },
-      ],
-    });
-    setNotice("已将网络请求日志插入对话输入框");
-  }, [networkRequests, onInsertIntoChat]);
 
   const captureDiffBaseline = useCallback(async () => {
     if (!sessionName || !connected || diffLoading) return;
@@ -1521,7 +1421,6 @@ export function useBrowser(
     snapshotLoading,
     recording,
     recordingBusy,
-    capturingScreenshot,
     a11yReport,
     vitalsReport,
     auditLoading,
@@ -1530,9 +1429,6 @@ export function useBrowser(
     refreshPageErrors,
     clearLogs,
     clearActivities,
-    captureScreenshotToChat,
-    sendSnapshotToChat,
-    sendErrorsToChat,
     toggleRecording,
     runA11yAudit,
     runVitalsCheck,
@@ -1553,7 +1449,6 @@ export function useBrowser(
     addNetworkRoute,
     removeNetworkRoute,
     toggleHarRecording,
-    sendNetworkToChat,
     captureDiffBaseline,
     runDiffSnapshot,
     runDiffScreenshot,

@@ -1,5 +1,5 @@
 import { applyDocumentTheme } from "../theme";
-import { hasWorkspaceBrowserPage } from "../bridge/browser";
+import { hasWorkspaceBrowserPage, onBrowserAction, type BrowserToolAction } from "../bridge/browser";
 import { browserAction, completedBrowserAction, type BrowserAction } from "./browserReveal";
 import { syncBrowserTabs as reconcileBrowserTabs } from "./browserTabs";
 import { useSessionTitles } from "./useSessionTitles";
@@ -201,6 +201,7 @@ type Action =
   | { type: "SELECT_INSPECTOR_TAB"; id: number }
   | { type: "CLOSE_INSPECTOR_TAB"; id: number }
   | { type: "SET_INSPECTOR_VIEW"; view: InspectorView; browserUrl?: string }
+  | { type: "BROWSER_ACTION"; event: BrowserToolAction }
   | { type: "BROWSER_PROBED"; probe: BrowserProbe; ready: boolean }
   | { type: "OPEN_BROWSER_IN_INSPECTOR" }
   | { type: "OPEN_GIT_IN_INSPECTOR" | "OPEN_NOTES_IN_INSPECTOR" }
@@ -1350,6 +1351,16 @@ function reduceWorkbench(state: WorkbenchState, action: Action): WorkbenchState 
       return { ...next, activeBrowserTabId, browserIsolated };
     }
 
+    case "BROWSER_ACTION": {
+      const { event } = action;
+      const session = state.sessions[event.sessionId];
+      if (!event.reveal || event.phase !== "started" || state.browserIsolated ||
+          event.sessionId !== state.activeSessionId || event.workspaceId !== state.activeWorkspaceId ||
+          !session?.runningTurn || session.readOnly || session.browserRevealMuted ||
+          session.workspaceId !== state.activeWorkspaceId) return state;
+      return focusOrOpenBrowserInspector({ ...state, browserProbe: undefined }, true);
+    }
+
     case "BROWSER_PROBED": {
       if (state.browserProbe !== action.probe) return state;
       const next = { ...state, browserProbe: undefined };
@@ -1442,6 +1453,7 @@ function reduceWorkbench(state: WorkbenchState, action: Action): WorkbenchState 
 
 export function useWorkbenchController(bridge: HostBridge) {
   const [state, dispatch] = useReducer(reducer, initialState);
+  useEffect(() => onBrowserAction((event) => dispatch({ type: "BROWSER_ACTION", event })), []);
   useEffect(() => {
     const probe = state.browserProbe;
     if (!probe) return;

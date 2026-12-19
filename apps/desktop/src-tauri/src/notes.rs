@@ -120,6 +120,7 @@ const SERVICE: crate::mcp::Service = crate::mcp::Service {
     socket: "SOLOLAB_NOTES_SOCKET",
     secret: "SOLOLAB_NOTES_SECRET",
     tools,
+    timeout_secs: 11,
 };
 
 #[cfg(unix)]

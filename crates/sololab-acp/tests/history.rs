@@ -242,3 +242,47 @@ async fn replay_keeps_agent_diff_without_registering_a_rollback_snapshot() {
         .is_err());
     manager.close_session(&summary.session_id).await;
 }
+
+#[tokio::test]
+async fn browser_tool_scope_ends_on_cancellation_before_prompt_returns() {
+    let mut config = transport();
+    config.args[1] = r#"
+        read -r line
+        echo '{"jsonrpc":"2.0","id":1,"result":{}}'
+        read -r line
+        echo '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"native"}}'
+        read -r line
+        read -r line
+        case "$line" in *session/cancel*) ;; *) exit 1 ;; esac
+        echo '{"jsonrpc":"2.0","id":3,"result":{"stopReason":"cancelled"}}'
+        read -r line
+    "#
+    .into();
+    let manager = AcpSessionManager::default();
+    manager
+        .start_session(StartSessionRequest {
+            workbench_session_id: Some("test".into()),
+            provider: AgentProviderId::Pi,
+            transport: config,
+            workspace_root: "/tmp".into(),
+            auto_approve: false,
+        })
+        .await
+        .unwrap();
+    assert!(manager.active_prompt("test").is_none());
+    let prompt = manager.send_prompt("test", vec![]);
+    tokio::pin!(prompt);
+    tokio::select! {
+        biased;
+        _ = &mut prompt => panic!("fixture returned before cancellation"),
+        _ = tokio::task::yield_now() => (),
+    }
+    let mut guard = manager.active_prompt("test").unwrap();
+    manager.cancel_prompt("test").unwrap();
+    assert!(guard.has_changed().unwrap());
+    assert!(guard.borrow_and_update().is_none());
+    assert!(manager.active_prompt("test").is_none());
+    prompt.await.unwrap();
+    manager.close_session("test").await;
+    assert!(manager.active_prompt("test").is_none());
+}

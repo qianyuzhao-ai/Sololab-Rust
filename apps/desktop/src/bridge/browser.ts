@@ -1,3 +1,4 @@
+import { listen } from "@tauri-apps/api/event";
 import { Channel, invoke } from "@tauri-apps/api/core";
 
 export interface AgentBrowserEnvStatus {
@@ -82,6 +83,7 @@ export interface BrowserNetworkRequest {
   url: string;
   method: string;
   status: number | null;
+  error: string | null;
   resourceType: string;
   durationMs: number | null;
 }
@@ -123,6 +125,8 @@ export interface BrowserAttachResult {
 }
 
 export interface BrowserCommandResult {
+  element: BrowserElement | null;
+  diagnostics: BrowserDiagnostics | null;
   url: string | null;
   title: string | null;
   tabs: BrowserTabInfo[] | null;
@@ -189,6 +193,8 @@ export type BrowserInput =
   | { type: "ack"; seq: number }
   | { type: "config"; maxFps?: number; pacing?: "ack" | "push" };
 
+export type BrowserPage = { tabId: string; url: string };
+
 export type BrowserCommand =
   | { type: "navigate"; url: string }
   | { type: "back" }
@@ -202,11 +208,13 @@ export type BrowserCommand =
   | { type: "getInfo" }
   | { type: "exportPdf" }
   | { type: "closeSession" }
-  | { type: "snapshot"; interactive: boolean; compact: boolean }
+  | { type: "snapshot"; interactive: boolean; compact: boolean; page?: BrowserPage }
   | { type: "highlight"; selector: string }
   | { type: "getErrors"; clear: boolean }
   | { type: "clearConsole" }
-  | { type: "screenshot"; fullPage: boolean }
+  | { type: "inspectElement"; point?: { x: number; y: number }; page: BrowserPage }
+  | { type: "diagnostics"; source: "console" | "network"; errorsOnly: boolean; filter?: string }
+  | { type: "screenshot"; fullPage: boolean; page?: BrowserPage }
   | { type: "recordStart" }
   | { type: "recordStop" }
   | { type: "auditA11y" }
@@ -290,4 +298,58 @@ export function runBrowserCommand(
   command: BrowserCommand,
 ): Promise<BrowserCommandResult> {
   return invoke<BrowserCommandResult>("browser_command", { sessionName, command });
+}
+
+export interface BrowserToolAction {
+  id: string;
+  sessionName: string;
+  sessionId: string;
+  workspaceId: string | null;
+  tool: string;
+  tabAction: "list" | "new" | "switch" | "close" | null;
+  phase: "started" | "waiting" | "completed" | "failed";
+  tabId: string | null;
+  timestamp: number;
+  durationMs: number | null;
+  reveal: boolean;
+}
+
+export interface BrowserControlState {
+  pause: { sessionId: string | null; reason: string | null } | null;
+  owners: Record<string, string>;
+  actions: BrowserToolAction[];
+}
+
+export interface BrowserElement {
+  sensitive: boolean;
+  viewport: { width: number; height: number };
+  tag: string;
+  selector: string;
+  rect: { x: number; y: number; width: number; height: number };
+  html: string;
+  styles: Record<string, string>;
+  role: string | null;
+  label: string;
+  url: string;
+}
+
+export interface BrowserDiagnostics {
+  scope: string;
+  entries: Array<{ level: string; text: string } | Omit<BrowserNetworkRequest, "id">>;
+}
+
+export function browserControl(sessionName: string, action: "status" | "pause" | "resume" | "clear") {
+  return invoke<BrowserControlState>("browser_control", { sessionName, action });
+}
+
+export function onBrowserAction(receive: (event: BrowserToolAction) => void) {
+  if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) return () => {};
+  let cancelled = false;
+  const pending = listen<BrowserToolAction>("sololab://browser-action", ({ payload }) => {
+    if (!cancelled) receive(payload);
+  }).catch((error) => console.warn("无法监听浏览器操作", error));
+  return () => {
+    cancelled = true;
+    void pending.then((off) => off?.());
+  };
 }

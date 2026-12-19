@@ -6,7 +6,8 @@ import {
   type RefObject,
 } from "react";
 import type { AvailableCommandInfo, NoteSuggestion } from "@sololab/shared-types";
-import { Command, FileCode2, FileText, Maximize2, Minimize2 } from "lucide-react";
+import type { PromptReferenceAction } from "../PromptComposer";
+import { Command, FileCode2, FileText, Globe, Maximize2, Minimize2 } from "lucide-react";
 import { matchingNotes, mentionToken, NoteMention, restoreMentions } from "./noteMention";
 import { Editor } from "@tiptap/core";
 import { StarterKit } from "@tiptap/starter-kit";
@@ -29,6 +30,7 @@ type EditorProps = {
   setText: (text: string, noteIds?: string[]) => void;
   commands: AvailableCommandInfo[];
   files: string[];
+  referenceActions?: PromptReferenceAction[];
   notes?: NoteSuggestion[];
   noteIds?: string[];
   onQueryNotes?: () => void;
@@ -44,6 +46,7 @@ export function PromptEditor({
   setText,
   commands,
   files,
+  referenceActions,
   notes,
   noteIds,
   onQueryNotes,
@@ -192,7 +195,10 @@ export function PromptEditor({
   const fileItems = !slash && needle != null ? files
     .filter(f => f.toLowerCase().includes(needle)).slice(0, 6)
     .map(f => ({ label: "@" + f, detail: "项目文件" })) : [];
-  const options: { label: string; detail?: string | null; hint?: string | null; note?: NoteSuggestion }[] =
+  const actionItems = !slash && needle != null ? (referenceActions ?? [])
+    .filter(a => (a.label + " " + a.detail).toLowerCase().includes(needle))
+    .map(a => ({ label: "@" + a.label, detail: a.detail, select: a.select })) : [];
+  const options: { label: string; detail?: string | null; hint?: string | null; note?: NoteSuggestion; select?: () => void }[] =
     !token || needle === undefined
       ? []
       : slash
@@ -208,7 +214,7 @@ export function PromptEditor({
               detail: c.description,
               hint: c.inputHint,
             }))
-        : [...noteItems.slice(0, 3), ...fileItems, ...noteItems.slice(3)];
+        : [...noteItems.slice(0, 3), ...actionItems, ...fileItems, ...noteItems.slice(3)];
   const index = active % Math.max(1, options.length);
   useLayoutEffect(() => {
     const el = editor.current?.view.dom;
@@ -225,7 +231,10 @@ export function PromptEditor({
     if (!current) return;
     const end = current.state.selection.from;
     const tr = current.state.tr;
-    if (item.note) {
+    if (item.select) {
+      // Only choosing an action may capture live context. Typing/pasting its label does nothing.
+      tr.delete(end - token.length, end);
+    } else if (item.note) {
       const atom = current.schema.nodes.noteMention.create({
         pageId: item.note.pageId, title: item.note.title,
       });
@@ -237,6 +246,7 @@ export function PromptEditor({
     current.view.dispatch(tr.scrollIntoView());
     current.commands.focus();
     setToken(undefined);
+    item.select?.();
   }
 
   function handleKey(event: React.KeyboardEvent<HTMLDivElement>) {
@@ -318,7 +328,7 @@ export function PromptEditor({
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => choose(i)}
             >
-              {slash ? <Command size={15} /> : o.note ? <FileText size={15} /> : <FileCode2 size={15} />}
+              {slash ? <Command size={15} /> : o.note ? <FileText size={15} /> : o.select ? <Globe size={15} /> : <FileCode2 size={15} />}
               <span className="min-w-0 flex-1 truncate" title={o.label}>
                 {o.label}
               </span>
