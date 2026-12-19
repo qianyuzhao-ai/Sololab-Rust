@@ -303,7 +303,7 @@ export const UserMessage = memo(function UserMessage({
           </MessageFooter>
         </MessageBody>
       </MessageRow>
-      {lightbox && <ImageLightbox item={lightbox} onClose={() => setLightbox(null)} />}
+      <ImageLightbox item={lightbox} onClose={() => setLightbox(null)} />
     </>
   );
 });

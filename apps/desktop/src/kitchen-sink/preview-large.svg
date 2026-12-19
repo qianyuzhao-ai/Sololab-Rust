@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2200" height="1320" viewBox="0 0 2200 1320">
+  <rect width="2200" height="1320" fill="#18181b"/>
+  <rect x="60" y="60" width="2080" height="1200" rx="24" fill="#27272a" stroke="#52525b" stroke-width="4"/>
+  <text x="120" y="160" fill="#fafafa" font-family="-apple-system,sans-serif" font-size="48" font-weight="600">Retina 2200 × 1320 Preview</text>
+  <text x="120" y="220" fill="#a1a1aa" font-family="ui-monospace,monospace" font-size="28">Fit to viewport on open · Double-click for 1:1 · Drag to pan</text>
+  <rect x="120" y="280" width="1960" height="900" rx="16" fill="#18181b"/>
+  <text x="160" y="360" fill="#e4e4e7" font-family="ui-monospace,monospace" font-size="32">TOP-LEFT MARKER</text>
+  <text x="1720" y="1140" fill="#e4e4e7" font-family="ui-monospace,monospace" font-size="32">BOTTOM-RIGHT MARKER</text>
+</svg>

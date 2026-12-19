@@ -121,12 +121,6 @@
 .sl-voice-control { transition-property: width, background-color, border-color, padding; }
 .sl-turn-dot { transition-property: transform, background-color; }
 
-.sl-attachment-preview { max-height: 75dvh; }
-.sl-attachment-preview > img {
-  max-width: 84vw;
-  max-height: 70dvh;
-}
-
 @media (prefers-reduced-motion: no-preference) {
   .sl-shimmer {
     animation: sl-loading-pulse var(--sl-shimmer-duration, 1.6s) var(--ease-loading) infinite;

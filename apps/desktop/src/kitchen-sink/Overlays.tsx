@@ -6,9 +6,11 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem,
   DropdownMenuLabel, DropdownMenuPortal, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator,
   DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger,
-  HoverCard, HoverCardContent, HoverCardTrigger, Input, Kbd, Tooltip, TooltipContent, TooltipProvider, TooltipTrigger,
+  HoverCard, HoverCardContent, HoverCardTrigger, ImageLightbox, type ImageLightboxItem, Input, Kbd, Tooltip, TooltipContent, TooltipProvider, TooltipTrigger,
 } from "@sololab/ui";
 import { Cell } from "./Cell";
+import wideSampleSvg from "./preview-wide.svg";
+import largeSampleSvg from "./preview-large.svg";
 
 function ProjectMenu() {
   const [sort, setSort] = useState("最近使用");
@@ -47,9 +49,36 @@ function Rename() {
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState("重构工作区设置");
   const [draft, setDraft] = useState(title);
+  const [preview, setPreview] = useState<ImageLightboxItem | null>(null);
   return (
     <Cell name="Dialog">
-      <Button variant="outline" onClick={() => { setDraft(title); setOpen(true); }}>重命名对话</Button>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button variant="outline" onClick={() => { setDraft(title); setOpen(true); }}>重命名对话</Button>
+        <Button
+          variant="outline"
+          onClick={() =>
+            setPreview({
+              src: wideSampleSvg,
+              name: "录音预览",
+              sizeBytes: 136 * 1024,
+            })
+          }
+        >
+          宽图预览 (976×408)
+        </Button>
+        <Button
+          variant="outline"
+          onClick={() =>
+            setPreview({
+              src: largeSampleSvg,
+              name: "Retina 截图预览.png",
+              sizeBytes: 642 * 1024,
+            })
+          }
+        >
+          大图预览 (2200×1320)
+        </Button>
+      </div>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent size="sm">
           <DialogHeader>
@@ -63,6 +92,7 @@ function Rename() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <ImageLightbox item={preview} onClose={() => setPreview(null)} />
       <div role="status" className="break-words text-caption text-content-secondary">{title}</div>
     </Cell>
   );

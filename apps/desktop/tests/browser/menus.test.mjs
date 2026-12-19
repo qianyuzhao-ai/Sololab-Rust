@@ -64,6 +64,59 @@ for (const engine of [chromium, webkit]) {
       await focused(trigger);
     });
 
+    test("ImageLightbox fits wide images without clipping, supports zoom controls, and passes a11y", async (t) => {
+      const page = await open(t, "/kitchen-sink#components");
+      await page.setViewportSize({ width: 720, height: 600 });
+      const trigger = page.getByRole("button", { name: "宽图预览 (976×408)" });
+      await trigger.press("Enter");
+
+      const dialog = page.getByRole("dialog", { name: "录音预览" });
+      const stage = dialog.locator('[data-slot="lightbox-stage"]');
+      const image = stage.locator("img");
+      await image.waitFor();
+
+      // Wait until natural dimensions have been measured and fitted inside the stage.
+      await page.waitForFunction(() => {
+        const img = document.querySelector('[data-slot="lightbox-stage"] img');
+        const box = document.querySelector('[data-slot="lightbox-stage"]');
+        if (!img || !box) return false;
+        const ir = img.getBoundingClientRect();
+        const br = box.getBoundingClientRect();
+        return ir.width > 0 && ir.left >= br.left - 1 && ir.right <= br.right + 1 && ir.top >= br.top - 1 && ir.bottom <= br.bottom + 1;
+      });
+
+      const initialStage = await stage.boundingBox();
+      const initialImage = await image.boundingBox();
+      assert.ok(initialImage.width <= initialStage.width + 1);
+      assert.ok(initialImage.height <= initialStage.height + 1);
+      assert.ok(initialImage.x >= initialStage.x - 1);
+      assert.ok(initialImage.x + initialImage.width <= initialStage.x + initialStage.width + 1);
+
+      // Verify accessibility in both light and dark modes while the lightbox is open.
+      await checkAccessibility(page);
+      await page.evaluate(() => {
+        document.documentElement.classList.add("dark");
+        document.documentElement.dataset.theme = "dark";
+      });
+      await checkAccessibility(page);
+
+      // Zoom in via button, then reset via keyboard "0".
+      const beforeZoom = (await image.boundingBox()).width;
+      await dialog.getByRole("button", { name: "放大" }).click();
+      await dialog.getByRole("button", { name: "放大" }).click();
+      const afterZoom = (await image.boundingBox()).width;
+      assert.ok(afterZoom > beforeZoom + 20);
+
+      await page.keyboard.press("0");
+      const afterReset = (await image.boundingBox()).width;
+      assert.ok(Math.abs(afterReset - beforeZoom) < 2);
+
+      // Escape closes the lightbox and returns focus to the trigger button.
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "detached" });
+      await focused(trigger);
+    });
+
     test("NativeSelect keeps the system list keyboard accessible", async (t) => {
       const page = await open(t, "/kitchen-sink#components");
       const select = page.getByRole("combobox", { name: "新聊天的默认模型" });

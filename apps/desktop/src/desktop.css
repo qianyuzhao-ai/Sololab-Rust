@@ -20,6 +20,10 @@ body {
   --sidebar-toggle-inset: 80px;
 }
 
+:root.mac-vibrancy:not(.mac-fullscreen) [data-slot="lightbox-header"] {
+  padding-left: var(--sidebar-toggle-inset);
+}
+
 .sl-workbench {
   position: relative;
 }

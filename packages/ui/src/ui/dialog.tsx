@@ -26,13 +26,17 @@ function DialogClose({
 
 function DialogOverlay({
   className,
+  backdrop = "default",
   ...props
-}: UiProps<typeof DialogPrimitive.Overlay>) {
+}: UiProps<typeof DialogPrimitive.Overlay> & {
+  backdrop?: "default" | "strong"
+}) {
   return (
     <DialogPrimitive.Overlay
       data-slot="dialog-overlay"
       className={cn(
-        "fixed inset-0 z-(--z-modal) bg-overlay duration-disclose ease-disclose data-[state=closed]:animate-out data-[state=closed]:fade-out-0 motion-safe:data-[state=open]:animate-in data-[state=open]:fade-in-0",
+        "fixed inset-0 z-(--z-modal) duration-disclose ease-disclose data-[state=closed]:animate-out data-[state=closed]:fade-out-0 motion-safe:data-[state=open]:animate-in data-[state=open]:fade-in-0",
+        backdrop === "strong" ? "bg-overlay-strong backdrop-blur-sm" : "bg-overlay",
         className
       )}
       {...props}
@@ -53,9 +57,10 @@ function DialogContent({
   size?: "sm" | "default" | "lg" | "preview"
 }) {
   const openerRef = useRef<HTMLElement | null>(null)
+  const isPreview = size === "preview"
   return (
     <DialogPortal>
-      <DialogOverlay />
+      <DialogOverlay backdrop={isPreview ? "strong" : "default"} />
       <DialogPrimitive.Content
         data-slot="dialog-content"
         data-size={size}
@@ -78,13 +83,16 @@ function DialogContent({
           }
         }}
         className={cn(
-          "fixed top-1/2 left-1/2 z-(--z-modal) grid max-h-[calc(100dvh-2rem)] max-w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-dialog border border-line-subtle bg-surface-raised text-content-primary shadow-overlay outline-none",
-          floatingMotion,
-          "duration-disclose ease-disclose",
-          size === "sm" && "w-95 gap-4 p-5",
-          size === "default" && "w-105 p-6",
-          size === "lg" && "flex max-h-[min(86dvh,calc(100dvh-2rem))] w-175 flex-col overflow-hidden",
-          size === "preview" && "w-fit max-w-[min(92vw,960px)] min-w-[min(92vw,420px)] overflow-hidden",
+          isPreview
+            ? "fixed inset-0 z-(--z-modal) flex flex-col overflow-hidden text-content-primary outline-none duration-disclose ease-disclose motion-safe:animate-in fade-in-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0"
+            : cn(
+                "fixed top-1/2 left-1/2 z-(--z-modal) grid max-h-[calc(100dvh-2rem)] max-w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-dialog border border-line-subtle bg-surface-raised text-content-primary shadow-overlay outline-none",
+                floatingMotion,
+                "duration-disclose ease-disclose",
+                size === "sm" && "w-95 gap-4 p-5",
+                size === "default" && "w-105 p-6",
+                size === "lg" && "flex max-h-[min(86dvh,calc(100dvh-2rem))] w-175 flex-col overflow-hidden",
+              ),
           className
         )}
         {...props}

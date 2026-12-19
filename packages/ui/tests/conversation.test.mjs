@@ -22,6 +22,14 @@ import {
   formatImageLightboxMeta,
   isCodeFilename,
 } from "../src/components/attachmentMeta.ts";
+import {
+  clampPan,
+  computeFitScale,
+  computeMinScale,
+  doubleClickZoomTarget,
+  stepLightboxZoom,
+  zoomAroundPoint,
+} from "../src/components/lightboxMath.ts";
 
 const user = (id) => ({ id, kind: "user", text: "同一问题" });
 const reply = (id) => ({ id, kind: "assistant", text: "正文" });
@@ -250,6 +258,50 @@ test("attachment metadata formats code/doc labels, byte sizes and lightbox dimen
     }),
     8,
   );
+});
+
+test("lightbox math fits wide/large images without upscaling icons and clamps pan cleanly", () => {
+  // 976x408 wide screenshot in a 900x600 stage fits completely without clipping
+  const wideFit = computeFitScale({ width: 976, height: 408 }, { width: 900, height: 600 });
+  assert.ok(wideFit > 0.92 && wideFit < 0.93);
+  assert.ok(976 * wideFit <= 900.01);
+  assert.ok(408 * wideFit <= 600.01);
+
+  // Small 64x64 icon never upscales past 1:1 on open
+  assert.equal(computeFitScale({ width: 64, height: 64 }, { width: 900, height: 600 }), 1);
+
+  // Large 2200x1320 Retina image scales down cleanly; stepping up visits natural stops
+  const largeFit = computeFitScale({ width: 2200, height: 1320 }, { width: 1000, height: 600 });
+  assert.ok(Math.abs(largeFit - 1000 / 2200) < 0.001);
+  assert.equal(stepLightboxZoom(largeFit, 1, largeFit), 0.5);
+  assert.equal(stepLightboxZoom(0.5, -1, largeFit), largeFit);
+  assert.equal(doubleClickZoomTarget(largeFit), 1);
+  assert.equal(doubleClickZoomTarget(1), 2);
+
+  // Ultra-high-res image lowers minScale below 0.25 so fitScale stays reachable
+  assert.equal(computeMinScale(0.12), 0.12);
+  assert.equal(computeMinScale(0.9), 0.25);
+
+  // Pan bounds stay at 0 when image fits, and clamp to half the overflow when zoomed
+  assert.deepEqual(
+    clampPan({ x: 120, y: -80 }, { width: 976, height: 408 }, wideFit, { width: 900, height: 600 }),
+    { x: 0, y: 0 },
+  );
+  assert.deepEqual(
+    clampPan({ x: 999, y: -999 }, { width: 1000, height: 500 }, 2, { width: 800, height: 600 }),
+    { x: 600, y: -200 },
+  );
+
+  // Cursor-anchored zoom shifts pan toward the clicked corner within valid bounds
+  const anchored = zoomAroundPoint(
+    { x: 0, y: 0 },
+    1,
+    2,
+    { x: 200, y: 0 },
+    { width: 1000, height: 500 },
+    { width: 800, height: 600 },
+  );
+  assert.deepEqual(anchored, { x: -200, y: 0 });
 });
 
 test("completion folds all progress messages and steps into one history in order", () => {
