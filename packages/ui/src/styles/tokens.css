@@ -238,11 +238,17 @@
 
 /* Editable Markdown in the composer. */
 .sl-prompt-document {
-  min-height: 20px;
+  min-height: var(--text-body--line-height);
+  padding-inline: var(--spacing-step-5) var(--spacing-step-1);
   font-size: var(--text-body);
   line-height: var(--text-body--line-height);
+  caret-color: var(--color-content-primary);
   overflow-wrap: anywhere;
   outline: none;
+}
+.sl-prompt-document p {
+  min-width: 2px;
+  min-height: var(--text-body--line-height);
 }
 .sl-prompt-document :is(ol, ul) {
   padding-inline-start: 1.65em;

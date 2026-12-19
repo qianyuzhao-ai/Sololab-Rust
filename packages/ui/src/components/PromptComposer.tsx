@@ -513,10 +513,12 @@ export const PromptComposer = memo(function PromptComposer(props: PromptComposer
             />
           )}
           <div
-            className="flex min-h-13 cursor-text items-start gap-1 px-2.5 pt-2"
+            className="flex min-h-13 cursor-text items-start gap-1 pt-2 pr-2.5"
             onClick={(event) => {
-              if (event.target === event.currentTarget)
+              if (event.target === event.currentTarget) {
+                editor.current?.view.focus();
                 editor.current?.commands.focus();
+              }
             }}
           >
             <Input

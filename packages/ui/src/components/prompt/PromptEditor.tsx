@@ -172,6 +172,7 @@ export function PromptEditor({
     const instance = editor.current;
     if (!text) expand(false);
     if (!instance || text === value.current) return;
+    const wasFocused = document.activeElement === instance.view.dom;
     value.current = text;
     dismissed.current = null;
     setToken(undefined);
@@ -180,6 +181,7 @@ export function PromptEditor({
       .setContent(restoreMentions(parsePrompt(instance, text), noteIds), { emitUpdate: false })
       .setMeta("addToHistory", false)
       .run();
+    if (wasFocused) instance.view.focus();
   }, [text, editor, noteIds]);
 
   useLayoutEffect(() => {
@@ -298,6 +300,7 @@ export function PromptEditor({
       tr.insertText(item.label + " ", end - token.length, end);
     }
     current.view.dispatch(tr.scrollIntoView());
+    current.view.focus();
     current.commands.focus();
     setToken(undefined);
     item.select?.();
@@ -442,7 +445,7 @@ export function PromptEditor({
         {!text && (
           <span
             aria-hidden
-            className="pointer-events-none absolute top-0 left-0 w-full truncate text-body leading-5 text-content-placeholder"
+            className="pointer-events-none absolute top-0 right-0.5 left-2.5 truncate text-body text-content-placeholder"
           >
             {placeholder}
           </span>
@@ -452,8 +455,10 @@ export function PromptEditor({
           onKeyDownCapture={handleKey}
           onPointerDown={() => setToken(undefined)}
           onClick={(event) => {
-            if (event.target === event.currentTarget)
+            if (event.target === event.currentTarget) {
+              editor.current?.view.focus();
               editor.current?.commands.focus("end");
+            }
           }}
           viewport={expanded ? "expanded" : "editor"}
         >

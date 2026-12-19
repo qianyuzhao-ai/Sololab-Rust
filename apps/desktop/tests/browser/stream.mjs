@@ -244,6 +244,44 @@ export function streamTests({ open, workspace, checkAccessibility, focused }) {
     await page.getByText("已回答（2 题）").waitFor();
   });
 
+  test("empty prompt composer keeps caret inset inside its scroll viewport and focuses synchronously", async (t) => {
+    const page = await chat(t);
+    const editor = page.getByRole("textbox", { name: "输入消息" });
+    await editor.waitFor();
+    const area = page.locator("[data-prompt-composer] form > div.cursor-text");
+    const box = await area.boundingBox();
+    assert.ok(box);
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height - 6);
+    await focused(editor);
+    const metrics = await editor.evaluate((el) => {
+      const style = getComputedStyle(el);
+      const paragraph = el.querySelector("p");
+      const pStyle = paragraph ? getComputedStyle(paragraph) : null;
+      const scroll = el.closest('[data-slot="scroll-shadow"]');
+      const placeholder = el.closest(".relative")?.querySelector("span[aria-hidden]");
+      const sel = window.getSelection();
+      return {
+        padLeft: parseFloat(style.paddingLeft),
+        padRight: parseFloat(style.paddingRight),
+        caretColor: style.caretColor,
+        color: style.color,
+        pMinWidth: pStyle ? parseFloat(pStyle.minWidth) : 0,
+        pMinHeight: pStyle ? parseFloat(pStyle.minHeight) : 0,
+        editorLeft: el.getBoundingClientRect().left,
+        scrollLeft: scroll?.getBoundingClientRect().left ?? 0,
+        placeholderLeft: placeholder?.getBoundingClientRect().left ?? 0,
+        selType: sel?.type ?? "",
+      };
+    });
+    assert.ok(metrics.padLeft >= 8);
+    assert.ok(metrics.padRight >= 2);
+    assert.equal(metrics.caretColor, metrics.color);
+    assert.ok(metrics.pMinWidth >= 2);
+    assert.ok(metrics.pMinHeight >= 20);
+    assert.ok(Math.abs((metrics.scrollLeft + metrics.padLeft) - metrics.placeholderLeft) <= 1);
+    assert.equal(metrics.selType, "Caret");
+  });
+
   test("project summary preserves expanded output across widths and removes stopped processes", async (t) => {
     const page = await open(t, "/", (page) => workspace(page, `
       let processes = ["pnpm dev", "cargo watch"].map((command, i) => ({
