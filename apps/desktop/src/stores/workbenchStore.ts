@@ -1026,7 +1026,6 @@ function reduceWorkbench(state: WorkbenchState, action: Action): WorkbenchState 
             ...session,
             live: false,
             preview: false,
-            readOnly: false,
             starting: action.type === "LOAD_START",
             stale: false,
           },

@@ -254,6 +254,22 @@ export function streamTests({ open, workspace, checkAccessibility, focused }) {
     await page.getByText("检查右栏工具", { exact: true }).waitFor();
   });
 
+  test("read-only sessions replace the composer until retry succeeds", async (t) => {
+    const page = await chat(t, { readOnly: true });
+    const editor = page.getByRole("textbox", { name: "输入消息" });
+    const retry = page.getByRole("button", { name: "重试", exact: true });
+    await page.getByText("已在另一个应用中打开").waitFor();
+    assert.equal(await editor.count(), 0);
+    await send(page, user("只读记录"));
+    await page.getByText("只读记录", { exact: true }).waitFor();
+    assert.equal(await page.getByRole("button", { name: "编辑并重新发送" }).count(), 0);
+    await retry.focus();
+    await page.evaluate(() => { window.readOnly = false; });
+    await page.keyboard.press("Enter");
+    await editor.fill("继续聊天");
+    assert.equal(await retry.count(), 0);
+  });
+
   test("read-only history shows snapshots without approval or rollback actions", async (t) => {
     const page = await chat(t, { readOnly: true });
     await send(page, user("检查历史记录"), change("recorded", "acp_fs_write"), {

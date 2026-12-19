@@ -12,6 +12,7 @@ import {
   ChevronRightIcon,
   GitBranchIcon,
   ListTreeIcon,
+  LockKeyholeIcon,
   PanelRightCloseIcon,
   PanelRightOpenIcon,
   TextCursorInputIcon,
@@ -25,6 +26,7 @@ import {
   PromptComposer,
   MessageStream,
   cn,
+  conversationColumn,
   providerKey,
   subscribeKeys,
   type RunningSubmitMode,
@@ -328,23 +330,6 @@ export function SessionStage({
             </div>
           ) : null}
 
-          {activeSession?.readOnly && (
-            <div
-              role="status"
-              className="flex items-center justify-between gap-3 bg-surface-muted px-5 py-2 text-caption text-content-secondary"
-            >
-              其他 Codex
-              客户端正在使用此会话。当前只读，关闭那里的会话后可继续聊天。
-              <Button
-                variant="outline"
-                size="xs"
-                onClick={() => onRetrySession(activeSession.id)}
-              >
-                重新连接
-              </Button>
-            </div>
-          )}
-
           {!activeSession || !hasConversation ? (
             <div className={cn(
               "sl-chat-welcome flex min-h-0 flex-1 flex-col items-center gap-3 overflow-hidden px-6 text-center",
@@ -390,146 +375,170 @@ export function SessionStage({
               onRollback={activeSession.live && !activeSession.readOnly ? onRollbackChange : undefined}
               onOpenUrl={onOpenUrl}
               onOpenFileDiff={onOpenGit}
-              onQuote={handleQuote}
+              onQuote={activeSession.readOnly ? undefined : handleQuote}
               onOpenNote={onOpenNote}
-              onResend={handleResend}
+              onResend={activeSession.readOnly ? undefined : handleResend}
               stopped={activeSession.stopReason === "cancelled"}
             />
           )}
 
           <div className={cn("@container shrink-0 overflow-x-clip pb-4", draft ? "pt-6" : "pt-3")}>
-            <PromptComposer
-              dictate={supportsVoice ? startVoice : undefined}
-              key={composer.id}
-              draft={composer.draft}
-              onDraft={(draft) => composer.patch({ draft })}
-              queue={composer.queue}
-              resumeQueue={() => {
-                if (composer.queue[0])
-                  void composer.submit(composer.queue[0], true);
-              }}
-              updateQueue={(queue) => composer.patch({ queue })}
-              notice={
-                composer.pending && !activeSession?.live ? (
-                  <p role="status" className="px-2 text-caption text-content-secondary">
-                    正在连接 CLI…
-                  </p>
-                ) : composer.error || composer.recovery ? (
-                  <div
-                    role="alert"
-                    className="flex justify-between gap-2 rounded-panel bg-status-warning-subtle p-2 text-caption"
+            {activeSession?.readOnly ? (
+              <div className={cn(
+                conversationColumn,
+                "flex items-center gap-3 rounded-composer border border-line px-5 py-4 text-ui text-content-primary",
+              )}>
+                <div role="status" className="flex min-w-0 flex-auto items-center gap-3">
+                  <LockKeyholeIcon aria-hidden="true" className="size-icon-lg shrink-0" />
+                  <div className="space-y-1">
+                    <p className="font-medium">已在另一个应用中打开</p>
+                    <p className="text-content-secondary">请先在那边关闭会话，才能在这里继续。</p>
+                  </div>
+                </div>
+                <div className="ml-auto shrink-0 border-l border-line pl-3">
+                  <Button
+                    variant="ghost"
+                    disabled={activeSession.starting}
+                    onClick={() => onRetrySession(activeSession.id)}
                   >
-                    {composer.error ?? "有一条发送结果待核实的草稿"}
-                    {composer.recovery && (
-                      <Button size="xs" variant="link"
+                    {activeSession.starting ? "正在重试…" : "重试"}
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <PromptComposer
+                dictate={supportsVoice ? startVoice : undefined}
+                key={composer.id}
+                draft={composer.draft}
+                onDraft={(draft) => composer.patch({ draft })}
+                queue={composer.queue}
+                resumeQueue={() => {
+                  if (composer.queue[0])
+                    void composer.submit(composer.queue[0], true);
+                }}
+                updateQueue={(queue) => composer.patch({ queue })}
+                notice={
+                  composer.pending && !activeSession?.live ? (
+                    <p role="status" className="px-2 text-caption text-content-secondary">
+                      正在连接 CLI…
+                    </p>
+                  ) : composer.error || composer.recovery ? (
+                    <div
+                      role="alert"
+                      className="flex justify-between gap-2 rounded-panel bg-status-warning-subtle p-2 text-caption"
+                    >
+                      {composer.error ?? "有一条发送结果待核实的草稿"}
+                      {composer.recovery && (
+                        <Button size="xs" variant="link"
+                          onClick={() =>
+                            composer.patch({
+                              draft: composer.recovery,
+                              recovery:
+                                composer.draft.text || composer.draft.files.length
+                                  ? composer.draft
+                                  : undefined,
+                            })
+                          }
+                        >
+                          切换草稿
+                        </Button>
+                      )}
+                      <Button size="xs" variant="ghost"
                         onClick={() =>
-                          composer.patch({
-                            draft: composer.recovery,
-                            recovery:
-                              composer.draft.text || composer.draft.files.length
-                                ? composer.draft
-                                : undefined,
-                          })
+                          composer.patch({ error: undefined, recovery: undefined })
                         }
                       >
-                        切换草稿
+                        关闭
                       </Button>
-                    )}
-                    <Button size="xs" variant="ghost"
-                      onClick={() =>
-                        composer.patch({ error: undefined, recovery: undefined })
+                    </div>
+                  ) : null
+                }
+                references={composer.context?.files}
+                notes={noteOptions}
+                onQueryNotes={() => { void notes.ensureIndex().catch(console.error); }}
+                workspace={
+                  draft
+                    ? {
+                        project: activeWorkspace,
+                        projects,
+                        selectProject: onProject,
+                        context: composer.context,
+                        selectBranch: composer.selectBranch,
+                        locked: !!composer.pending || composer.switching,
                       }
-                    >
-                      关闭
-                    </Button>
-                  </div>
-                ) : null
-              }
-              references={composer.context?.files}
-              notes={noteOptions}
-              onQueryNotes={() => { void notes.ensureIndex().catch(console.error); }}
-              workspace={
-                draft
-                  ? {
-                      project: activeWorkspace,
-                      projects,
-                      selectProject: onProject,
-                      context: composer.context,
-                      selectBranch: composer.selectBranch,
-                      locked: !!composer.pending || composer.switching,
-                    }
-                  : undefined
-              }
-              stopping={composer.stopping}
-              onCancel={composer.stop}
-              onSend={(d) => void composer.submit(d)}
-              runningSubmitMode={runningSubmitMode}
-              onInterrupt={(d, options) => void composer.interrupt(d, options)}
-              interruptingDraft={composer.interruptingDraft ?? null}
-              onCancelInterrupt={composer.cancelInterrupt}
-              agents={agents}
-              availableCommands={activeSession?.availableCommands}
-              contextUsage={activeSession?.contextUsage}
-              switchingMode={activeSession?.switchingMode}
-              currentModeId={
-                draft
-                  ? (options.modeId ?? catalog?.modes?.currentModeId)
-                  : activeSession.modes?.currentModeId
-              }
-              currentModelId={
-                draft
-                  ? (options.modelId ?? catalog?.models?.currentModelId)
-                  : activeSession.models?.currentModelId
-              }
-              disabled={
-                loading ||
-                !!activeSession?.switchingMode ||
-                !!(activeSession && (!activeSession.live || activeSession.stale)) ||
-                composer.switching ||
-                (!activeSession?.runningTurn && composer.pending)
-              }
-              modes={
-                draft
-                  ? catalog?.modes?.availableModes
-                  : activeSession.modes?.availableModes
-              }
-              speedOptions={
-                draft
-                  ? catalog?.speed?.availableOptions
-                  : activeSession.speed?.availableOptions
-              }
-              currentSpeed={
-                draft
-                  ? (options.speedValue ?? catalog?.speed?.currentValue)
-                  : activeSession.speed?.currentValue
-              }
-              models={
-                draft ? options.models : activeSession.models?.availableModels
-              }
-              onLoadOptions={
-                draft
-                  ? () => void options.load(
-                      effectiveProvider,
-                      false,
-                      effectiveProvider === "pi" ? options.modelId : undefined,
-                    )
-                  : undefined
-              }
-              loadingOptions={catalog?.loading}
-              optionsError={catalog?.error}
-              defaultProvider={options.preferred && providerKey(options.preferred)}
-              defaultModel={
-                options.defaults.models[providerKey(effectiveProvider)]?.modelId
-              }
-              onSelectMode={draft ? options.setMode : onChangeMode}
-              onSelectModel={draft ? options.selectModel : onChangeModel}
-              onSelectSpeed={draft ? options.setSpeed : onChangeSpeed}
-              onSelectProvider={onSelectProvider}
-              onSelectThinkingEffort={onSelectThinkingEffort}
-              provider={effectiveProvider}
-              running={Boolean(activeSession?.runningTurn)}
-              thinkingEffort={effectiveEffort}
-            />
+                    : undefined
+                }
+                stopping={composer.stopping}
+                onCancel={composer.stop}
+                onSend={(d) => void composer.submit(d)}
+                runningSubmitMode={runningSubmitMode}
+                onInterrupt={(d, options) => void composer.interrupt(d, options)}
+                interruptingDraft={composer.interruptingDraft ?? null}
+                onCancelInterrupt={composer.cancelInterrupt}
+                agents={agents}
+                availableCommands={activeSession?.availableCommands}
+                contextUsage={activeSession?.contextUsage}
+                switchingMode={activeSession?.switchingMode}
+                currentModeId={
+                  draft
+                    ? (options.modeId ?? catalog?.modes?.currentModeId)
+                    : activeSession.modes?.currentModeId
+                }
+                currentModelId={
+                  draft
+                    ? (options.modelId ?? catalog?.models?.currentModelId)
+                    : activeSession.models?.currentModelId
+                }
+                disabled={
+                  loading ||
+                  !!activeSession?.switchingMode ||
+                  !!(activeSession && (!activeSession.live || activeSession.stale)) ||
+                  composer.switching ||
+                  (!activeSession?.runningTurn && composer.pending)
+                }
+                modes={
+                  draft
+                    ? catalog?.modes?.availableModes
+                    : activeSession.modes?.availableModes
+                }
+                speedOptions={
+                  draft
+                    ? catalog?.speed?.availableOptions
+                    : activeSession.speed?.availableOptions
+                }
+                currentSpeed={
+                  draft
+                    ? (options.speedValue ?? catalog?.speed?.currentValue)
+                    : activeSession.speed?.currentValue
+                }
+                models={
+                  draft ? options.models : activeSession.models?.availableModels
+                }
+                onLoadOptions={
+                  draft
+                    ? () => void options.load(
+                        effectiveProvider,
+                        false,
+                        effectiveProvider === "pi" ? options.modelId : undefined,
+                      )
+                    : undefined
+                }
+                loadingOptions={catalog?.loading}
+                optionsError={catalog?.error}
+                defaultProvider={options.preferred && providerKey(options.preferred)}
+                defaultModel={
+                  options.defaults.models[providerKey(effectiveProvider)]?.modelId
+                }
+                onSelectMode={draft ? options.setMode : onChangeMode}
+                onSelectModel={draft ? options.selectModel : onChangeModel}
+                onSelectSpeed={draft ? options.setSpeed : onChangeSpeed}
+                onSelectProvider={onSelectProvider}
+                onSelectThinkingEffort={onSelectThinkingEffort}
+                provider={effectiveProvider}
+                running={Boolean(activeSession?.runningTurn)}
+                thinkingEffort={effectiveEffort}
+              />
+            )}
           </div>
           {draft && <div className="min-h-0 flex-1" aria-hidden="true" />}
         </div>
