@@ -295,15 +295,16 @@ export function useComposer(
 
   useEffect(() => {
     for (const [sid, buf] of Object.entries(buffers)) {
+      if (!buf.interrupt) continue;
       const decision = evaluateInterruptDispatch({
-        hasInterrupt: Boolean(buf.interrupt),
+        hasInterrupt: true,
         cancelling: cancelling.current.has(sid),
         pending: pending.current.has(sid),
         session: sessions[sid],
       });
-      if (decision === "send" && buf.interrupt) {
+      if (decision === "send") {
         void submitFor(sid, buf.interrupt, "interrupt");
-      } else if (decision === "abort" && buf.interrupt) {
+      } else if (decision === "abort") {
         save((all) => {
           const prev = all[sid];
           if (!prev?.interrupt) return all;

@@ -1,6 +1,6 @@
 import Ansi from "ansi-to-react";
 import { TerminalIcon } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { memo, useEffect, useMemo, useRef } from "react";
 import type { ToolCallSnapshot } from "@sololab/shared-types";
 import { reviewReason } from "./message/adapters";
 import { ExecutionRow } from "./message/ExecutionRow";
@@ -11,7 +11,7 @@ type CommandProps =
   | { tool: ToolCallSnapshot; terminal?: TerminalLiveOutput }
   | { tool?: undefined; terminal: TerminalLiveOutput };
 
-export function TerminalStreamCard({
+export const TerminalStreamCard = memo(function TerminalStreamCard({
   terminal,
   tool,
   stopped,
@@ -34,14 +34,18 @@ export function TerminalStreamCard({
       detail={[review, label, duration != null && `${(duration / 1000).toFixed(1)}s`].filter(Boolean).join(" · ")}
       status={status}
     >
-      {(commandInput?.cwd || tool?.cwd) && <code className="wrap-anywhere">{commandInput?.cwd || tool?.cwd}</code>}
-      {review && tool?.autoReview?.trigger && <p>{reviewReason(tool.autoReview)}</p>}
-      <CommandOutput command={command} output={output} running={status === "running"} />
+      {() => (
+        <>
+          {(commandInput?.cwd || tool?.cwd) && <code className="wrap-anywhere">{commandInput?.cwd || tool?.cwd}</code>}
+          {review && tool?.autoReview?.trigger && <p>{reviewReason(tool.autoReview)}</p>}
+          <CommandOutput command={command} output={output} running={status === "running"} />
+        </>
+      )}
     </ExecutionRow>
   );
-}
+});
 
-function CommandOutput({ command, output, running }: {
+const CommandOutput = memo(function CommandOutput({ command, output, running }: {
   command: string;
   output: string;
   running: boolean;
@@ -49,12 +53,17 @@ function CommandOutput({ command, output, running }: {
   const viewport = useRef<HTMLPreElement>(null);
   const follow = useRef(true);
   const wasRunning = useRef(false);
+  const rendered = useMemo(() => (output ? <Ansi>{output}</Ansi> : null), [output]);
+
   useEffect(() => {
     const node = viewport.current;
-    if (node && follow.current && (running || wasRunning.current)) {
-      node.scrollTop = node.scrollHeight;
-    }
+    const shouldScroll = Boolean(node && follow.current && (running || wasRunning.current));
     wasRunning.current = running;
+    if (!shouldScroll || !node) return;
+    const frame = requestAnimationFrame(() => {
+      if (follow.current) node.scrollTop = node.scrollHeight;
+    });
+    return () => cancelAnimationFrame(frame);
   }, [output, running]);
 
   return (
@@ -76,9 +85,9 @@ function CommandOutput({ command, output, running }: {
         }}
         className="sl-code-scroll max-h-96 overflow-auto border-t border-line-subtle p-3 font-mono text-caption leading-relaxed whitespace-pre-wrap wrap-anywhere text-content-primary focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
       >
-        {output ? <Ansi>{output}</Ansi> : running ? "等待输出…" : "暂无输出"}
+        {rendered ?? (running ? "等待输出…" : "暂无输出")}
         {running && <span aria-hidden="true" className="ml-0.5 inline-block h-4 w-2 bg-content-primary motion-safe:animate-pulse" />}
       </pre>
     </div>
   );
-}
+});

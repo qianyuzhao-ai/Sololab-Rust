@@ -68,3 +68,23 @@ test("phase changes remain separate even without message IDs", t => {
   events.forEach(push);
   assert.deepEqual(output, events);
 });
+
+test("terminal output snapshots coalesce within a frame and flush before exit", t => {
+  const { push, scheduled, output } = setup(t);
+  push({ type: "terminal_output_updated", sessionId: "s", terminalId: "t1", command: "npm test", output: "line1\n" });
+  push({ type: "terminal_output_updated", sessionId: "s", terminalId: "t1", command: "npm test", output: "line1\nline2\n" });
+  assert.equal(output.length, 0);
+  assert.equal(scheduled.size, 2);
+  push({
+    type: "terminal_output_updated",
+    sessionId: "s",
+    terminalId: "t1",
+    command: "npm test",
+    output: "line1\nline2\ndone\n",
+    exitStatus: { exitCode: 0 },
+  });
+  assert.equal(output.length, 2);
+  assert.equal(output[0].output, "line1\nline2\n");
+  assert.equal(output[1].exitStatus.exitCode, 0);
+  assert.equal(scheduled.size, 0);
+});

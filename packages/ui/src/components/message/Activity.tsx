@@ -35,7 +35,7 @@ import { TextActions } from "./TextActions";
 import { ImagePreview } from "./MessageImage";
 import { toolImages } from "./toolImages";
 import { activityRuns, commandInput, replacementInput, reviewReason, type TimelineAdapter } from "./adapters";
-import type { ReactNode } from "react";
+import { memo, useMemo, type ReactNode } from "react";
 import type { ExecutionStep } from "./turns";
 
 type ActivityStep = Exclude<ExecutionStep, { kind: "subagent" }>;
@@ -129,16 +129,33 @@ function AskQuestionDetail({ items }: { items: ParsedAskQuestionItem[] }) {
   );
 }
 
-function StepDetail({
+const StepDetail = memo(function StepDetail({
   step,
   onJump,
   changes,
 }: Pick<ActivityProps, "onJump" | "changes"> & {
   step: ActivityStep;
 }) {
-  if (step.kind === "thought")
-    return <MessageResponse isAnimating={step.streaming}>{step.text}</MessageResponse>;
-  const tool = step.toolCall;
+  const tool = step.kind === "tool" ? step.toolCall : undefined;
+  const input = useMemo(() => {
+    if (!tool || tool.rawInput == null) return "";
+    return typeof tool.rawInput === "string"
+      ? tool.rawInput
+      : JSON.stringify(tool.rawInput, null, 2);
+  }, [tool?.rawInput]);
+
+  if (step.kind === "thought") {
+    return (
+      <MessageResponse
+        mode={step.streaming ? "streaming" : "static"}
+        parseIncompleteMarkdown={step.streaming}
+        isAnimating={step.streaming}
+      >
+        {step.text}
+      </MessageResponse>
+    );
+  }
+  if (!tool) return null;
   const askedQuestions = parseAskQuestionTool(tool);
   if (askedQuestions) {
     return (
@@ -148,8 +165,6 @@ function StepDetail({
       </>
     );
   }
-  const input =
-    typeof tool.rawInput === "string" ? tool.rawInput : JSON.stringify(tool.rawInput, null, 2);
   const files = [...new Set(tool.locations.map((location) => location.path))];
   return (
     <>
@@ -182,10 +197,13 @@ function StepDetail({
       {tool.textOutput && <Output title="结果" text={tool.textOutput} />}
     </>
   );
-}
+});
 
-export function Activity(props: ActivityProps) {
-  const runs = activityRuns(props.steps, props.adapter);
+export const Activity = memo(function Activity(props: ActivityProps) {
+  const runs = useMemo(
+    () => activityRuns(props.steps, props.adapter),
+    [props.steps, props.adapter],
+  );
   return (
     <div className="relative flex min-w-0 flex-col gap-1 before:absolute before:inset-y-4 before:left-2 before:border-l before:border-line-subtle">
       {runs.map((run) => {
@@ -202,7 +220,7 @@ export function Activity(props: ActivityProps) {
               <ActivityRows {...props} steps={run} />
             ) : (
               <ExecutionRow icon={<Search />} title={title}>
-                <ActivityRows {...props} steps={run} />
+                {() => <ActivityRows {...props} steps={run} />}
               </ExecutionRow>
             )}
           </div>
@@ -210,7 +228,7 @@ export function Activity(props: ActivityProps) {
       })}
     </div>
   );
-}
+});
 
 function ActivityRows({ steps, stopped, adapter, inlineDiff, ...callbacks }: ActivityProps) {
   return (
@@ -298,21 +316,23 @@ function ActivityRows({ steps, stopped, adapter, inlineDiff, ...callbacks }: Act
               detail={[review, detail].filter(Boolean).join(" · ")}
               status={status}
             >
-              {hasDetail ? (
-                <>
-                  <StepDetail step={step} changes={callbacks.changes} onJump={callbacks.onJump} />
-                  {images.map((src, index) => (
-                    <ImagePreview
-                      key={index}
-                      src={src}
-                      alt={
-                        src.startsWith("data:") ? "工具输出的图片" : src.split("/").pop() || "图片"
-                      }
-                      loadImage={callbacks.loadImage}
-                    />
-                  ))}
-                </>
-              ) : null}
+              {hasDetail
+                ? () => (
+                    <>
+                      <StepDetail step={step} changes={callbacks.changes} onJump={callbacks.onJump} />
+                      {images.map((src, index) => (
+                        <ImagePreview
+                          key={index}
+                          src={src}
+                          alt={
+                            src.startsWith("data:") ? "工具输出的图片" : src.split("/").pop() || "图片"
+                          }
+                          loadImage={callbacks.loadImage}
+                        />
+                      ))}
+                    </>
+                  )
+                : undefined}
             </ExecutionRow>
             {diff && <div className="ml-6">{diff}</div>}
           </div>

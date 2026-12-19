@@ -263,12 +263,72 @@ function mergeToolCall(
   };
 }
 
-function stopStreamingBlocks(timeline: TimelineEntry[]): TimelineEntry[] {
+function stopStreamingBlocks(
+  timeline: TimelineEntry[],
+  mutateInPlace = false,
+): TimelineEntry[] {
+  let hasStreaming = false;
+  for (let i = timeline.length - 1; i >= 0; i--) {
+    const item = timeline[i];
+    if ((item.kind === "assistant" || item.kind === "thought") && item.streaming) {
+      hasStreaming = true;
+      break;
+    }
+  }
+  if (!hasStreaming) return timeline;
+  if (mutateInPlace) {
+    for (let i = timeline.length - 1; i >= 0; i--) {
+      const item = timeline[i];
+      if ((item.kind === "assistant" || item.kind === "thought") && item.streaming) {
+        timeline[i] = { ...item, streaming: false };
+      }
+    }
+    return timeline;
+  }
   return timeline.map((item) =>
-    item.kind === "assistant" || item.kind === "thought"
+    (item.kind === "assistant" || item.kind === "thought") && item.streaming
       ? { ...item, streaming: false }
       : item,
   );
+}
+
+function stopStreamingThoughts(
+  timeline: TimelineEntry[],
+  mutateInPlace = false,
+): TimelineEntry[] {
+  let hasStreamingThought = false;
+  for (let i = timeline.length - 1; i >= 0; i--) {
+    const item = timeline[i];
+    if (item.kind === "thought" && item.streaming) {
+      hasStreamingThought = true;
+      break;
+    }
+  }
+  if (!hasStreamingThought) return timeline;
+  if (mutateInPlace) {
+    for (let i = timeline.length - 1; i >= 0; i--) {
+      const item = timeline[i];
+      if (item.kind === "thought" && item.streaming) {
+        timeline[i] = { ...item, streaming: false };
+      }
+    }
+    return timeline;
+  }
+  return timeline.map((item) =>
+    item.kind === "thought" && item.streaming
+      ? { ...item, streaming: false }
+      : item,
+  );
+}
+
+function findLastToolIndex(timeline: TimelineEntry[], toolCallId: string): number {
+  for (let i = timeline.length - 1; i >= 0; i--) {
+    const item = timeline[i];
+    if (item.kind === "tool" && item.toolCall.toolCallId === toolCallId) {
+      return i;
+    }
+  }
+  return -1;
 }
 
 function attachmentLabel(src: string) {
@@ -342,24 +402,34 @@ function reduceAcpEvent(
   state: WorkbenchState,
   event: WorkbenchEvent,
   replay = false,
+  mutateInPlace = false,
 ): WorkbenchState {
   const session = state.sessions[event.sessionId];
   if (!session) return state;
 
-  const updateSession = (patch: Partial<SessionViewModel>): WorkbenchState => ({
-    ...state,
-    sessions: {
-      ...state.sessions,
-      [event.sessionId]: {
-        ...session,
-        ...patch,
-        updatedAt:
-          replay || !session.runningTurn
-            ? session.updatedAt
-            : new Date().toISOString(),
+  const updateSession = (patch: Partial<SessionViewModel>): WorkbenchState => {
+    if (mutateInPlace) {
+      Object.assign(session, patch);
+      return state;
+    }
+    return {
+      ...state,
+      sessions: {
+        ...state.sessions,
+        [event.sessionId]: {
+          ...session,
+          ...patch,
+          updatedAt:
+            replay || !session.runningTurn
+              ? session.updatedAt
+              : new Date().toISOString(),
+        },
       },
-    },
-  });
+    };
+  };
+
+  const writableTimeline = (source: TimelineEntry[]) =>
+    mutateInPlace ? source : source === session.timeline ? source.slice() : source;
 
   switch (event.type) {
     case "session_initialized":
@@ -373,7 +443,7 @@ function reduceAcpEvent(
       });
 
     case "thought_delta": {
-      const tl = [...session.timeline];
+      const tl = writableTimeline(session.timeline);
       const last = tl[tl.length - 1];
       if (
         last &&
@@ -383,11 +453,16 @@ function reduceAcpEvent(
           !last.messageId ||
           last.messageId === event.messageId)
       ) {
-        tl[tl.length - 1] = {
-          ...last,
-          messageId: event.messageId ?? last.messageId,
-          text: last.text + event.text,
-        };
+        if (mutateInPlace) {
+          last.messageId = event.messageId ?? last.messageId;
+          last.text += event.text;
+        } else {
+          tl[tl.length - 1] = {
+            ...last,
+            messageId: event.messageId ?? last.messageId,
+            text: last.text + event.text,
+          };
+        }
       } else {
         tl.push({
           id: crypto.randomUUID(),
@@ -402,32 +477,25 @@ function reduceAcpEvent(
 
     case "message_image": {
       const id = crypto.randomUUID();
-      return updateSession({
-        timeline: [
-          ...stopStreamingBlocks(session.timeline),
+      const tl = writableTimeline(stopStreamingBlocks(session.timeline, mutateInPlace));
+      tl.push({
+        kind: "media",
+        id,
+        items: [
           {
-            kind: "media",
             id,
-            items: [
-              {
-                id,
-                type: "image",
-                title: "智能体输出的图片",
-                mimeType: event.mimeType,
-                dataUrl: `data:${event.mimeType};base64,${event.data}`,
-              },
-            ],
+            type: "image",
+            title: "智能体输出的图片",
+            mimeType: event.mimeType,
+            dataUrl: `data:${event.mimeType};base64,${event.data}`,
           },
         ],
       });
+      return updateSession({ timeline: tl });
     }
 
     case "message_delta": {
-      const tl = session.timeline.map((item) =>
-        item.kind === "thought" && item.streaming
-          ? { ...item, streaming: false }
-          : item,
-      );
+      const tl = writableTimeline(stopStreamingThoughts(session.timeline, mutateInPlace));
       const last = tl[tl.length - 1];
       if (
         last &&
@@ -438,12 +506,18 @@ function reduceAcpEvent(
           !last.messageId ||
           last.messageId === event.messageId)
       ) {
-        tl[tl.length - 1] = {
-          ...last,
-          phase: event.phase ?? last.phase,
-          messageId: event.messageId ?? last.messageId,
-          text: last.text + event.text,
-        };
+        if (mutateInPlace) {
+          last.phase = event.phase ?? last.phase;
+          last.messageId = event.messageId ?? last.messageId;
+          last.text += event.text;
+        } else {
+          tl[tl.length - 1] = {
+            ...last,
+            phase: event.phase ?? last.phase,
+            messageId: event.messageId ?? last.messageId,
+            text: last.text + event.text,
+          };
+        }
       } else {
         tl.push({
           id: crypto.randomUUID(),
@@ -460,7 +534,7 @@ function reduceAcpEvent(
     case "user_message_delta": {
       // Live sends already have an optimistic user bubble.
       if (!replay && session.runningTurn) return state;
-      const timeline = [...session.timeline];
+      const timeline = writableTimeline(session.timeline);
       const last = timeline.at(-1);
       const id = event.messageId
         ? "user-" + event.messageId
@@ -495,17 +569,9 @@ function reduceAcpEvent(
     }
 
     case "tool_call_updated": {
-      const tl = session.timeline.map((item) =>
-        item.kind === "thought" && item.streaming
-          ? { ...item, streaming: false }
-          : item,
-      );
-      const existingIdx = tl.findIndex(
-        (item) =>
-          item.kind === "tool" &&
-          item.toolCall.toolCallId === event.toolCall.toolCallId,
-      );
-      const existing = tl[existingIdx];
+      const tl = writableTimeline(stopStreamingThoughts(session.timeline, mutateInPlace));
+      const existingIdx = findLastToolIndex(tl, event.toolCall.toolCallId);
+      const existing = existingIdx >= 0 ? tl[existingIdx] : undefined;
       const prevTool = existing?.kind === "tool" ? existing.toolCall : undefined;
       const mergedTool = mergeToolCall(prevTool, event.toolCall);
       if (existing?.kind === "tool") {
@@ -528,7 +594,7 @@ function reduceAcpEvent(
     case "plan_updated": {
       // Keep the first plan event in sequence. Updating a checklist must not
       // move earlier messages or add another card on each step.
-      const timeline = [...session.timeline];
+      const timeline = writableTimeline(session.timeline);
       let index = timeline.length - 1;
       while (index >= 0 && timeline[index].kind !== "plan" && timeline[index].kind !== "user") index--;
       if (timeline[index]?.kind !== "plan") index = -1;
@@ -702,12 +768,14 @@ function reduceAcpEvent(
       return updateSession({ title: event.title });
 
     case "turn_completed": {
-      const timeline = stopStreamingBlocks(session.timeline);
+      const stopped = stopStreamingBlocks(session.timeline, mutateInPlace);
+      let timeline = stopped;
       const completedAt = replay ? undefined : Date.now();
       for (let i = timeline.length - 1; i >= 0; i--) {
         const item = timeline[i];
         if (item.kind === "user") break;
         if (item.kind === "assistant") {
+          timeline = writableTimeline(stopped);
           timeline[i] = {
             ...item,
             stopped: event.stopReason === "cancelled",
@@ -822,7 +890,7 @@ function restoreHistory(
   };
   let replay = { ...initialState, sessions: { [id]: base } };
   for (const event of history) {
-    replay = reduceAcpEvent(replay, event, true);
+    replay = reduceAcpEvent(replay, event, true, true);
   }
   const restored = replay.sessions[id];
   return {
@@ -834,7 +902,7 @@ function restoreHistory(
         modes: summary.modes ?? restored.modes,
         speed: summary.speed ?? restored.speed,
         updatedAt: original.updatedAt,
-        timeline: stopStreamingBlocks(restored.timeline),
+        timeline: stopStreamingBlocks(restored.timeline, true),
       },
     },
   };
@@ -1697,22 +1765,27 @@ export function useWorkbenchController(bridge: HostBridge) {
     [bridge],
   );
 
-  function newChat(workspaceId: string | null, provider?: AgentProviderId) {
-    navigation.current++;
-    options.reset(provider);
-    dispatch({ type: "SELECT_WORKSPACE", workspaceId });
-  }
+  const optionsRef = useRef(options);
+  optionsRef.current = options;
 
-  function selectDraftWorkspace(workspaceId: string | null) {
+  const newChat = useCallback((workspaceId: string | null, provider?: AgentProviderId) => {
+    navigation.current++;
+    optionsRef.current.reset(provider);
+    dispatch({ type: "SELECT_WORKSPACE", workspaceId });
+  }, []);
+
+  const selectDraftWorkspace = useCallback((workspaceId: string | null) => {
     navigation.current++;
     dispatch({ type: "SELECT_WORKSPACE", workspaceId });
-  }
+  }, []);
 
   const activeWorkspace = useMemo(
     () =>
       state.workspaces.find((w) => w.id === state.activeWorkspaceId) ?? null,
     [state.workspaces, state.activeWorkspaceId],
   );
+  const activeWorkspaceRef = useRef<WorkspaceProject | null>(null);
+  activeWorkspaceRef.current = activeWorkspace;
 
   const activeSession = useMemo(
     () =>
@@ -1721,6 +1794,8 @@ export function useWorkbenchController(bridge: HostBridge) {
         : null,
     [state.sessions, state.activeSessionId],
   );
+  const activeSessionRef = useRef<SessionViewModel | null>(null);
+  activeSessionRef.current = activeSession;
 
   const setThinkingEffort = useCallback(
     (effort: ThinkingEffortLevel) => {
@@ -1777,14 +1852,22 @@ export function useWorkbenchController(bridge: HostBridge) {
   );
 
   useEffect(() => {
-    if (activeSession?.archivedAt) {
-      newChat(activeSession.workspaceId);
-    } else if (activeSession?.stale || activeSession?.preview) {
-      void restore(activeSession);
+    const current = activeSessionRef.current;
+    if (current?.archivedAt) {
+      newChat(current.workspaceId);
+    } else if (current?.stale || current?.preview) {
+      void restore(current);
     }
-  }, [activeSession, restore]);
+  }, [
+    activeSession?.id,
+    activeSession?.archivedAt,
+    activeSession?.stale,
+    activeSession?.preview,
+    restore,
+    newChat,
+  ]);
 
-  async function changeArchive(ids: string[], archived: boolean) {
+  const changeArchive = useCallback(async (ids: string[], archived: boolean) => {
     if (archiveLocks.current.size) throw new Error("正在处理其他归档请求");
     const done: string[] = [];
     const failures: string[] = [];
@@ -1821,24 +1904,25 @@ export function useWorkbenchController(bridge: HostBridge) {
       setArchiveBusy(false);
     }
     return { done, failures };
-  }
+  }, [bridge]);
 
   const selectSession = useCallback(
     (sessionId: string | null) => {
+      const currentSessions = latestSessions.current;
       if (
         sessionId &&
         (archiveLocks.current.has(sessionId) ||
-          state.sessions[sessionId]?.archivedAt)
+          currentSessions[sessionId]?.archivedAt)
       )
         return;
       navigation.current++;
       dispatch({ type: "SELECT_SESSION", sessionId });
-      const session = sessionId && state.sessions[sessionId];
+      const session = sessionId && currentSessions[sessionId];
       if (!session) return;
       if (!session.live || session.stale) void restore(session);
       else if (!session.runningTurn) syncProvider(session.provider);
     },
-    [state.sessions, restore, syncProvider],
+    [restore, syncProvider],
   );
 
   async function disconnectSession(sessionId: string) {
@@ -1885,7 +1969,7 @@ export function useWorkbenchController(bridge: HostBridge) {
 
       const targetSession = sessionId
         ? (latestSessions.current[sessionId] ?? null)
-        : activeSession;
+        : activeSessionRef.current;
       if (sessionId && !targetSession) return false;
       if (
         targetSession &&
@@ -1898,9 +1982,10 @@ export function useWorkbenchController(bridge: HostBridge) {
       )
         return false;
       let targetSessionId = targetSession?.id ?? null;
-      const provider = targetSession?.provider ?? options.provider;
+      const currentOptions = optionsRef.current;
+      const provider = targetSession?.provider ?? currentOptions.provider;
       if (!targetSessionId) {
-        const workspaceId = activeWorkspace?.id ?? null;
+        const workspaceId = activeWorkspaceRef.current?.id ?? null;
         const title =
           visiblePrompt(text).split("\n")[0].slice(0, 38) ||
           files[0]?.name ||
@@ -1911,9 +1996,9 @@ export function useWorkbenchController(bridge: HostBridge) {
           const summary = await bridge.startSession({
             workspaceId,
             provider,
-            modelId: options.modelId,
-            modeId: options.modeId,
-            speed: options.speedValue,
+            modelId: currentOptions.modelId,
+            modeId: currentOptions.modeId,
+            speed: currentOptions.speedValue,
           });
           if (summary.modes?.currentModeId) {
             saveSessionMode(
@@ -1971,38 +2056,39 @@ export function useWorkbenchController(bridge: HostBridge) {
         return false;
       }
     },
-    [activeSession, activeWorkspace, bridge, options, syncProvider],
+    [bridge, syncProvider],
   );
 
   const cancelTurn = useCallback(
     async (sessionId?: string) => {
       const target = sessionId
         ? (latestSessions.current[sessionId] ?? null)
-        : activeSession;
+        : activeSessionRef.current;
       if (!target?.live) return;
       // Acknowledging the cancellation request does not finish the ACP turn.
       await bridge.cancelPrompt(target.id);
     },
-    [activeSession, bridge],
+    [bridge],
   );
 
   const changeMode = useCallback(
     async (modeId: string) => {
+      const current = activeSessionRef.current;
       if (
-        !activeSession?.live ||
-        activeSession.switchingMode ||
-        activeSession.runningTurn
+        !current?.live ||
+        current.switchingMode ||
+        current.runningTurn
       ) return;
-      const sessionId = activeSession.id;
+      const sessionId = current.id;
       dispatch({ type: "SWITCHING_MODE", sessionId, pending: true });
       try {
         await bridge.setMode(sessionId, modeId);
         saveSessionMode(
-          activeSession.provider,
-          activeSession.acpSessionId,
+          current.provider,
+          current.acpSessionId,
           modeId,
         );
-        options.rememberMode(activeSession.provider, modeId);
+        optionsRef.current.rememberMode(current.provider, modeId);
         dispatch({
           type: "SET_SESSION_MODE",
           sessionId,
@@ -2017,19 +2103,20 @@ export function useWorkbenchController(bridge: HostBridge) {
         dispatch({ type: "SWITCHING_MODE", sessionId, pending: false });
       }
     },
-    [activeSession, bridge, options.rememberMode],
+    [bridge],
   );
 
   const changeModel = useCallback(
     async (modelId: string, modeId?: string) => {
-      if (!activeSession?.live) return;
+      const current = activeSessionRef.current;
+      if (!current?.live) return;
       try {
-        let modes = activeSession.modes;
-        if (modelId !== activeSession.models?.currentModelId) {
-          const updated = await bridge.setModel(activeSession.id, modelId);
+        let modes = current.modes;
+        if (modelId !== current.models?.currentModelId) {
+          const updated = await bridge.setModel(current.id, modelId);
           dispatch({
             type: "SET_SESSION_MODEL",
-            sessionId: activeSession.id,
+            sessionId: current.id,
             modelId,
             modes: updated,
           });
@@ -2047,20 +2134,21 @@ export function useWorkbenchController(bridge: HostBridge) {
         });
       }
     },
-    [activeSession, bridge, changeMode],
+    [bridge, changeMode],
   );
 
   const changeSpeed = useCallback(
     async (value: string) => {
+      const current = activeSessionRef.current;
       if (
-        !activeSession?.live ||
-        activeSession.switchingMode ||
-        activeSession.runningTurn ||
-        !activeSession.speed
+        !current?.live ||
+        current.switchingMode ||
+        current.runningTurn ||
+        !current.speed
       )
         return;
-      const sessionId = activeSession.id;
-      const currentSpeed = activeSession.speed;
+      const sessionId = current.id;
+      const currentSpeed = current.speed;
       if (currentSpeed.currentValue === value) return;
       try {
         const updated = await bridge.setSpeed(
@@ -2069,11 +2157,11 @@ export function useWorkbenchController(bridge: HostBridge) {
           value,
         );
         saveSessionSpeed(
-          activeSession.provider,
-          activeSession.acpSessionId,
+          current.provider,
+          current.acpSessionId,
           value,
         );
-        options.rememberSpeed(activeSession.provider, value);
+        optionsRef.current.rememberSpeed(current.provider, value);
         dispatch({
           type: "SET_SESSION_SPEED",
           sessionId,
@@ -2086,31 +2174,33 @@ export function useWorkbenchController(bridge: HostBridge) {
         });
       }
     },
-    [activeSession, bridge, options.rememberSpeed],
+    [bridge],
   );
 
   const toggleAutoApprove = useCallback(
     async (enabled: boolean) => {
-      if (!activeSession) return;
+      const current = activeSessionRef.current;
+      if (!current) return;
       dispatch({
         type: "SET_SESSION_AUTO_APPROVE",
-        sessionId: activeSession.id,
+        sessionId: current.id,
         enabled,
       });
-      if (activeSession.live) {
-        await bridge.setSessionAutoApprove(activeSession.id, enabled);
+      if (current.live) {
+        await bridge.setSessionAutoApprove(current.id, enabled);
       }
     },
-    [activeSession, bridge],
+    [bridge],
   );
 
   // The request stays locked across session switches until the host resolves it.
   const resolvePermission = useCallback(
     async (approvalId: string, optionId: string | null) => {
-      if (!activeSession?.live || activeSession.readOnly) return;
-      const request = activeSession.pendingPermissions.find((p) => p.approvalId === approvalId);
+      const current = activeSessionRef.current;
+      if (!current?.live || current.readOnly) return;
+      const request = current.pendingPermissions.find((p) => p.approvalId === approvalId);
       if (!request || request.submitting) return;
-      const action = { type: "SUBMIT_PERMISSION", sessionId: activeSession.id, approvalId } as const;
+      const action = { type: "SUBMIT_PERMISSION", sessionId: current.id, approvalId } as const;
       dispatch(action);
       try {
         const ok = await bridge.resolvePermission(approvalId, optionId);
@@ -2119,7 +2209,7 @@ export function useWorkbenchController(bridge: HostBridge) {
         dispatch({ ...action, error: String(error) || "审批提交失败" });
       }
     },
-    [activeSession, bridge],
+    [bridge],
   );
 
   const answerQuestion = useCallback(
@@ -2132,14 +2222,15 @@ export function useWorkbenchController(bridge: HostBridge) {
 
   const dismissNotice = useCallback(
     (noticeId: string) => {
-      if (!activeSession) return;
+      const current = activeSessionRef.current;
+      if (!current) return;
       dispatch({
         type: "DISMISS_NOTICE",
-        sessionId: activeSession.id,
+        sessionId: current.id,
         noticeId,
       });
     },
-    [activeSession],
+    [],
   );
 
   const openBrowserTab = useCallback((browserUrl = "") => {
@@ -2211,11 +2302,57 @@ export function useWorkbenchController(bridge: HostBridge) {
   );
 
   const { displaySession, renameSession, hasCustomTitle } = useSessionTitles();
-  const { orderedSessions, archivedSessions } = useMemo(() => {
+  const sessionListCacheRef = useRef<{
+    sessionMetas: Record<string, SessionViewModel>;
+    orderedSessions: SessionViewModel[];
+    archivedSessions: SessionViewModel[];
+  }>({
+    sessionMetas: {},
+    orderedSessions: [],
+    archivedSessions: [],
+  });
+  const { sessionMetas, orderedSessions, archivedSessions } = useMemo(() => {
+    const prev = sessionListCacheRef.current;
+    const prevMetas = prev.sessionMetas;
+    const nextSessions = Object.values(state.sessions);
+    let unchanged = nextSessions.length === Object.keys(prevMetas).length;
+    const nextMetas: Record<string, SessionViewModel> = {};
+    for (const raw of nextSessions) {
+      const displayed = displaySession(raw);
+      const existing = prevMetas[displayed.id];
+      if (
+        existing &&
+        existing.acpSessionId === displayed.acpSessionId &&
+        existing.title === displayed.title &&
+        existing.workspaceId === displayed.workspaceId &&
+        existing.cwd === displayed.cwd &&
+        existing.provider === displayed.provider &&
+        existing.live === displayed.live &&
+        existing.starting === displayed.starting &&
+        existing.switchingMode === displayed.switchingMode &&
+        existing.runningTurn === displayed.runningTurn &&
+        existing.readOnly === displayed.readOnly &&
+        existing.preview === displayed.preview &&
+        existing.indexed === displayed.indexed &&
+        existing.stale === displayed.stale &&
+        existing.archivedAt === displayed.archivedAt &&
+        existing.stopReason === displayed.stopReason &&
+        (existing.sidebarOrderAt ?? existing.updatedAt) ===
+          (displayed.sidebarOrderAt ?? displayed.updatedAt) &&
+        existing.pendingPermissions.length === displayed.pendingPermissions.length &&
+        existing.pendingElicitations.length === displayed.pendingElicitations.length
+      ) {
+        nextMetas[displayed.id] = existing;
+      } else {
+        unchanged = false;
+        nextMetas[displayed.id] = displayed;
+      }
+    }
+    if (unchanged) return prev;
     const orderedSessions: SessionViewModel[] = [];
     const archivedSessions: SessionViewModel[] = [];
-    for (const session of Object.values(state.sessions)) {
-      (session.archivedAt ? archivedSessions : orderedSessions).push(displaySession(session));
+    for (const session of Object.values(nextMetas)) {
+      (session.archivedAt ? archivedSessions : orderedSessions).push(session);
     }
     orderedSessions.sort(
       (a, b) =>
@@ -2223,7 +2360,9 @@ export function useWorkbenchController(bridge: HostBridge) {
         Date.parse(a.sidebarOrderAt ?? a.updatedAt),
     );
     archivedSessions.sort((a, b) => (b.archivedAt ?? 0) - (a.archivedAt ?? 0));
-    return { orderedSessions, archivedSessions };
+    const next = { sessionMetas: nextMetas, orderedSessions, archivedSessions };
+    sessionListCacheRef.current = next;
+    return next;
   }, [state.sessions, displaySession]);
 
   // Don't let one slow session index consume the entire startup budget.
@@ -2258,6 +2397,7 @@ export function useWorkbenchController(bridge: HostBridge) {
     activeSession: activeSession && displaySession(activeSession),
     renameSession,
     hasCustomTitle,
+    sessionMetas,
     orderedSessions,
     archivedSessions,
     archiveBusy,

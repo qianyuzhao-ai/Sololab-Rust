@@ -134,7 +134,7 @@ impl Default for AcpSessionManager {
 
 impl AcpSessionManager {
     pub fn new(inherited_env: HashMap<String, String>) -> Self {
-        let (event_tx, _) = broadcast::channel(512);
+        let (event_tx, _) = broadcast::channel(2048);
         Self {
             sessions: Mutex::new(HashMap::new()),
             permissions: Arc::new(PermissionBroker::new()),

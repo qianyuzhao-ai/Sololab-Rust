@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ComponentProps } from "react";
+import { memo, useMemo, useRef, useState, type ComponentProps } from "react";
 import { defaultComponents } from "streamdown";
 import { editablePrompt, editPrompt, mcpAnchor, noteAnchor, submittedPrompt, visiblePrompt } from "../prompt/noteLinks";
 import { ImageOff, Pencil } from "lucide-react";
@@ -52,7 +52,7 @@ function UserMessageImageTile({
       <div
         role="status"
         aria-label={`正在加载图片 ${name}`}
-        className="size-14 shrink-0 animate-pulse rounded-card border border-line bg-surface-panel"
+        className="size-14 shrink-0 motion-safe:animate-pulse rounded-card border border-line bg-surface-panel"
       />
     );
   }
@@ -82,7 +82,7 @@ function UserMessageImageTile({
   );
 }
 
-export function UserMessage({
+export const UserMessage = memo(function UserMessage({
   entry,
   loadImage,
   onResend,
@@ -111,22 +111,43 @@ export function UserMessage({
         onClick={e => { e.preventDefault(); openNote.current?.(id); }}>{props.children}</a>;
     },
   }), [imageComponents]);
-  const files = entry.attachments?.filter((item) => typeof item === "string");
-  const images = entry.attachments?.filter((item) => typeof item !== "string");
-  const hasAttachments = Boolean(images?.length || files?.length);
+  const { files, images } = useMemo(() => {
+    const fileList: string[] = [];
+    const imageList: { name: string; imageUrl: string }[] = [];
+    for (const item of entry.attachments ?? []) {
+      if (typeof item === "string") fileList.push(item);
+      else imageList.push(item);
+    }
+    return { files: fileList, images: imageList };
+  }, [entry.attachments]);
+  const hasAttachments = Boolean(images.length || files.length);
   const [edit, setEdit] = useState<ReturnType<typeof editablePrompt>>();
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   const [lightbox, setLightbox] = useState<ImageLightboxItem | null>(null);
-  const time = new Date(entry.createdAt);
-  const canResend =
-    !!entry.files?.length ||
-    !entry.attachments?.length ||
-    entry.attachments.every(
-      (item) =>
-        typeof item !== "string" &&
-        /^data:image\/[\w.+-]+;base64,/i.test(item.imageUrl),
-    );
+  const formattedTime = useMemo(() => {
+    const time = new Date(entry.createdAt);
+    if (!Number.isFinite(+time)) return null;
+    return {
+      iso: time.toISOString(),
+      title: time.toLocaleString("zh-CN"),
+      label: time.toLocaleTimeString("zh-CN", {
+        hour: "numeric",
+        minute: "2-digit",
+      }),
+    };
+  }, [entry.createdAt]);
+  const canResend = useMemo(
+    () =>
+      !!entry.files?.length ||
+      !entry.attachments?.length ||
+      entry.attachments.every(
+        (item) =>
+          typeof item !== "string" &&
+          /^data:image\/[\w.+-]+;base64,/i.test(item.imageUrl),
+      ),
+    [entry.files, entry.attachments],
+  );
   async function resend() {
     if (!onResend || !edit?.text.trim() || sending || disabled) return;
     setSending(true);
@@ -206,6 +227,8 @@ export function UserMessage({
                 className="flex w-fit max-w-full flex-col gap-2 rounded-sheet rounded-br-compact bg-surface-muted px-4 py-3 text-body leading-relaxed wrap-anywhere [&_p]:whitespace-pre-line"
               >
                 <MessageResponse
+                  mode="static"
+                  parseIncompleteMarkdown={false}
                   isAnimating={false}
                   remarkPlugins={messageRemarkPlugins}
                   components={components}
@@ -233,15 +256,12 @@ export function UserMessage({
           <MessageFooter reveal={edit === undefined}>
             {edit === undefined ? (
               <>
-                {Number.isFinite(+time) && (
+                {formattedTime && (
                   <time
-                    dateTime={time.toISOString()}
-                    title={time.toLocaleString("zh-CN")}
+                    dateTime={formattedTime.iso}
+                    title={formattedTime.title}
                   >
-                    {time.toLocaleTimeString("zh-CN", {
-                      hour: "numeric",
-                      minute: "2-digit",
-                    })}
+                    {formattedTime.label}
                   </time>
                 )}
                 <TextActions text={visiblePrompt(entry.text)} />
@@ -283,7 +303,7 @@ export function UserMessage({
           </MessageFooter>
         </MessageBody>
       </MessageRow>
-      <ImageLightbox item={lightbox} onClose={() => setLightbox(null)} />
+      {lightbox && <ImageLightbox item={lightbox} onClose={() => setLightbox(null)} />}
     </>
   );
-}
+});

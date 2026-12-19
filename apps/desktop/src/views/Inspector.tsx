@@ -1,4 +1,4 @@
-import { lazy, Suspense, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
+import { lazy, memo, Suspense, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import {
   ChevronDownIcon,
   GitBranchIcon,
@@ -67,7 +67,7 @@ export interface InspectorProps extends ContentProps {
   onCloseTab: (id: number) => void;
 }
 
-export function Inspector({
+export const Inspector = memo(function Inspector({
   open,
   tabs,
   activeTabId,
@@ -299,7 +299,7 @@ export function Inspector({
       )}
     </aside>
   );
-}
+});
 
 function InspectorContent({
   notesHost,

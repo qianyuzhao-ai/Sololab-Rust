@@ -160,12 +160,46 @@ export function SessionStage({
     onCancelTurn,
   );
 
+  const composerRef = useRef(composer);
+  composerRef.current = composer;
+
   const lastInsertSeq = useRef(0);
   useEffect(() => {
     if (!composerInsert || composerInsert.seq === lastInsertSeq.current) return;
     lastInsertSeq.current = composerInsert.seq;
-    composer.insert(composerInsert);
-  }, [composer, composerInsert]);
+    composerRef.current.insert(composerInsert);
+  }, [composerInsert]);
+
+  const handleComposerDraft = useCallback(
+    (draft: typeof composer.draft) => composerRef.current.patch({ draft }),
+    [],
+  );
+  const handleResumeQueue = useCallback(() => {
+    const first = composerRef.current.queue[0];
+    if (first) void composerRef.current.submit(first, true);
+  }, []);
+  const handleUpdateQueue = useCallback(
+    (queue: typeof composer.queue) => composerRef.current.patch({ queue }),
+    [],
+  );
+  const handleQueryNotes = useCallback(() => {
+    void notes.ensureIndex().catch(console.error);
+  }, [notes]);
+  const handleComposerCancel = useCallback(() => {
+    void composerRef.current.stop();
+  }, []);
+  const handleComposerSend = useCallback((d: typeof composer.draft) => {
+    void composerRef.current.submit(d);
+  }, []);
+  const handleComposerInterrupt = useCallback(
+    (d: typeof composer.draft, opts?: { fromQueue?: boolean }) => {
+      void composerRef.current.interrupt(d, opts);
+    },
+    [],
+  );
+  const handleCancelInterrupt = useCallback(() => {
+    composerRef.current.cancelInterrupt();
+  }, []);
 
   const effectiveProvider = activeSession?.provider ?? options.provider;
   const effectiveEffort =
@@ -216,6 +250,89 @@ export function SessionStage({
 
   const draft = !activeSession;
   const catalog = draft ? options.catalog : undefined;
+  const composerWorkspace = useMemo(
+    () =>
+      draft
+        ? {
+            project: activeWorkspace,
+            projects,
+            selectProject: onProject,
+            context: composer.context,
+            selectBranch: composer.selectBranch,
+            locked: !!composer.pending || composer.switching,
+          }
+        : undefined,
+    [
+      draft,
+      activeWorkspace,
+      projects,
+      onProject,
+      composer.context,
+      composer.selectBranch,
+      composer.pending,
+      composer.switching,
+    ],
+  );
+  const optionsLoad = options.load;
+  const optionsModelId = options.modelId;
+  const handleLoadOptions = useMemo(
+    () =>
+      draft
+        ? () =>
+            void optionsLoad(
+              effectiveProvider,
+              false,
+              effectiveProvider === "pi" ? optionsModelId : undefined,
+            )
+        : undefined,
+    [draft, optionsLoad, effectiveProvider, optionsModelId],
+  );
+  const isLiveSession = Boolean(activeSession?.live);
+  const composerNotice = useMemo(() => {
+    if (composer.pending && !isLiveSession) {
+      return (
+        <p role="status" className="px-2 text-caption text-content-secondary">
+          正在连接 CLI…
+        </p>
+      );
+    }
+    if (composer.error || composer.recovery) {
+      return (
+        <div
+          role="alert"
+          className="flex justify-between gap-2 rounded-panel bg-status-warning-subtle p-2 text-caption"
+        >
+          {composer.error ?? "有一条发送结果待核实的草稿"}
+          {composer.recovery && (
+            <Button
+              size="xs"
+              variant="link"
+              onClick={() => {
+                const c = composerRef.current;
+                c.patch({
+                  draft: c.recovery,
+                  recovery:
+                    c.draft.text || c.draft.files.length ? c.draft : undefined,
+                });
+              }}
+            >
+              切换草稿
+            </Button>
+          )}
+          <Button
+            size="xs"
+            variant="ghost"
+            onClick={() =>
+              composerRef.current.patch({ error: undefined, recovery: undefined })
+            }
+          >
+            关闭
+          </Button>
+        </div>
+      );
+    }
+    return null;
+  }, [composer.pending, composer.error, composer.recovery, isLiveSession]);
   return (
     <main className="sl-session-stage flex min-h-0 min-w-95 flex-1 flex-col bg-surface-base">
       <header
@@ -419,71 +536,22 @@ export function SessionStage({
                 readAttachments={isTauriRuntime() ? readDesktopAttachments : undefined}
                 key={composer.id}
                 draft={composer.draft}
-                onDraft={(draft) => composer.patch({ draft })}
+                onDraft={handleComposerDraft}
                 queue={composer.queue}
-                resumeQueue={() => {
-                  if (composer.queue[0])
-                    void composer.submit(composer.queue[0], true);
-                }}
-                updateQueue={(queue) => composer.patch({ queue })}
-                notice={
-                  composer.pending && !activeSession?.live ? (
-                    <p role="status" className="px-2 text-caption text-content-secondary">
-                      正在连接 CLI…
-                    </p>
-                  ) : composer.error || composer.recovery ? (
-                    <div
-                      role="alert"
-                      className="flex justify-between gap-2 rounded-panel bg-status-warning-subtle p-2 text-caption"
-                    >
-                      {composer.error ?? "有一条发送结果待核实的草稿"}
-                      {composer.recovery && (
-                        <Button size="xs" variant="link"
-                          onClick={() =>
-                            composer.patch({
-                              draft: composer.recovery,
-                              recovery:
-                                composer.draft.text || composer.draft.files.length
-                                  ? composer.draft
-                                  : undefined,
-                            })
-                          }
-                        >
-                          切换草稿
-                        </Button>
-                      )}
-                      <Button size="xs" variant="ghost"
-                        onClick={() =>
-                          composer.patch({ error: undefined, recovery: undefined })
-                        }
-                      >
-                        关闭
-                      </Button>
-                    </div>
-                  ) : null
-                }
+                resumeQueue={handleResumeQueue}
+                updateQueue={handleUpdateQueue}
+                notice={composerNotice}
                 referenceActions={browserReferences}
                 notes={noteOptions}
-                onQueryNotes={() => { void notes.ensureIndex().catch(console.error); }}
-                workspace={
-                  draft
-                    ? {
-                        project: activeWorkspace,
-                        projects,
-                        selectProject: onProject,
-                        context: composer.context,
-                        selectBranch: composer.selectBranch,
-                        locked: !!composer.pending || composer.switching,
-                      }
-                    : undefined
-                }
+                onQueryNotes={handleQueryNotes}
+                workspace={composerWorkspace}
                 stopping={composer.stopping}
-                onCancel={composer.stop}
-                onSend={(d) => void composer.submit(d)}
+                onCancel={handleComposerCancel}
+                onSend={handleComposerSend}
                 runningSubmitMode={runningSubmitMode}
-                onInterrupt={(d, options) => void composer.interrupt(d, options)}
+                onInterrupt={handleComposerInterrupt}
                 interruptingDraft={composer.interruptingDraft ?? null}
-                onCancelInterrupt={composer.cancelInterrupt}
+                onCancelInterrupt={handleCancelInterrupt}
                 agents={agents}
                 availableCommands={activeSession?.availableCommands}
                 contextUsage={activeSession?.contextUsage}
@@ -523,15 +591,7 @@ export function SessionStage({
                 models={
                   draft ? options.models : activeSession.models?.availableModels
                 }
-                onLoadOptions={
-                  draft
-                    ? () => void options.load(
-                        effectiveProvider,
-                        false,
-                        effectiveProvider === "pi" ? options.modelId : undefined,
-                      )
-                    : undefined
-                }
+                onLoadOptions={handleLoadOptions}
                 loadingOptions={catalog?.loading}
                 optionsError={catalog?.error}
                 defaultProvider={options.preferred && providerKey(options.preferred)}

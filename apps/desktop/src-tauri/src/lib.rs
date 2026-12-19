@@ -135,18 +135,10 @@ pub fn run() {
             let app_handle = app.handle().clone();
             let mut rx = session_mgr_for_events.subscribe();
             tauri::async_runtime::spawn(async move {
-                use tokio::sync::broadcast::error::RecvError;
-                loop {
-                    match rx.recv().await {
-                        Ok(event) => {
-                            let _ = app_handle.emit("sololab://acp-event", &event);
-                        }
-                        Err(RecvError::Lagged(count)) => {
-                            tracing::warn!(count, "ACP events skipped")
-                        }
-                        Err(RecvError::Closed) => break,
-                    }
-                }
+                forward_acp_events(&mut rx, |event| {
+                    let _ = app_handle.emit_to("main", "sololab://acp-event", event);
+                })
+                .await;
             });
             Ok(())
         })
@@ -278,9 +270,156 @@ fn navigation_guard_plugin<R: tauri::Runtime>(
         .build()
 }
 
+const ACP_EVENT_COALESCE_WINDOW: std::time::Duration = std::time::Duration::from_millis(16);
+
+fn is_coalesceable_event(event: &sololab_protocol::WorkbenchEvent) -> bool {
+    use sololab_protocol::WorkbenchEvent;
+    matches!(
+        event,
+        WorkbenchEvent::MessageDelta { .. }
+            | WorkbenchEvent::ThoughtDelta { .. }
+            | WorkbenchEvent::TerminalOutputUpdated {
+                exit_status: None,
+                ..
+            }
+    )
+}
+
+fn try_coalesce_event(
+    pending: &mut sololab_protocol::WorkbenchEvent,
+    incoming: sololab_protocol::WorkbenchEvent,
+) -> Result<(), sololab_protocol::WorkbenchEvent> {
+    use sololab_protocol::WorkbenchEvent;
+    match (pending, incoming) {
+        (
+            WorkbenchEvent::MessageDelta {
+                session_id: ps,
+                message_id: pm,
+                phase: pp,
+                text: pt,
+            },
+            WorkbenchEvent::MessageDelta {
+                session_id: is,
+                message_id: im,
+                phase: ip,
+                text: it,
+            },
+        ) if *ps == is && *pm == im && *pp == ip => {
+            pt.push_str(&it);
+            Ok(())
+        }
+        (
+            WorkbenchEvent::ThoughtDelta {
+                session_id: ps,
+                message_id: pm,
+                text: pt,
+            },
+            WorkbenchEvent::ThoughtDelta {
+                session_id: is,
+                message_id: im,
+                text: it,
+            },
+        ) if *ps == is && *pm == im => {
+            pt.push_str(&it);
+            Ok(())
+        }
+        (
+            WorkbenchEvent::TerminalOutputUpdated {
+                session_id: ps,
+                terminal_id: pt,
+                command: pc,
+                output: po,
+                exit_status: None,
+            },
+            WorkbenchEvent::TerminalOutputUpdated {
+                session_id: is,
+                terminal_id: it,
+                command: ic,
+                output: io,
+                exit_status: None,
+            },
+        ) if *ps == is && *pt == it => {
+            *pc = ic;
+            *po = io;
+            Ok(())
+        }
+        (_, other) => Err(other),
+    }
+}
+
+async fn forward_acp_events<F>(
+    rx: &mut tokio::sync::broadcast::Receiver<sololab_protocol::WorkbenchEvent>,
+    mut emit: F,
+) where
+    F: FnMut(&sololab_protocol::WorkbenchEvent),
+{
+    use tokio::sync::broadcast::error::RecvError;
+
+    let mut pending: Option<sololab_protocol::WorkbenchEvent> = None;
+    let mut deadline: Option<tokio::time::Instant> = None;
+
+    loop {
+        let flush_fut = async {
+            if let Some(until) = deadline {
+                tokio::time::sleep_until(until).await;
+            } else {
+                std::future::pending::<()>().await;
+            }
+        };
+
+        tokio::select! {
+            biased;
+            received = rx.recv() => {
+                match received {
+                    Ok(event) => {
+                        if let Some(mut buffered) = pending.take() {
+                            match try_coalesce_event(&mut buffered, event) {
+                                Ok(()) => {
+                                    pending = Some(buffered);
+                                }
+                                Err(next) => {
+                                    emit(&buffered);
+                                    deadline = None;
+                                    if is_coalesceable_event(&next) {
+                                        pending = Some(next);
+                                        deadline = Some(tokio::time::Instant::now() + ACP_EVENT_COALESCE_WINDOW);
+                                    } else {
+                                        emit(&next);
+                                    }
+                                }
+                            }
+                        } else if is_coalesceable_event(&event) {
+                            pending = Some(event);
+                            deadline = Some(tokio::time::Instant::now() + ACP_EVENT_COALESCE_WINDOW);
+                        } else {
+                            emit(&event);
+                        }
+                    }
+                    Err(RecvError::Lagged(count)) => {
+                        tracing::warn!(count, "ACP events skipped");
+                    }
+                    Err(RecvError::Closed) => {
+                        if let Some(buffered) = pending.take() {
+                            emit(&buffered);
+                        }
+                        break;
+                    }
+                }
+            }
+            _ = flush_fut => {
+                if let Some(buffered) = pending.take() {
+                    emit(&buffered);
+                }
+                deadline = None;
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::allow_webview_navigation;
+    use super::{allow_webview_navigation, forward_acp_events};
+    use sololab_protocol::WorkbenchEvent;
 
     fn parse(raw: &str) -> tauri::Url {
         tauri::Url::parse(raw).expect("valid url")
@@ -345,5 +484,48 @@ mod tests {
             &parse("blob:http://localhost:1420/1234"),
             Some(&dev)
         ));
+    }
+
+    #[tokio::test]
+    async fn coalesces_consecutive_deltas_and_preserves_event_order() {
+        let (tx, mut rx) = tokio::sync::broadcast::channel(32);
+        tx.send(WorkbenchEvent::MessageDelta {
+            phase: None,
+            session_id: "s1".into(),
+            message_id: Some("m1".into()),
+            text: "Hel".into(),
+        })
+        .unwrap();
+        tx.send(WorkbenchEvent::MessageDelta {
+            phase: None,
+            session_id: "s1".into(),
+            message_id: Some("m1".into()),
+            text: "lo ".into(),
+        })
+        .unwrap();
+        tx.send(WorkbenchEvent::MessageDelta {
+            phase: None,
+            session_id: "s1".into(),
+            message_id: Some("m1".into()),
+            text: "world".into(),
+        })
+        .unwrap();
+        tx.send(WorkbenchEvent::TurnCompleted {
+            session_id: "s1".into(),
+            stop_reason: "end_turn".into(),
+            turn_tokens: None,
+        })
+        .unwrap();
+        drop(tx);
+
+        let mut emitted = Vec::new();
+        forward_acp_events(&mut rx, |ev| emitted.push(ev.clone())).await;
+
+        assert_eq!(emitted.len(), 2);
+        match &emitted[0] {
+            WorkbenchEvent::MessageDelta { text, .. } => assert_eq!(text, "Hello world"),
+            other => panic!("expected merged MessageDelta, got {other:?}"),
+        }
+        assert!(matches!(emitted[1], WorkbenchEvent::TurnCompleted { .. }));
     }
 }

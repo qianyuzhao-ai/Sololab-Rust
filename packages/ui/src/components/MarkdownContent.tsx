@@ -61,6 +61,7 @@ const browserPlugins = [...messageRemarkPlugins, () => linkInlineAddresses];
 const FILE_SCHEME_PREFIX = "streamdown://file/";
 
 function preserveFileProtocolLinks(markdown: string): string {
+  if (!markdown.includes("file://")) return markdown;
   return markdown.replace(
     /\]\(file:\/\/([^)]+)\)/g,
     (_m, rest: string) => `](${FILE_SCHEME_PREFIX}${rest})`,
@@ -138,6 +139,8 @@ export const MarkdownContent = memo(function MarkdownContent({
       <MessageBody>
         <div data-message-body="" className="min-w-0">
           <MessageResponse
+            mode={streaming ? "streaming" : "static"}
+            parseIncompleteMarkdown={streaming}
             remarkPlugins={onOpenUrl ? browserPlugins : messageRemarkPlugins}
             components={components}
             isAnimating={streaming}

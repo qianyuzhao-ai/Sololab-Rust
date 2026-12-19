@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { memo, useState, type ReactNode } from "react";
 import {
   Trace,
   TraceLine,
@@ -10,7 +10,7 @@ import {
   TraceCollapsibleTrigger,
 } from "../../ui/trace";
 
-export function ExecutionRow({
+export const ExecutionRow = memo(function ExecutionRow({
   title,
   icon,
   detail,
@@ -21,9 +21,14 @@ export function ExecutionRow({
   icon?: ReactNode;
   detail?: ReactNode;
   status?: "running" | "pending" | "error";
-  children?: ReactNode;
+  children?: ReactNode | (() => ReactNode);
 }) {
   const [isOpen, setOpen] = useState(false);
+  const [hasOpened, setHasOpened] = useState(false);
+  const handleOpenChange = (next: boolean) => {
+    setOpen(next);
+    if (next) setHasOpened(true);
+  };
   const line = (
     <TraceLine status={status} className="w-full flex-1">
       {icon && (
@@ -41,14 +46,16 @@ export function ExecutionRow({
       )}
     </TraceLine>
   );
+  const body =
+    typeof children === "function" ? (isOpen || hasOpened ? children() : null) : children;
   return (
     <div className="min-w-0 py-1.5">
       <Trace>
         {children ? (
-          <TraceCollapsible open={isOpen} onOpenChange={setOpen}>
+          <TraceCollapsible open={isOpen} onOpenChange={handleOpenChange}>
             <TraceCollapsibleTrigger className="w-full">{line}</TraceCollapsibleTrigger>
             <TraceCollapsibleContent status={status} data-selectable>
-              {children}
+              {body}
             </TraceCollapsibleContent>
           </TraceCollapsible>
         ) : (
@@ -57,4 +64,4 @@ export function ExecutionRow({
       </Trace>
     </div>
   );
-}
+});

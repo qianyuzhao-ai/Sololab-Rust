@@ -1,5 +1,5 @@
 import { listen } from "@tauri-apps/api/event";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { PromptAttachment } from "@sololab/shared-types";
 import { X } from "lucide-react";
 import { Button, matchesKey, NativeMenuContext, type PromptReferenceAction } from "@sololab/ui";
@@ -138,11 +138,11 @@ export function App() {
     });
     return () => { void off.then((dispose) => dispose()); };
   }, []);
-  function handleScreenshot() {
+  const handleScreenshot = useCallback(() => {
     void startScreenshot().catch((error) => {
       setNotice({ text: String(error), undo: [], error: true });
     });
-  }
+  }, []);
   const [notice, setNotice] = useState<{
     text: string;
     undo: string[];
@@ -154,10 +154,11 @@ export function App() {
     return () => window.clearTimeout(timer);
   }, [notice]);
 
-  async function archive(ids: string[], archived = true) {
+  const changeArchive = wb.changeArchive;
+  const archive = useCallback(async (ids: string[], archived = true) => {
     setNotice(undefined);
     try {
-      const { done, failures } = await wb.changeArchive(ids, archived);
+      const { done, failures } = await changeArchive(ids, archived);
       const result = done.length
         ? (archived ? "已归档" : "已恢复") + " " + done.length + " 个会话"
         : "";
@@ -173,20 +174,72 @@ export function App() {
     } catch (error) {
       setNotice({ text: String(error), undo: [], error: true });
     }
-  }
+  }, [changeArchive]);
 
-  async function openProject(path?: string) {
+  const addWorkspaceByPath = wb.addWorkspaceByPath;
+  const pickAndAddWorkspace = wb.pickAndAddWorkspace;
+  const newChat = wb.newChat;
+  const openProject = useCallback(async (path?: string) => {
     const ws = path
-      ? await wb.addWorkspaceByPath(path)
-      : await wb.pickAndAddWorkspace();
-    if (ws) wb.newChat(ws.id);
+      ? await addWorkspaceByPath(path)
+      : await pickAndAddWorkspace();
+    if (ws) newChat(ws.id);
     return ws;
-  }
+  }, [addWorkspaceByPath, pickAndAddWorkspace, newChat]);
 
-  function selectProject(id?: string | null) {
+  const activeWorkspaceIdRef = useRef(wb.activeWorkspaceId);
+  activeWorkspaceIdRef.current = wb.activeWorkspaceId;
+  const selectDraftWorkspace = wb.selectDraftWorkspace;
+  const selectProject = useCallback((id?: string | null) => {
     if (id === undefined) void openProject();
-    else if (id !== wb.activeWorkspaceId) wb.selectDraftWorkspace(id);
-  }
+    else if (id !== activeWorkspaceIdRef.current) selectDraftWorkspace(id);
+  }, [openProject, selectDraftWorkspace]);
+
+  const handleOpenSettings = useCallback(() => openSettings("appearance"), [openSettings]);
+  const handlePickWorkspace = useCallback(() => { void openProject(); }, [openProject]);
+  const handleRequestArchiveWorkspace = useCallback(
+    (ws: { id: string }) => setProjectDialog({ mode: "archive", workspaceId: ws.id }),
+    [],
+  );
+  const handleRequestRemoveWorkspace = useCallback(
+    (ws: { id: string }) => setProjectDialog({ mode: "remove", workspaceId: ws.id }),
+    [],
+  );
+  const handleStartNewChat = useCallback(() => newChat(null), [newChat]);
+  const handleOpenNotes = useCallback(() => setNotesSpace(true), [setNotesSpace]);
+  const handleToggleSidebar = useCallback(() => setSidebarOpen((v) => !v), []);
+  const handleSelectProvider = useCallback(
+    (provider: Parameters<typeof newChat>[1]) => newChat(activeWorkspaceIdRef.current, provider),
+    [newChat],
+  );
+  const handleChangeMode = useCallback((modeId: string) => { void wb.changeMode(modeId); }, [wb.changeMode]);
+  const handleChangeSpeed = useCallback((speed: string) => { void wb.changeSpeed(speed); }, [wb.changeSpeed]);
+  const handleToggleInspector = useCallback(() => toggleInspectorRef.current(), []);
+  const handleNewBrowserTab = useCallback(() => wb.openBrowserTab(""), [wb.openBrowserTab]);
+  const activeSessionIdForBrowser = wb.activeSession?.id ?? null;
+  const activeSessionReadOnly = !!wb.activeSession?.readOnly;
+  const browserChat = useMemo(
+    () => ({
+      sessionId: activeSessionIdForBrowser,
+      readOnly: activeSessionReadOnly,
+      sessions: wb.sessionMetas,
+      onCancel: wb.cancelTurn,
+      onReferences: setBrowserReferences,
+    }),
+    [activeSessionIdForBrowser, activeSessionReadOnly, wb.sessionMetas, wb.cancelTurn],
+  );
+  const settingsNav = useMemo(
+    () =>
+      settings ? (
+        <SettingsSidebar
+          tab={settings}
+          onSelectTab={openSettings}
+          onBack={() => setSettings(null)}
+          agents={wb.agents}
+        />
+      ) : undefined,
+    [settings, openSettings, wb.agents],
+  );
 
   if (wb.startup) return <Startup status={wb.startup} />;
 
@@ -204,35 +257,22 @@ export function App() {
             inspectorOpen={wb.inspectorOpen}
             activeSessionId={wb.activeSessionId}
             onAddWorkspacePath={openProject}
-            onCreateSession={(id) => wb.newChat(id)}
+            onCreateSession={newChat}
             onRefresh={wb.refreshSessions}
             syncing={wb.syncing}
             syncError={wb.syncError}
-            onSettings={() => openSettings("appearance")}
+            onSettings={handleOpenSettings}
             onScreenshot={supportsScreenshot ? handleScreenshot : undefined}
-            settingsNav={
-              settings ? (
-                <SettingsSidebar
-                  tab={settings}
-                  onSelectTab={openSettings}
-                  onBack={() => setSettings(null)}
-                  agents={wb.agents}
-                />
-              ) : undefined
-            }
-            onPickWorkspace={() => void openProject()}
-            onRequestArchiveWorkspace={(ws) =>
-              setProjectDialog({ mode: "archive", workspaceId: ws.id })
-            }
-            onRequestRemoveWorkspace={(ws) =>
-              setProjectDialog({ mode: "remove", workspaceId: ws.id })
-            }
+            settingsNav={settingsNav}
+            onPickWorkspace={handlePickWorkspace}
+            onRequestArchiveWorkspace={handleRequestArchiveWorkspace}
+            onRequestRemoveWorkspace={handleRequestRemoveWorkspace}
             onSelectSession={wb.selectSession}
             onRenameSession={setRenaming}
-            onStartNewChat={() => wb.newChat(null)}
+            onStartNewChat={handleStartNewChat}
             onOpenBrowser={wb.openBrowserInInspector}
-            onOpenNotes={() => notes.setSpace(true)}
-            onToggleOpen={() => setSidebarOpen((v) => !v)}
+            onOpenNotes={handleOpenNotes}
+            onToggleOpen={handleToggleSidebar}
             open={sidebarOpen || !!settings}
             sessions={wb.orderedSessions}
             archivedSessions={wb.archivedSessions}
@@ -259,7 +299,7 @@ export function App() {
             projects={wb.workspaces}
             onProject={selectProject}
             activeSession={wb.activeSession}
-            sessions={wb.sessions}
+            sessions={wb.sessionMetas}
             runningSubmitMode={runningSubmitMode}
             sessionOpenCount={wb.sessionOpenCount}
             onRenameSession={setRenaming}
@@ -270,9 +310,9 @@ export function App() {
             inspectorOpen={wb.inspectorOpen}
             onAnswerQuestion={wb.answerQuestion}
             onCancelTurn={wb.cancelTurn}
-            onChangeMode={(modeId) => void wb.changeMode(modeId)}
+            onChangeMode={handleChangeMode}
             onChangeModel={wb.changeModel}
-            onChangeSpeed={(speed) => void wb.changeSpeed(speed)}
+            onChangeSpeed={handleChangeSpeed}
             onRetrySession={wb.selectSession}
             onDismissError={wb.clearBannerError}
             onDismissNotice={wb.dismissNotice}
@@ -281,12 +321,10 @@ export function App() {
             onRollbackChange={wb.rollbackChange}
             onOpenUrl={wb.openBrowserTab}
             onOpenGit={handleOpenGit}
-            onSelectProvider={(provider) =>
-              wb.newChat(wb.activeWorkspaceId, provider)
-            }
+            onSelectProvider={handleSelectProvider}
             onSelectThinkingEffort={wb.setThinkingEffort}
             onSendPrompt={wb.sendPrompt}
-            onToggleInspector={() => wb.setInspectorOpen(!wb.inspectorOpen)}
+            onToggleInspector={handleToggleInspector}
             options={wb.options}
             browserReferences={browserReferences}
             composerInsert={composerInsert}
@@ -300,15 +338,9 @@ export function App() {
             activeWorkspaceName={wb.activeWorkspace?.name ?? null}
             gitFocusRequest={gitFocusRequest}
             gitRefreshSignal={gitRefreshSignal}
-            browserChat={{
-              sessionId: wb.activeSession?.id ?? null,
-              readOnly: !!wb.activeSession?.readOnly,
-              sessions: wb.sessions,
-              onCancel: wb.cancelTurn,
-              onReferences: setBrowserReferences,
-            }}
+            browserChat={browserChat}
             onSyncBrowserTabs={wb.syncBrowserTabs}
-            onNewBrowserTab={() => wb.openBrowserTab("")}
+            onNewBrowserTab={handleNewBrowserTab}
             onInsertIntoChat={handleInsertIntoChat}
             activeTabId={wb.activeInspectorTabId}
             tabs={wb.inspectorTabs}

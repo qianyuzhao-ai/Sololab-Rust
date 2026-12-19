@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::process::Command;
 use tokio::sync::{broadcast, mpsc, watch};
@@ -414,6 +415,8 @@ impl ManagedTerminalPool {
     }
 }
 
+const TERMINAL_EMIT_INTERVAL: Duration = Duration::from_millis(50);
+
 fn spawn_stream_collector<R>(
     mut reader: R,
     buffer: Arc<Mutex<TerminalBuffer>>,
@@ -427,27 +430,72 @@ where
 {
     tokio::spawn(async move {
         let mut raw = [0u8; 4096];
-        loop {
-            match reader.read(&mut raw).await {
-                Ok(0) | Err(_) => break,
-                Ok(n) => {
-                    let chunk = String::from_utf8_lossy(&raw[..n]);
-                    let snapshot = if let Ok(mut guard) = buffer.lock() {
-                        guard.push_str(&chunk);
-                        Some(guard.output.clone())
-                    } else {
-                        None
-                    };
+        let mut dirty = false;
+        let mut last_emit: Option<tokio::time::Instant> = None;
 
-                    if let Some(output) = snapshot {
-                        let _ = event_tx.send(WorkbenchEvent::TerminalOutputUpdated {
-                            session_id: session_id.clone(),
-                            terminal_id: terminal_id.clone(),
-                            command: command_display.clone(),
-                            output,
-                            exit_status: None,
-                        });
+        let emit_snapshot =
+            |buffer: &Arc<Mutex<TerminalBuffer>>,
+             session_id: &str,
+             terminal_id: &str,
+             command_display: &str,
+             event_tx: &broadcast::Sender<WorkbenchEvent>| {
+                let snapshot = buffer.lock().ok().map(|guard| guard.output.clone());
+                if let Some(output) = snapshot {
+                    let _ = event_tx.send(WorkbenchEvent::TerminalOutputUpdated {
+                        session_id: session_id.to_owned(),
+                        terminal_id: terminal_id.to_owned(),
+                        command: command_display.to_owned(),
+                        output,
+                        exit_status: None,
+                    });
+                }
+            };
+
+        loop {
+            let sleep_fut = async {
+                if dirty {
+                    let next = last_emit
+                        .map(|ts| ts + TERMINAL_EMIT_INTERVAL)
+                        .unwrap_or_else(tokio::time::Instant::now);
+                    tokio::time::sleep_until(next).await;
+                } else {
+                    std::future::pending::<()>().await;
+                }
+            };
+
+            tokio::select! {
+                biased;
+                read_res = reader.read(&mut raw) => {
+                    match read_res {
+                        Ok(0) | Err(_) => {
+                            if dirty {
+                                emit_snapshot(&buffer, &session_id, &terminal_id, &command_display, &event_tx);
+                            }
+                            break;
+                        }
+                        Ok(n) => {
+                            let chunk = String::from_utf8_lossy(&raw[..n]);
+                            if let Ok(mut guard) = buffer.lock() {
+                                guard.push_str(&chunk);
+                            }
+                            let now = tokio::time::Instant::now();
+                            let due = last_emit
+                                .map(|ts| now.duration_since(ts) >= TERMINAL_EMIT_INTERVAL)
+                                .unwrap_or(true);
+                            if due {
+                                emit_snapshot(&buffer, &session_id, &terminal_id, &command_display, &event_tx);
+                                last_emit = Some(now);
+                                dirty = false;
+                            } else {
+                                dirty = true;
+                            }
+                        }
                     }
+                }
+                _ = sleep_fut => {
+                    emit_snapshot(&buffer, &session_id, &terminal_id, &command_display, &event_tx);
+                    last_emit = Some(tokio::time::Instant::now());
+                    dirty = false;
                 }
             }
         }

@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import { Check, Copy, Pencil, Quote, RefreshCw } from "lucide-react";
 import { MessageAction, MessageActions } from "../../ai-elements/message";
 
-export function TextActions({
+export const TextActions = memo(function TextActions({
   text,
   copyLabel = "复制",
   className,
@@ -72,4 +72,4 @@ export function TextActions({
       )}
     </MessageActions>
   );
-}
+});

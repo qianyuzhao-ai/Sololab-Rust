@@ -1,5 +1,4 @@
-import { useReducedMotion } from "motion/react";
-import { useLayoutEffect, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { useStickToBottomContext } from "use-stick-to-bottom";
 import { useScrollShadow } from "../ui/scroll-shadow";
 import { conversationColumn } from "./conversationLayout";
@@ -11,6 +10,23 @@ import {
 } from "../ai-elements/conversation";
 
 const streamingScroll = { damping: 0.55, stiffness: 0.13, mass: 1 };
+
+function usePrefersReducedMotion(): boolean {
+  const [reduced, setReduced] = useState(() =>
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+  );
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const onChange = () => setReduced(mq.matches);
+    onChange();
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+  return reduced;
+}
 
 export interface ConversationStreamProps {
   children: ReactNode;
@@ -93,7 +109,7 @@ export function ConversationStream({
   running,
   navigation,
 }: ConversationStreamProps) {
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = usePrefersReducedMotion();
   return (
     <Conversation
       initial="instant"

@@ -1,3 +1,4 @@
+import { memo } from "react";
 import {
   ChevronRight,
   CircleCheck,
@@ -13,7 +14,7 @@ import {
   CollapsibleTrigger,
 } from "../ui/collapsible";
 
-export function SubagentList({ agents }: { agents: SubagentProgressInfo[] }) {
+export const SubagentList = memo(function SubagentList({ agents }: { agents: SubagentProgressInfo[] }) {
   const done = agents.filter((a) => a.status === "completed").length;
   return (
     <section
@@ -58,7 +59,7 @@ export function SubagentList({ agents }: { agents: SubagentProgressInfo[] }) {
       </ol>
     </section>
   );
-}
+});
 
 function SubagentDetails({ subagent }: { subagent: SubagentProgressInfo }) {
   return (

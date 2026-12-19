@@ -1,5 +1,6 @@
 import { conversationColumn } from "./conversationLayout";
 import {
+  memo,
   useState,
   useEffect,
   useRef,
@@ -113,7 +114,7 @@ export interface PromptComposerProps {
   onCancel: () => void;
 }
 
-export function PromptComposer(props: PromptComposerProps) {
+export const PromptComposer = memo(function PromptComposer(props: PromptComposerProps) {
   const {
     draft,
     onDraft,
@@ -490,7 +491,7 @@ export function PromptComposer(props: PromptComposerProps) {
       )}
       <div className="flex flex-col gap-1.5">
         <form
-          className="relative flex w-full flex-col gap-2 rounded-composer border border-line bg-surface-raised p-2 shadow-panel transition focus-within:border-focus focus-within:ring-2 focus-within:ring-focus/15"
+          className="relative flex w-full flex-col gap-2 rounded-composer border border-line bg-surface-raised p-2 shadow-panel transition-colors focus-within:border-focus focus-within:ring-2 focus-within:ring-focus/15"
           onSubmit={(e) => {
             e.preventDefault();
             submit();
@@ -615,7 +616,7 @@ export function PromptComposer(props: PromptComposerProps) {
       </div>
     </div>
   );
-}
+});
 
 function renderKeyHint(combo: string, muted = false) {
   if (combo === "Enter") {

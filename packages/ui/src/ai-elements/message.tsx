@@ -4,7 +4,6 @@ import { Button } from "../ui/button";
 import {
   Tooltip,
   TooltipContent,
-  TooltipProvider,
   TooltipTrigger,
 } from "../ui/tooltip";
 import { cn } from "../lib/utils";
@@ -33,12 +32,12 @@ export type MessageActionProps = Pick<ComponentProps<typeof Button>, "onClick" |
   label?: string;
 };
 
-export const MessageAction = ({
+export const MessageAction = memo(function MessageAction({
   tooltip,
   children,
   label,
   ...props
-}: MessageActionProps) => {
+}: MessageActionProps) {
   const button = (
     <Button size="icon-sm" type="button" variant="ghost" {...props}>
       {children}
@@ -48,19 +47,17 @@ export const MessageAction = ({
 
   if (tooltip) {
     return (
-      <TooltipProvider>
-        <Tooltip>
-          <TooltipTrigger asChild>{button}</TooltipTrigger>
-          <TooltipContent>
-            <p>{tooltip}</p>
-          </TooltipContent>
-        </Tooltip>
-      </TooltipProvider>
+      <Tooltip>
+        <TooltipTrigger asChild>{button}</TooltipTrigger>
+        <TooltipContent>
+          <p>{tooltip}</p>
+        </TooltipContent>
+      </Tooltip>
     );
   }
 
   return button;
-};
+});
 
 export type MessageResponseProps = ComponentProps<typeof Streamdown>;
 

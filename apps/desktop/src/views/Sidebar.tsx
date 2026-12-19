@@ -1,5 +1,6 @@
 import { usePaneWidth } from "./usePaneWidth";
 import {
+  memo,
   useContext,
   useEffect,
   useRef,
@@ -154,7 +155,7 @@ function GroupToggle({
   );
 }
 
-export function Sidebar({
+export const Sidebar = memo(function Sidebar({
   open,
   inspectorOpen,
   onToggleOpen,
@@ -784,4 +785,4 @@ export function Sidebar({
       )}
     </>
   );
-}
+});
