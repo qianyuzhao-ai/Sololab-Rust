@@ -38,7 +38,6 @@
     color: var(--color-content-primary);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-    text-rendering: optimizeLegibility;
   }
 
   body {
@@ -77,6 +76,35 @@
 
 /* Keep the scroll controller in charge of anchoring as messages stream in. */
 .sl-conversation-scroll { overflow-anchor: none; }
+/* Skip off-screen layout and paint for settled historical turns while remembering their size. */
+.sl-turn-settled {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 180px;
+}
+/* Suppress staggered color transitions during a theme flip. */
+.sl-theme-switching,
+.sl-theme-switching *,
+.sl-theme-switching *::before,
+.sl-theme-switching *::after {
+  transition: none !important;
+}
+/* Override tw-animate-css keyframes to avoid unnecessary filter: blur(0) compositing passes in WebKit. */
+@keyframes enter {
+  from {
+    opacity: var(--tw-enter-opacity, 1);
+    transform: translate3d(var(--tw-enter-translate-x, 0), var(--tw-enter-translate-y, 0), 0)
+      scale3d(var(--tw-enter-scale, 1), var(--tw-enter-scale, 1), var(--tw-enter-scale, 1))
+      rotate(var(--tw-enter-rotate, 0));
+  }
+}
+@keyframes exit {
+  to {
+    opacity: var(--tw-exit-opacity, 1);
+    transform: translate3d(var(--tw-exit-translate-x, 0), var(--tw-exit-translate-y, 0), 0)
+      scale3d(var(--tw-exit-scale, 1), var(--tw-exit-scale, 1), var(--tw-exit-scale, 1))
+      rotate(var(--tw-exit-rotate, 0));
+  }
+}
 /* Connect consecutive activity blocks without crossing answers or decisions. */
 .sl-timeline > [data-timeline-step] + [data-timeline-step] {
   position: relative;
@@ -91,6 +119,7 @@
   border-left: 1px solid var(--color-line-subtle);
 }
 .sl-voice-control { transition-property: width, background-color, border-color, padding; }
+.sl-turn-dot { transition-property: transform, background-color; }
 
 .sl-attachment-preview { max-height: 75dvh; }
 .sl-attachment-preview > img {
@@ -98,12 +127,15 @@
   max-height: 70dvh;
 }
 
-.sl-shimmer {
-  background-image:
-    linear-gradient(90deg, transparent calc(50% - var(--spread)), var(--color-surface-base), transparent calc(50% + var(--spread))),
-    linear-gradient(var(--color-content-secondary), var(--color-content-secondary));
-  background-size: 250% 100%, auto;
-  background-repeat: no-repeat;
+@media (prefers-reduced-motion: no-preference) {
+  .sl-shimmer {
+    animation: sl-loading-pulse var(--sl-shimmer-duration, 1.6s) var(--ease-loading) infinite;
+  }
+}
+
+@keyframes sl-loading-pulse {
+  0%, 100% { opacity: 0.48; }
+  50% { opacity: 1; }
 }
 
 /* Comfortable reading rhythm and unified surfaces for rendered Markdown messages. */
@@ -168,6 +200,11 @@
 [data-message-body] :is([data-streamdown="code-block-actions"], [data-streamdown="mermaid-block-actions"]) {
   background-color: var(--color-surface-panel);
   border-color: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+[data-message-body] [data-streamdown="code-block-copy-button"] {
+  transition-property: color, background-color, border-color, opacity;
 }
 [data-message-body] [data-streamdown="code-block-body"] {
   background-color: transparent;
@@ -256,29 +293,35 @@
 
 @media (prefers-reduced-motion: no-preference) {
   [data-slot="trace-line"][data-status="running"] [data-slot="trace-title"] {
-    background: linear-gradient(105deg, var(--color-content-secondary) 40%, var(--color-content-primary) 50%, var(--color-content-secondary) 60%) 100% 0 / 240% 100%;
-    background-clip: text;
-    color: transparent;
-    animation: trace-shimmer 2s linear infinite;
+    animation: sl-loading-pulse 1.6s var(--ease-loading) infinite;
   }
 
   [data-slot="trace-collapsible-content"][data-state="open"] {
-    animation: trace-expand var(--transition-duration-disclose) var(--ease-disclose);
+    animation: trace-disclose-in var(--transition-duration-disclose) var(--ease-disclose);
   }
 
   [data-slot="trace-collapsible-content"][data-state="closed"] {
-    animation: trace-contract var(--transition-duration-toggle) ease-in;
+    animation: trace-disclose-out var(--transition-duration-toggle) var(--ease-toggle);
   }
 }
 
-@keyframes trace-shimmer {
-  to { background-position: 0 0; }
+@keyframes trace-disclose-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -4px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
 }
-@keyframes trace-expand {
-  from { height: 0; }
-  to { height: var(--radix-collapsible-content-height); }
-}
-@keyframes trace-contract {
-  from { height: var(--radix-collapsible-content-height); }
-  to { height: 0; }
+@keyframes trace-disclose-out {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, -4px, 0);
+  }
 }

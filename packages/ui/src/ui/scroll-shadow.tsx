@@ -57,7 +57,9 @@ export function useScrollShadow(
     const rtl = horizontal && getComputedStyle(el).direction === "rtl"
     const direction = horizontal ? (rtl ? "left" : "right") : "bottom"
     let lastMask = ""
+    let frame = 0
     const update = () => {
+      frame = 0
       const length = horizontal ? el.clientWidth : el.clientHeight
       const extent = horizontal ? el.scrollWidth : el.scrollHeight
       const offset = horizontal
@@ -77,18 +79,23 @@ export function useScrollShadow(
         lastMask = mask
       }
     }
+    const schedule = () => {
+      if (frame) return
+      frame = requestAnimationFrame(update)
+    }
 
-    const observer = new ResizeObserver(update)
+    const observer = new ResizeObserver(schedule)
     observer.observe(el)
     observer.observe(track)
-    el.addEventListener("scroll", update, { passive: true })
+    el.addEventListener("scroll", schedule, { passive: true })
     if (horizontal && horizontalWheel) {
       el.addEventListener("wheel", scrollHorizontally, { passive: false })
     }
     update()
     return () => {
+      if (frame) cancelAnimationFrame(frame)
       observer.disconnect()
-      el.removeEventListener("scroll", update)
+      el.removeEventListener("scroll", schedule)
       el.removeEventListener("wheel", scrollHorizontally)
     }
   }, [viewport, content, horizontal, horizontalWheel, size, dir, endTolerance])

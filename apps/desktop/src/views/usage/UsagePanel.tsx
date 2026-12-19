@@ -33,11 +33,12 @@ type Tab = UsageProvider | "all";
 const tabs: Tab[] = ["all", ...providers.slice(0, 3)];
 
 function Meter({ limit: l }: { limit: UsageLimit }) {
+  const ratio = Math.max(0, Math.min(100, l.remaining)) / 100;
   return (
     <span className="quota-track quota-track--sm">
       <span
         style={{
-          width: `${Math.max(0, Math.min(100, l.remaining))}%`,
+          transform: `scaleX(${ratio})`,
           background: tone(l.remaining),
         }}
       />

@@ -144,9 +144,11 @@ html.usage-window,
 
 .quota-track > span {
   display: block;
+  width: 100%;
   height: 100%;
   border-radius: var(--radius-pill);
-  transition: width var(--transition-duration-meter) var(--ease-meter);
+  transform-origin: left center;
+  transition: transform var(--transition-duration-meter) var(--ease-meter);
 }
 
 /* Overview quota list */
@@ -440,9 +442,7 @@ html.usage-window,
   overflow: hidden;
   transform: rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
   transform-style: preserve-3d;
-  will-change: transform;
   box-shadow: var(--shadow-panel);
-  transition: box-shadow var(--transition-duration-disclose) var(--ease-disclose);
   --badge-base: var(--color-surface-terminal);
   --badge-glint: color-mix(in srgb, var(--color-on-overlay) 82%, var(--badge-metal));
   background: linear-gradient(
@@ -507,12 +507,17 @@ html.usage-window,
 
 .sub-badge-spotlight {
   position: absolute;
-  inset: 0;
+  inset: -50%;
   pointer-events: none;
   z-index: 2;
   opacity: var(--sheen-alpha, 0);
+  transform: translate3d(
+    calc((var(--mx, 50%) - 50%) * 0.5),
+    calc((var(--my, 50%) - 50%) * 0.5),
+    0
+  );
   background: radial-gradient(
-    90px circle at var(--mx, 50%) var(--my, 50%),
+    90px circle at 50% 50%,
     color-mix(in srgb, var(--badge-glint) 20%, transparent),
     color-mix(in srgb, var(--badge-metal) 9%, transparent) 42%,
     transparent 72%

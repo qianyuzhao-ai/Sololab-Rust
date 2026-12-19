@@ -198,7 +198,7 @@ export const Attachment = ({
           variant === "inline" && [
             "flex h-8 cursor-pointer select-none items-center gap-1.5",
             "rounded-control border border-line-subtle px-1.5",
-            "font-medium text-body transition-all",
+            "font-medium text-body transition-colors",
             "hover:bg-surface-muted hover:text-content-primary ",
           ],
           variant === "list" && [

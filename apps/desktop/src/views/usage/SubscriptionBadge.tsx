@@ -103,6 +103,7 @@ export function SubscriptionBadge({
 }) {
   const cardRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<number | null>(null);
+  const lastTimeRef = useRef<number>(0);
   const reducedMotionRef = useRef(false);
 
   const stateRef = useRef({
@@ -122,6 +123,10 @@ export function SubscriptionBadge({
     const media = window.matchMedia("(prefers-reduced-motion: reduce)");
     const sync = () => {
       reducedMotionRef.current = media.matches;
+      if (media.matches && frameRef.current != null) {
+        cancelAnimationFrame(frameRef.current);
+        frameRef.current = null;
+      }
     };
     sync();
     media.addEventListener("change", sync);
@@ -131,19 +136,24 @@ export function SubscriptionBadge({
     };
   }, []);
 
-  const tick = useCallback(() => {
+  const tick = useCallback((now: number) => {
     const el = cardRef.current;
-    if (!el) {
+    if (!el || reducedMotionRef.current) {
       frameRef.current = null;
       return;
     }
+    const dt = lastTimeRef.current
+      ? Math.min(Math.max((now - lastTimeRef.current) / 1000, 0.001), 0.05)
+      : 1 / 60;
+    lastTimeRef.current = now;
     const s = stateRef.current;
-    const ease = 0.18;
+    const ease = 1 - Math.exp(-dt * 12);
+    const hoverEase = 1 - Math.exp(-dt * 15);
     s.rx += (s.tx - s.rx) * ease;
     s.ry += (s.ty - s.ry) * ease;
     s.mx += (s.tmx - s.mx) * ease;
     s.my += (s.tmy - s.my) * ease;
-    s.hover += (s.thover - s.hover) * 0.22;
+    s.hover += (s.thover - s.hover) * hoverEase;
 
     el.style.setProperty("--rx", `${s.rx.toFixed(2)}deg`);
     el.style.setProperty("--ry", `${s.ry.toFixed(2)}deg`);
@@ -170,19 +180,23 @@ export function SubscriptionBadge({
       el.style.setProperty("--my", `${s.my.toFixed(1)}%`);
       el.style.setProperty("--sheen-alpha", s.hover.toFixed(3));
       frameRef.current = null;
+      lastTimeRef.current = 0;
     } else {
       frameRef.current = requestAnimationFrame(tick);
     }
   }, []);
 
   const schedule = useCallback(() => {
+    if (reducedMotionRef.current) return;
     if (frameRef.current == null) {
+      lastTimeRef.current = 0;
       frameRef.current = requestAnimationFrame(tick);
     }
   }, [tick]);
 
   const handlePointerMove = useCallback(
     (event: PointerEvent<HTMLDivElement>) => {
+      if (reducedMotionRef.current) return;
       const el = cardRef.current;
       if (!el) return;
       const rect = el.getBoundingClientRect();
@@ -195,20 +209,15 @@ export function SubscriptionBadge({
       s.tmx = px * 100;
       s.tmy = py * 100;
       s.thover = 1;
-
-      if (reducedMotionRef.current) {
-        s.tx = 0;
-        s.ty = 0;
-      } else {
-        s.tx = (0.5 - py) * 2 * MAX_TILT;
-        s.ty = (px - 0.5) * 2 * MAX_TILT;
-      }
+      s.tx = (0.5 - py) * 2 * MAX_TILT;
+      s.ty = (px - 0.5) * 2 * MAX_TILT;
       schedule();
     },
     [schedule],
   );
 
   const handlePointerLeave = useCallback(() => {
+    if (reducedMotionRef.current) return;
     const s = stateRef.current;
     s.tx = 0;
     s.ty = 0;

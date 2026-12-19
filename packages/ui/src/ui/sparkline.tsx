@@ -25,6 +25,7 @@ export function Sparkline({
   const [draft, setDraft] = useState(defaultValue);
   const [hovered, setHovered] = useState<number | null>(null);
   const changed = useRef(false);
+  const rectRef = useRef<{ left: number; width: number } | null>(null);
   const selected = value === undefined ? draft : value;
   const active = points.findIndex((point) => point.id === selected);
   if (!points.length) return null;
@@ -70,12 +71,21 @@ export function Sparkline({
         title={points[hovered ?? current]?.label}
         className="absolute inset-0 size-full cursor-crosshair appearance-none opacity-0 [&::-webkit-slider-thumb]:w-(--spark-step) [&::-webkit-slider-thumb]:appearance-none"
         style={{ "--spark-step": `${100 / points.length}%` } as CSSProperties}
-        onPointerMove={(event) => {
+        onPointerEnter={(event) => {
           const { left, width } = event.currentTarget.getBoundingClientRect();
-          const index = Math.floor((event.clientX - left) * points.length / width);
+          rectRef.current = { left, width };
+        }}
+        onPointerMove={(event) => {
+          const rect = rectRef.current ?? event.currentTarget.getBoundingClientRect();
+          rectRef.current = rect;
+          if (rect.width <= 0) return;
+          const index = Math.floor((event.clientX - rect.left) * points.length / rect.width);
           setHovered(Math.max(0, Math.min(last, index)));
         }}
-        onPointerLeave={() => setHovered(null)}
+        onPointerLeave={() => {
+          rectRef.current = null;
+          setHovered(null);
+        }}
         onPointerDown={() => { changed.current = false; }}
         onChange={(event) => {
           changed.current = true;

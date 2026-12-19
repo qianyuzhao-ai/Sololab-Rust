@@ -183,7 +183,8 @@ function AudioWaveLine({
     canvas.width = Math.round(width * dpr);
     canvas.height = Math.round(height * dpr);
 
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let reduced = media.matches;
     let raf = 0;
     let phase = 0;
     let smooth = mode === "starting" ? 0.08 : 0.14;
@@ -191,17 +192,34 @@ function AudioWaveLine({
 
     const readInk = () => getComputedStyle(canvas).getPropertyValue("--color-status-progress").trim();
     let ink = readInk();
+    const kick = () => {
+      if (document.hidden) return;
+      cancelAnimationFrame(raf);
+      last = performance.now();
+      raf = requestAnimationFrame(render);
+    };
     const themeObserver = new MutationObserver(() => {
       ink = readInk();
-      if (reduced) {
-        cancelAnimationFrame(raf);
-        raf = requestAnimationFrame(render);
-      }
+      if (reduced) kick();
     });
     themeObserver.observe(document.documentElement, {
       attributes: true,
       attributeFilter: ["class", "data-theme"],
     });
+    const onMotionChange = () => {
+      reduced = media.matches;
+      kick();
+    };
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        cancelAnimationFrame(raf);
+        raf = 0;
+      } else {
+        kick();
+      }
+    };
+    media.addEventListener("change", onMotionChange);
+    document.addEventListener("visibilitychange", onVisibilityChange);
 
     function drawCurve(
       stroke: string,
@@ -274,14 +292,20 @@ function AudioWaveLine({
       );
       ctx.restore();
 
-      if (!reduced) {
+      if (!reduced && !document.hidden) {
         raf = requestAnimationFrame(render);
+      } else {
+        raf = 0;
       }
     }
 
-    raf = requestAnimationFrame(render);
+    if (!document.hidden) {
+      raf = requestAnimationFrame(render);
+    }
     return () => {
       themeObserver.disconnect();
+      media.removeEventListener("change", onMotionChange);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       cancelAnimationFrame(raf);
     };
   }, [levelRef, mode, width, height, synthetic]);
