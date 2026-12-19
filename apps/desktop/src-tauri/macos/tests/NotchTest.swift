@@ -3,6 +3,8 @@
 import AppKit
 
 @main struct NotchTest {
+    private static var clicks = 0
+
     static func main() {
         let app = NSApplication.shared
         let screen = NotchMetrics.activeScreen()!
@@ -27,7 +29,7 @@ import AppKit
             precondition(abs(clip.boundingBoxOfPath.width - size.width) < 0.01)
         }
 
-        sololabNotchInstallPeek({})
+        sololabNotchInstallPeek { NotchTest.clicks += 1 }
         let peek = app.windows.first { $0 !== panel && $0 is NSPanel && $0.isVisible }!
         // AppKit applies the menu-bar constraint at orderFront, after setFrame.
         precondition(peek.frame.maxY == screen.frame.maxY)
@@ -35,7 +37,35 @@ import AppKit
         precondition(peek.level == panel.level)
         precondition(peek.animationBehavior == .none && panel.animationBehavior == .none)
 
-        peek.contentView!.mouseEntered(with: NSEvent())
+        let view = peek.contentView!
+        view.layoutSubtreeIfNeeded()
+        let charm = view.layer!.sublayers!.first { $0.name == "notchCharm" }!
+        func mouse(_ type: NSEvent.EventType, _ location: NSPoint) -> NSEvent {
+            NSEvent.mouseEvent(with: type, location: location, modifierFlags: [], timestamp: 0,
+                               windowNumber: peek.windowNumber, context: nil, eventNumber: 0,
+                               clickCount: 1, pressure: 0)!
+        }
+        let strip = NSPoint(x: view.bounds.midX, y: view.bounds.maxY - 8)
+        let outside = NSPoint(x: 12, y: 12)
+        view.mouseMoved(with: mouse(.mouseMoved, outside))
+        precondition(charm.opacity == 0)
+        view.mouseEntered(with: mouse(.mouseMoved, strip))
+        precondition(charm.opacity == 1)
+        let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        precondition((charm.animation(forKey: "swing") == nil) == reduced)
+        let face = NSPoint(x: charm.position.x, y: charm.position.y - 25)
+        view.mouseMoved(with: mouse(.mouseMoved, face))
+        precondition(charm.opacity == 1)
+        view.mouseMoved(with: mouse(.mouseMoved, outside))
+        precondition(charm.opacity == 0 && clicks == 0)
+        view.mouseMoved(with: mouse(.mouseMoved, strip))
+        view.mouseDown(with: mouse(.leftMouseDown, face))
+        precondition((charm.animation(forKey: "pull") == nil) == reduced)
+        view.mouseUp(with: mouse(.leftMouseUp, face))
+        precondition(clicks == 1)
+        view.mouseDown(with: mouse(.leftMouseDown, strip))
+        view.mouseUp(with: mouse(.leftMouseUp, strip))
+        precondition(clicks == 2)
         sololabNotchSetUsageVisible(true)
         let surface = panel.contentView!
         let mask = surface.layer!.mask as! CAShapeLayer

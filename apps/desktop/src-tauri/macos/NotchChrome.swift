@@ -464,6 +464,7 @@ final class NotchPeekController {
         p.isOpaque = false
         p.backgroundColor = .clear
         p.hasShadow = false
+        p.acceptsMouseMovedEvents = true
         p.hidesOnDeactivate = false
 
         let view = NotchPeekView(frame: NSRect(x: 0, y: 0, width: 248, height: 52))
@@ -480,7 +481,7 @@ final class NotchPeekController {
         let topBand = NotchMetrics.topBand(for: screen)
         let notchW = NotchMetrics.hardwareNotchWidth(for: screen)
         let width = notchW + 18 + 2 * NotchMetrics.earWidth
-        let height = topBand + NotchMetrics.hoverPeekDrop + 10
+        let height = topBand + NotchMetrics.hoverPeekDrop + NotchCharm.clearance
         peekView.topBand = topBand
         peekView.notchWidth = notchW
         panel.setFrame(NotchMetrics.anchoredFrame(size: NSSize(width: width, height: height), on: screen), display: true)
@@ -501,6 +502,100 @@ final class NotchPeekController {
     }
 }
 
+// Local origin is the cord's attachment point. Rotate the whole charm around
+// it so the cord stays taut as the cat settles.
+private final class NotchCharm: CALayer {
+    static let clearance: CGFloat = 46
+
+    override init() {
+        super.init()
+        name = "notchCharm"
+        opacity = 0
+        let ink = NSColor.black.cgColor
+        let edge = NSColor.white.withAlphaComponent(0.38).cgColor
+        let light = SoloLabTheme.dark.textPrimary.cgColor
+
+        func detail(_ path: CGPath, fill: CGColor? = nil, stroke: CGColor? = nil, width: CGFloat = 1) {
+            let part = CAShapeLayer()
+            part.path = path
+            part.fillColor = fill
+            part.strokeColor = stroke
+            part.lineWidth = width
+            part.lineCap = .round
+            part.lineJoin = .round
+            addSublayer(part)
+        }
+
+        let cord = CGMutablePath()
+        // Keep the top tucked behind the bezel during the downward press.
+        cord.move(to: CGPoint(x: 0, y: 6))
+        cord.addLine(to: CGPoint(x: 0, y: -18))
+        detail(cord, stroke: edge, width: 3)
+        detail(cord, stroke: ink, width: 2)
+        detail(CGPath(ellipseIn: CGRect(x: -2.5, y: -18, width: 5, height: 5), transform: nil),
+               fill: ink, stroke: edge)
+
+        let head = CGMutablePath()
+        head.move(to: CGPoint(x: -12, y: -24))
+        head.addQuadCurve(to: CGPoint(x: -11, y: -14), control: CGPoint(x: -13, y: -13))
+        head.addLine(to: CGPoint(x: -5, y: -17.5))
+        head.addQuadCurve(to: CGPoint(x: 5, y: -17.5), control: CGPoint(x: 0, y: -16))
+        head.addLine(to: CGPoint(x: 11, y: -14))
+        head.addQuadCurve(to: CGPoint(x: 12, y: -24), control: CGPoint(x: 13, y: -13))
+        head.addCurve(to: CGPoint(x: 0, y: -34), control1: CGPoint(x: 14, y: -31),
+                      control2: CGPoint(x: 8, y: -34))
+        head.addCurve(to: CGPoint(x: -12, y: -24), control1: CGPoint(x: -8, y: -34),
+                      control2: CGPoint(x: -14, y: -31))
+        head.closeSubpath()
+        detail(head, fill: ink, stroke: edge, width: 0.8)
+        for x: CGFloat in [-5, 5] {
+            detail(CGPath(roundedRect: CGRect(x: x - 1.25, y: -27, width: 2.5, height: 4.5),
+                          cornerWidth: 1.25, cornerHeight: 1.25, transform: nil), fill: light)
+        }
+        let smile = CGMutablePath()
+        smile.move(to: CGPoint(x: -2.5, y: -28))
+        smile.addQuadCurve(to: CGPoint(x: 0, y: -28), control: CGPoint(x: -1.25, y: -30))
+        smile.addQuadCurve(to: CGPoint(x: 2.5, y: -28), control: CGPoint(x: 1.25, y: -30))
+        detail(smile, stroke: light)
+    }
+
+    override init(layer: Any) { super.init(layer: layer) }
+    required init?(coder: NSCoder) { fatalError() }
+
+    func move(to anchor: CGPoint, visible: Bool, animated: Bool) {
+        let current = presentation() ?? self
+        let from = current.position
+        let angle = atan2(current.transform.m12, current.transform.m11)
+        let alpha = current.opacity
+        removeAllAnimations()
+        position = visible ? anchor : CGPoint(x: anchor.x, y: anchor.y + 36)
+        opacity = visible ? 1 : 0
+        guard animated else { return }
+
+        let drop = CASpringAnimation(keyPath: "position")
+        drop.fromValue = from
+        drop.toValue = position
+        drop.stiffness = 460
+        drop.damping = visible ? 26 : 39
+        drop.duration = drop.settlingDuration
+        add(drop, forKey: "drop")
+
+        let swing = CASpringAnimation(keyPath: "transform.rotation.z")
+        swing.fromValue = visible && alpha < 0.05 ? -0.52 : angle
+        swing.toValue = 0
+        swing.stiffness = 245
+        swing.damping = visible ? 8 : 24
+        swing.duration = swing.settlingDuration
+        add(swing, forKey: "swing")
+
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = alpha
+        fade.toValue = opacity
+        fade.duration = visible ? 0.06 : 0.12
+        add(fade, forKey: "fade")
+    }
+}
+
 private final class NotchPeekView: NSView {
     var topBand: CGFloat = NotchMetrics.defaultTopBand
     var notchWidth: CGFloat = NotchMetrics.defaultNotchWidth
@@ -508,7 +603,7 @@ private final class NotchPeekView: NSView {
 
     private let shapeLayer = CAShapeLayer()
     private let rimLayer = CAShapeLayer()
-    private let chevronLayer = CAShapeLayer()
+    private let charm = NotchCharm()
     private var tracking: NSTrackingArea?
     private var hovered = false
 
@@ -517,6 +612,7 @@ private final class NotchPeekView: NSView {
         wantsLayer = true
         layer?.masksToBounds = false
 
+        layer?.addSublayer(charm)
         shapeLayer.fillColor = NSColor.black.cgColor
         shapeLayer.opacity = 0
         layer?.addSublayer(shapeLayer)
@@ -527,13 +623,9 @@ private final class NotchPeekView: NSView {
         rimLayer.opacity = 0
         layer?.addSublayer(rimLayer)
 
-        chevronLayer.fillColor = NSColor.clear.cgColor
-        chevronLayer.strokeColor = NSColor.white.withAlphaComponent(0.72).cgColor
-        chevronLayer.lineWidth = 1.75
-        chevronLayer.lineCap = .round
-        chevronLayer.lineJoin = .round
-        chevronLayer.opacity = 0
-        layer?.addSublayer(chevronLayer)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+        setAccessibilityLabel("打开用量面板")
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -543,7 +635,7 @@ private final class NotchPeekView: NSView {
         if let tracking { removeTrackingArea(tracking) }
         let area = NSTrackingArea(
             rect: bounds,
-            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
             owner: self,
             userInfo: nil
         )
@@ -551,19 +643,50 @@ private final class NotchPeekView: NSView {
         tracking = area
     }
 
+    private func containsTarget(_ point: CGPoint) -> Bool {
+        guard bounds.contains(point) else { return false }
+        // Preserve the original idle strip. Only the hanging pull itself
+        // extends the target down into the workspace.
+        return point.y >= NotchCharm.clearance - 10 || (hovered && abs(point.x - bounds.midX) <= 22)
+    }
+
     override func mouseEntered(with event: NSEvent) {
-        setHovered(true, animated: true)
+        mouseMoved(with: event)
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        setHovered(containsTarget(convert(event.locationInWindow, from: nil)), animated: true)
     }
 
     override func mouseExited(with event: NSEvent) {
         setHovered(false, animated: true)
     }
 
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func mouseDown(with event: NSEvent) {
+        guard hovered, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        let pull = CABasicAnimation(keyPath: "transform.translation.y")
+        pull.fromValue = 0
+        pull.toValue = -4
+        pull.duration = 0.09
+        pull.isRemovedOnCompletion = false
+        pull.fillMode = .forwards
+        charm.add(pull, forKey: "pull")
+    }
+
     override func mouseUp(with event: NSEvent) {
-        let pt = convert(event.locationInWindow, from: nil)
-        if bounds.contains(pt) {
+        charm.removeAnimation(forKey: "pull")
+        if containsTarget(convert(event.locationInWindow, from: nil)) {
             onClick?()
+        } else {
+            setHovered(false, animated: true)
         }
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        onClick?()
+        return true
     }
 
     override func layout() {
@@ -598,22 +721,17 @@ private final class NotchPeekView: NSView {
         )
         let path = NotchMetrics.notchPath(in: rect, ear: NotchMetrics.earWidth, bottomRadius: hovered ? 16 : 12)
 
-        // Centered downward chevron right beneath the hardware notch band
-        let cx = bounds.midX
-        let cy = rect.minY + 6.5
-        let chevron = CGMutablePath()
-        chevron.move(to: CGPoint(x: cx - 4.5, y: cy + 2.0))
-        chevron.addLine(to: CGPoint(x: cx, y: cy - 2.0))
-        chevron.addLine(to: CGPoint(x: cx + 4.5, y: cy + 2.0))
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        for (layer, nextPath) in [(shapeLayer, path), (rimLayer, path), (chevronLayer, chevron)] {
+        charm.move(to: CGPoint(x: bounds.midX, y: rect.minY + 1),
+                   visible: hovered, animated: animated && !reduced)
+        for layer in [shapeLayer, rimLayer] {
             let current = layer.presentation() ?? layer
             if animated && !reduced, let previous = current.path {
                 // CAShapeLayer.path needs an explicit animation.
                 let morph = CABasicAnimation(keyPath: "path")
                 morph.fromValue = previous
-                morph.toValue = nextPath
+                morph.toValue = path
                 let fade = CABasicAnimation(keyPath: "opacity")
                 fade.fromValue = current.opacity
                 fade.toValue = hovered ? 1 : 0
@@ -625,22 +743,10 @@ private final class NotchPeekView: NSView {
             } else {
                 layer.removeAnimation(forKey: "peek")
             }
-            layer.path = nextPath
+            layer.path = path
             layer.opacity = hovered ? 1 : 0
         }
         CATransaction.commit()
-
-        chevronLayer.removeAnimation(forKey: "nudge")
-        if hovered && !reduced {
-            let anim = CABasicAnimation(keyPath: "transform.translation.y")
-            anim.fromValue = 0.8
-            anim.toValue = -1.6
-            anim.duration = 0.75
-            anim.autoreverses = true
-            anim.repeatCount = .infinity
-            anim.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            chevronLayer.add(anim, forKey: "nudge")
-        }
     }
 }
 
