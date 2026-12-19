@@ -35,7 +35,10 @@
   "bundle": {
     "active": true,
     "targets": ["app", "dmg"],
-    "resources": { "voice/VoiceOrb.png": "VoiceOrb.png" },
+    "resources": {
+      "voice/VoiceOrb.png": "VoiceOrb.png",
+      "icons/DockDark.icns": "DockDark.icns"
+    },
     "macOS": {
       "minimumSystemVersion": "12.0",
       "entitlements": "Entitlements.plist"

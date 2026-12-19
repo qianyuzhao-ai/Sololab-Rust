@@ -224,6 +224,16 @@ pub fn run() {
         .build(context)
         .expect("error while building Sololab desktop application")
         .run(move |app_handle, event| {
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Ready = event {
+                extern "C" {
+                    fn sololab_install_dock_icon() -> bool;
+                }
+                // SAFETY: Ready runs on the AppKit main thread after Tauri sets the dev icon.
+                if !unsafe { sololab_install_dock_icon() } {
+                    eprintln!("Could not load DockDark.icns, keeping the default Dock icon");
+                }
+            }
             if let tauri::RunEvent::Exit = event {
                 #[cfg(target_os = "macos")]
                 screenshot::close_pins();

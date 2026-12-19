@@ -8,7 +8,7 @@ enum GenerateIcons {
     static let icons = URL(fileURLWithPath: "apps/desktop/src-tauri/icons", isDirectory: true)
     static let space = CGColorSpace(name: CGColorSpace.sRGB)!
 
-    static func render(_ style: Style, pixels: Int) -> Data {
+    static func render(_ style: Style, pixels: Int, dark: Bool = false) -> Data {
         let ctx = CGContext(data: nil, width: pixels, height: pixels, bitsPerComponent: 8,
                             bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
         let unit = CGFloat(pixels) / 1024
@@ -40,10 +40,12 @@ enum GenerateIcons {
             ctx.saveGState()
             ctx.addPath(tile)
             ctx.clip()
-            let blue = CGGradient(colorSpace: space, colorComponents: [
+            let background = CGGradient(colorSpace: space, colorComponents: dark ? [
+                0.20, 0.23, 0.34, 1, 0.09, 0.10, 0.17, 1, 0.04, 0.04, 0.08, 1
+            ] : [
                 0.30, 0.52, 1, 1, 0.10, 0.24, 0.98, 1, 0.08, 0.09, 0.70, 1
             ], locations: [0, 0.55, 1], count: 3)!
-            ctx.drawLinearGradient(blue, start: CGPoint(x: 420, y: 924), end: CGPoint(x: 604, y: 100),
+            ctx.drawLinearGradient(background, start: CGPoint(x: 420, y: 924), end: CGPoint(x: 604, y: 100),
                                    options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
             ctx.setStrokeColor(white.copy(alpha: 0.28)!)
             ctx.setLineWidth(9)
@@ -64,7 +66,7 @@ enum GenerateIcons {
         } else {
             ctx.setShadow(offset: CGSize(width: 0, height: -12 * unit), blur: 24 * unit,
                           color: black.copy(alpha: 0.24))
-            ctx.setStrokeColor(white)
+            ctx.setStrokeColor(dark ? NSColor(srgbRed: 0.45, green: 0.64, blue: 1, alpha: 1).cgColor : white)
             ctx.setLineWidth(style == .app ? 1.5 : 1)
             ctx.drawPath(using: .fillStroke)
         }
@@ -82,7 +84,7 @@ enum GenerateIcons {
         return NSBitmapImageRep(cgImage: ctx.makeImage()!).representation(using: .png, properties: [:])!
     }
 
-    static func main() throws {
+    static func writeIconSet(dark: Bool) throws {
         let files = FileManager.default
         let set = files.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".iconset")
         try files.createDirectory(at: set, withIntermediateDirectories: false)
@@ -90,16 +92,21 @@ enum GenerateIcons {
         for size in [16, 32, 128, 256, 512] {
             for density in [1, 2] {
                 let name = "icon_\(size)x\(size)" + (density == 2 ? "@2x" : "") + ".png"
-                let data = render(.app, pixels: size * density)
+                let data = render(.app, pixels: size * density, dark: dark)
                 try data.write(to: set.appendingPathComponent(name))
             }
         }
         let tool = Process()
         tool.executableURL = URL(fileURLWithPath: "/usr/bin/iconutil")
-        tool.arguments = ["-c", "icns", set.path, "-o", icons.appendingPathComponent("icon.icns").path]
+        tool.arguments = ["-c", "icns", set.path, "-o", icons.appendingPathComponent(dark ? "DockDark.icns" : "icon.icns").path]
         try tool.run()
         tool.waitUntilExit()
         precondition(tool.terminationStatus == 0)
+    }
+
+    static func main() throws {
+        try writeIconSet(dark: false)
+        try writeIconSet(dark: true)
         for (file, size) in [("32x32", 32), ("128x128", 128), ("128x128@2x", 256), ("icon", 512)] {
             try render(.app, pixels: size).write(to: icons.appendingPathComponent(file + ".png"))
         }
