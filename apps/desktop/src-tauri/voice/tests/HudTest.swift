@@ -2,6 +2,7 @@
 // d=$(mktemp -d) && cp voice/VoiceOrb.png "$d/"
 // swiftc macos/Theme*.swift macos/NotchChrome.swift voice/*.swift voice/tests/HudTest.swift -o "$d/solo-hud" && "$d/solo-hud"
 import AppKit
+import Metal
 
 @_cdecl("sololab_hide_usage_panel")
 func sololabHideUsagePanelStub() {}
@@ -46,12 +47,17 @@ func sololabHideUsagePanelStub() {}
         // The orb itself breathes during transcription, with no sibling spinner.
         precondition(orb.layer!.sublayers?.count == 1)
         let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let wave = sphere.sublayers?.compactMap { $0 as? CAMetalLayer }.first
+        if MTLCreateSystemDefaultDevice() != nil {
+            precondition(wave != nil, "The voice orb shader must compile on Metal devices")
+        }
         var scales: [CGFloat] = []
         for _ in 0..<12 {
             RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
             scales.append(sphere.transform.m11)
             precondition(sphere.transform.m11 == sphere.transform.m22)
         }
+        if let wave { precondition(wave.isHidden == reduced) }
         if reduced {
             precondition(scales.allSatisfy { $0 == 1 })
         } else {
@@ -60,6 +66,7 @@ func sololabHideUsagePanelStub() {}
         hud.show(.result(text: text, delivery: .inserted))
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.65))
         precondition(CATransform3DIsIdentity(sphere.transform))
+        precondition(wave?.isHidden != false)
         precondition(scroll.documentVisibleRect.minY == 0)
         precondition(panel.frame == frame && board.string(forType: .string) == nil)
         button("复制").performClick(nil)

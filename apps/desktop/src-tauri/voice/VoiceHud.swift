@@ -1,5 +1,6 @@
 import AppKit
 import QuartzCore
+import MetalKit
 
 // Downward-extending macOS Notch Voice HUD for global dictation.
 // Shares the obsidian-to-frosted-glass NotchSurfaceView material with Usage,
@@ -35,10 +36,86 @@ enum OrbMood: Equatable {
 
 // MARK: - Voice orb
 
+// Sample the original glass artwork with a travelling wave. The falloff
+// pins the optical rim, so only the light inside the sphere bends.
+private final class OrbWave {
+    private static let source = """
+    #include <metal_stdlib>
+    using namespace metal;
+
+    struct Vertex { float4 position [[position]]; float2 uv; };
+
+    vertex Vertex orbVertex(uint id [[vertex_id]]) {
+        float2 uv = float2((id << 1) & 2, id & 2);
+        return {float4(uv * float2(2, -2) + float2(-1, 1), 0, 1), uv};
+    }
+
+    fragment float4 wave(Vertex in [[stage_in]], texture2d<float> artwork [[texture(0)]],
+                         constant float4 &params [[buffer(0)]]) {
+        constexpr sampler linearFilter(coord::normalized, address::clamp_to_edge, filter::linear);
+        float2 uv = in.uv;
+        float x = uv.x - 0.5;
+        float phase = params.x;
+        float edge = 1.0 - smoothstep(0.26, 0.48, distance(uv, float2(0.5)));
+        float pulse = 0.76 * sin(9.5 * x - phase) + 0.24 * sin(16.0 * x - 1.43 * phase + 0.8);
+        uv.y -= params.y * pulse * edge;
+        return artwork.sample(linearFilter, params.z + params.w * uv);
+    }
+    """
+
+    let layer = CAMetalLayer()
+    private let queue: MTLCommandQueue
+    private let pipeline: MTLRenderPipelineState
+    private let artwork: MTLTexture
+    private let crop: CGRect
+
+    init?(image: CGImage, crop: CGRect) {
+        guard let device = MTLCreateSystemDefaultDevice(),
+              let queue = device.makeCommandQueue(),
+              let library = try? device.makeLibrary(source: Self.source, options: nil),
+              let artwork = try? MTKTextureLoader(device: device).newTexture(
+                cgImage: image, options: [.SRGB: false]) else { return nil }
+        let descriptor = MTLRenderPipelineDescriptor()
+        descriptor.vertexFunction = library.makeFunction(name: "orbVertex")
+        descriptor.fragmentFunction = library.makeFunction(name: "wave")
+        descriptor.colorAttachments[0].pixelFormat = .bgra8Unorm
+        guard let pipeline = try? device.makeRenderPipelineState(descriptor: descriptor) else { return nil }
+        self.queue = queue
+        self.pipeline = pipeline
+        self.artwork = artwork
+        self.crop = crop
+        layer.device = device
+        layer.pixelFormat = .bgra8Unorm
+        layer.isHidden = true
+    }
+
+    func draw(phase: CGFloat, amplitude: CGFloat) {
+        guard amplitude > 0, !layer.bounds.isEmpty else {
+            layer.isHidden = true
+            return
+        }
+        guard let buffer = queue.makeCommandBuffer(), let drawable = layer.nextDrawable() else { return }
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = drawable.texture
+        pass.colorAttachments[0].loadAction = .dontCare
+        pass.colorAttachments[0].storeAction = .store
+        guard let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) else { return }
+        var params = SIMD4<Float>(Float(phase), Float(amplitude), Float(crop.minX), Float(crop.width))
+        encoder.setRenderPipelineState(pipeline)
+        encoder.setFragmentTexture(artwork, index: 0)
+        encoder.setFragmentBytes(&params, length: MemoryLayout.size(ofValue: params), index: 0)
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        encoder.endEncoding()
+        buffer.present(drawable)
+        buffer.commit()
+        layer.isHidden = false
+    }
+}
+
 final class VoiceOrbView: NSView {
     private let sphereLayer = CALayer()
-    private let refraction = CALayer()
-    private let blend = CAGradientLayer()
+    private var wave: OrbWave?
+    private var wavePhase: CGFloat = 0
     private let glyphLayer = CAShapeLayer()
 
     private var mood: OrbMood = .waking
@@ -72,23 +149,14 @@ final class VoiceOrbView: NSView {
         sphereLayer.minificationFilter = .trilinear
         sphereLayer.backgroundColor = SoloLabTheme.dark.bgRaised.cgColor
         if let url = Bundle.main.url(forResource: "VoiceOrb", withExtension: "png"),
-           let image = NSImage(contentsOf: url) {
-            sphereLayer.contents = image.cgImage(forProposedRect: nil, context: nil, hints: nil)
+           let image = NSImage(contentsOf: url)?.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+            sphereLayer.contents = image
+            if let renderer = OrbWave(image: image, crop: sphereLayer.contentsRect) {
+                wave = renderer
+                sphereLayer.addSublayer(renderer.layer)
+            }
         }
         root.addSublayer(sphereLayer)
-
-        // Move the original light band inside the glass. Fade the moving
-        // texture into the stationary rim so its outer silhouette stays round.
-        refraction.contents = sphereLayer.contents
-        refraction.contentsRect = sphereLayer.contentsRect
-        refraction.minificationFilter = .trilinear
-        blend.type = .radial
-        blend.startPoint = CGPoint(x: 0.5, y: 0.5)
-        blend.endPoint = CGPoint(x: 1, y: 1)
-        blend.colors = [NSColor.black.cgColor, NSColor.black.cgColor, NSColor.clear.cgColor]
-        blend.locations = [0, 0.62, 0.93]
-        refraction.mask = blend
-        sphereLayer.addSublayer(refraction)
 
         glyphLayer.fillColor = NSColor.clear.cgColor
         glyphLayer.strokeColor = NSColor.white.cgColor
@@ -111,9 +179,8 @@ final class VoiceOrbView: NSView {
         sphereLayer.frame = sphereFrame
         sphereLayer.cornerRadius = s / 2
 
-        refraction.bounds = sphereLayer.bounds
-        refraction.position = CGPoint(x: s / 2, y: s / 2)
-        blend.frame = refraction.bounds
+        wave?.layer.frame = sphereLayer.bounds
+        wave?.layer.drawableSize = CGSize(width: 2 * s, height: 2 * s)
 
         updateGlyphPath(size: s)
         updateMotion()
@@ -175,16 +242,12 @@ final class VoiceOrbView: NSView {
 
     private func updateMotion() {
         let strength = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : activity
-        let wave = sin(breathPhase)
-        let scale = 1 + strength * (-0.04 + 0.06 * wave + 0.095 * smoothLevel)
+        let breath = sin(breathPhase)
+        let scale = 1 + strength * (-0.065 + 0.09 * breath + 0.13 * smoothLevel)
         sphereLayer.transform = CATransform3DMakeScale(scale, scale, 1)
 
-        let sway = sin(breathPhase * 0.5) * (0.12 + smoothLevel * 0.12)
-        let lift = sphereLayer.bounds.height * (0.036 * cos(breathPhase) + 0.025 * smoothLevel)
-        var motion = CATransform3DMakeTranslation(0, lift * strength, 0)
-        motion = CATransform3DRotate(motion, sway * strength, 0, 0, 1)
-        refraction.transform = CATransform3DScale(motion, 1, 1 + 0.14 * wave * strength, 1)
-        refraction.opacity = Float(strength)
+        let restingAmplitude: CGFloat = mood == .transcribing ? 0.09 : 0.045
+        wave?.draw(phase: wavePhase, amplitude: strength * (restingAmplitude + 0.135 * smoothLevel))
     }
 
     func startAnimating(on screen: NSScreen?) {
@@ -229,6 +292,7 @@ final class VoiceOrbView: NSView {
         smoothLevel = 0
         activity = 0
         breathPhase = 0
+        wavePhase = 0
     }
 
     @available(macOS 14.0, *)
@@ -240,9 +304,10 @@ final class VoiceOrbView: NSView {
         let dt = CGFloat(min(max(now - lastTick, 0.001), 0.05))
         lastTick = now
 
-        let rate: CGFloat = targetLevel > smoothLevel ? 18 : 6.5
+        let rate: CGFloat = targetLevel > smoothLevel ? 22 : 7
         smoothLevel += (targetLevel - smoothLevel) * (1 - exp(-dt * rate))
 
+        wavePhase += dt * ((mood == .transcribing ? 5.0 : 2.7) + 5.5 * smoothLevel)
         let period: CGFloat
         switch mood {
         case .waking, .listening: period = 2.6
