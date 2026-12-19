@@ -18,6 +18,19 @@ const EXTENSION_IMAGE_MIMES: Record<string, string> = {
   gif: "image/gif",
 };
 
+const MIME_IMAGE_EXTENSIONS: Record<string, string> = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/webp": "webp",
+  "image/gif": "gif",
+  "image/avif": "avif",
+};
+
+const GENERIC_PASTED_IMAGE_NAME =
+  /^(?:image|blob|screenshot|pasted[-_ ]?image)(?:\.(?:png|jpe?g|webp|gif|avif|bmp|tiff?))?$/i;
+
+export type AttachmentMergeSource = "paste" | "drop" | "picker";
+
 const PREVIEW_IMAGE_EXTENSIONS = new Set([
   ...Object.keys(EXTENSION_IMAGE_MIMES),
   "avif",
@@ -130,9 +143,14 @@ export async function readAttachment(
   file: File,
   options?: ReadAttachmentOptions,
 ): Promise<PromptAttachment> {
-  const name = file.name;
   const inlineImageMime = resolveInlineImageMime(file);
   const previewableImage = inlineImageMime !== null || isPreviewableImageFile(file);
+  const rawName = file.name.trim();
+  const name =
+    rawName ||
+    (inlineImageMime
+      ? `image.${MIME_IMAGE_EXTENSIONS[inlineImageMime] ?? "png"}`
+      : "attachment");
 
   if (inlineImageMime !== null) {
     if (file.size > MAX_INLINE_IMAGE_BYTES) {
@@ -208,4 +226,149 @@ export async function readAttachment(
     size: file.size,
     content: { type: "text", text: "附件 " + name + "\n" + text },
   };
+}
+
+function pad2(value: number): string {
+  return String(value).padStart(2, "0");
+}
+
+function resolveAttachmentImageExtension(attachment: PromptAttachment): string {
+  const ext = fileExtension(attachment.name);
+  if (ext && PREVIEW_IMAGE_EXTENSIONS.has(ext)) {
+    return ext === "jpeg" ? "jpg" : ext;
+  }
+  if (attachment.content.type === "image") {
+    return MIME_IMAGE_EXTENSIONS[attachment.content.mimeType] ?? "png";
+  }
+  return "png";
+}
+
+function isImageAttachment(attachment: PromptAttachment): boolean {
+  if (attachment.content.type === "image") return true;
+  if (attachment.previewImageUrl) return true;
+  return PREVIEW_IMAGE_EXTENSIONS.has(fileExtension(attachment.name));
+}
+
+export function isGenericPastedImageName(name: string): boolean {
+  const trimmed = name.trim();
+  return !trimmed || GENERIC_PASTED_IMAGE_NAME.test(trimmed);
+}
+
+export function formatPastedImageName(
+  ext = "png",
+  now: Date = new Date(),
+): string {
+  const cleanExt = ext.replace(/^\.+/, "").toLowerCase() || "png";
+  const hh = pad2(now.getHours());
+  const mm = pad2(now.getMinutes());
+  const ss = pad2(now.getSeconds());
+  return `截图-${hh}-${mm}-${ss}.${cleanExt}`;
+}
+
+function splitFilename(name: string): { stem: string; ext: string } {
+  const dot = name.lastIndexOf(".");
+  if (dot <= 0 || dot === name.length - 1) {
+    return { stem: name, ext: "" };
+  }
+  return { stem: name.slice(0, dot), ext: name.slice(dot) };
+}
+
+function nextUniqueAttachmentName(baseName: string, usedNames: Set<string>): string {
+  if (!usedNames.has(baseName)) return baseName;
+  const { stem, ext } = splitFilename(baseName);
+  let index = 2;
+  while (usedNames.has(`${stem}-${index}${ext}`)) {
+    index += 1;
+  }
+  return `${stem}-${index}${ext}`;
+}
+
+function renameAttachment(
+  attachment: PromptAttachment,
+  nextName: string,
+): PromptAttachment {
+  if (attachment.name === nextName) return attachment;
+  if (attachment.content.type === "text") {
+    const oldName = attachment.name;
+    let text = attachment.content.text;
+    if (text.startsWith(`附件 ${oldName}\n`)) {
+      text = `附件 ${nextName}\n${text.slice(`附件 ${oldName}\n`.length)}`;
+    } else if (text.startsWith(`图片附件 ${oldName}（`)) {
+      text = `图片附件 ${nextName}（${text.slice(`图片附件 ${oldName}（`.length)}`;
+    } else if (text.startsWith(`附件 ${oldName}（`)) {
+      text = `附件 ${nextName}（${text.slice(`附件 ${oldName}（`.length)}`;
+    }
+    return { ...attachment, name: nextName, content: { type: "text", text } };
+  }
+  return { ...attachment, name: nextName };
+}
+
+function isSameAttachmentContent(
+  a: PromptAttachment,
+  b: PromptAttachment,
+): boolean {
+  if (a.content.type !== b.content.type) return false;
+  if (a.content.type === "image" && b.content.type === "image") {
+    return (
+      a.content.mimeType === b.content.mimeType &&
+      a.content.data === b.content.data
+    );
+  }
+  if (a.content.type === "text" && b.content.type === "text") {
+    return a.content.text === b.content.text;
+  }
+  return false;
+}
+
+export function mergePromptAttachments(
+  existing: PromptAttachment[],
+  incoming: PromptAttachment[],
+  options: {
+    maxAttachments: number;
+    source?: AttachmentMergeSource;
+    initialIssues?: string[];
+    now?: Date;
+  },
+): { files: PromptAttachment[]; issues: string[] } {
+  const next = [...existing];
+  const issues = [...(options.initialIssues ?? [])];
+  const usedNames = new Set(next.map((f) => f.name));
+  const source = options.source ?? "picker";
+  const now = options.now ?? new Date();
+
+  for (const attachment of incoming) {
+    if (next.length >= options.maxAttachments) {
+      issues.push(`每条消息最多 ${options.maxAttachments} 个附件`);
+      break;
+    }
+
+    if (attachment.path && next.some((f) => f.path === attachment.path)) {
+      issues.push("已添加附件 " + attachment.name);
+      continue;
+    }
+
+    if (
+      source !== "paste" &&
+      !attachment.path &&
+      next.some(
+        (f) => f.name === attachment.name && isSameAttachmentContent(f, attachment),
+      )
+    ) {
+      issues.push("已添加附件 " + attachment.name);
+      continue;
+    }
+
+    const baseName =
+      source === "paste" &&
+      isImageAttachment(attachment) &&
+      isGenericPastedImageName(attachment.name)
+        ? formatPastedImageName(resolveAttachmentImageExtension(attachment), now)
+        : attachment.name;
+
+    const uniqueName = nextUniqueAttachmentName(baseName, usedNames);
+    usedNames.add(uniqueName);
+    next.push(renameAttachment(attachment, uniqueName));
+  }
+
+  return { files: next, issues };
 }

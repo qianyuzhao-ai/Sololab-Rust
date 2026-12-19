@@ -45,7 +45,7 @@ import { PromptEditor } from "./prompt/PromptEditor";
 import { visiblePrompt } from "./prompt/noteLinks";
 import { binding, formatKeys, getKeys, subscribeKeys } from "../shortcuts";
 import { type Dictate, VoiceButton, useDictation } from "./prompt/VoiceButton";
-import { readAttachment } from "./prompt/attachments";
+import { mergePromptAttachments, readAttachment } from "./prompt/attachments";
 import {
   PromptWorkspace,
   type WorkspaceControls,
@@ -203,20 +203,17 @@ export const PromptComposer = memo(function PromptComposer(props: PromptComposer
   function mergeAttachments(
     incoming: PromptAttachment[],
     initialIssues: string[] = [],
+    source: AttachmentSource = "picker",
   ) {
-    const next = [...latest.current.files];
-    const issues = [...initialIssues];
-    for (const attachment of incoming) {
-      if (next.length >= MAX_ATTACHMENTS) {
-        issues.push(`每条消息最多 ${MAX_ATTACHMENTS} 个附件`);
-        break;
-      }
-      if (next.some((f) => f.name === attachment.name)) {
-        issues.push("已有同名附件 " + attachment.name);
-        continue;
-      }
-      next.push(attachment);
-    }
+    const { files: next, issues } = mergePromptAttachments(
+      latest.current.files,
+      incoming,
+      {
+        maxAttachments: MAX_ATTACHMENTS,
+        source,
+        initialIssues,
+      },
+    );
     onDraft({ ...latest.current, files: next });
     report(issues.join(" · "));
   }
@@ -233,7 +230,7 @@ export const PromptComposer = memo(function PromptComposer(props: PromptComposer
     try {
       const picked = await props.pickAttachments(remaining);
       if (!mounted.current || !picked) return;
-      mergeAttachments(picked.attachments, picked.issues ?? []);
+      mergeAttachments(picked.attachments, picked.issues ?? [], "picker");
     } catch (err) {
       if (mounted.current) report(String(err));
     } finally {
@@ -262,7 +259,7 @@ export const PromptComposer = memo(function PromptComposer(props: PromptComposer
       }
       accepted.push(result.value);
     }
-    mergeAttachments(accepted, issues);
+    mergeAttachments(accepted, issues, source);
     loading(false);
   }
   function setText(value: string, noteIds?: string[]) {

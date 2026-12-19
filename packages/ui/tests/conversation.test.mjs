@@ -15,7 +15,11 @@ import {
   splitTurn,
   timelineGroups,
 } from "../src/components/message/turns.ts";
-import { readAttachment } from "../src/components/prompt/attachments.ts";
+import {
+  formatPastedImageName,
+  mergePromptAttachments,
+  readAttachment,
+} from "../src/components/prompt/attachments.ts";
 import {
   estimateAttachmentBytes,
   formatFileAttachmentMeta,
@@ -236,6 +240,85 @@ test("oversized files and images fall back to path references while keeping atta
   assert.equal(imgAttachment.previewImageUrl, "blob:mock-hero-preview");
   assert.equal(imgAttachment.content.type, "text");
   assert.match(imgAttachment.content.text, /\/Users\/demo\/Desktop\/hero\.png/);
+});
+
+test("pasted screenshots get HH-MM-SS names and never collide even within the same second", () => {
+  const t1 = new Date(2026, 11, 20, 6, 51, 21);
+  const t2 = new Date(2026, 11, 20, 6, 51, 25);
+  assert.equal(formatPastedImageName("png", t1), "截图-06-51-21.png");
+
+  const shot1 = {
+    name: "image.png",
+    size: 1200,
+    content: { type: "image", mimeType: "image/png", data: "AAAA" },
+  };
+  const shot2 = {
+    name: "image.png",
+    size: 2400,
+    content: { type: "image", mimeType: "image/png", data: "BBBB" },
+  };
+  const shot3 = {
+    name: "image.png",
+    size: 3600,
+    content: { type: "image", mimeType: "image/png", data: "CCCC" },
+  };
+  const webpShot = {
+    name: "",
+    size: 800,
+    content: { type: "image", mimeType: "image/webp", data: "DDDD" },
+  };
+
+  const r1 = mergePromptAttachments([], [shot1], {
+    maxAttachments: 8,
+    source: "paste",
+    now: t1,
+  });
+  assert.deepEqual(r1.issues, []);
+  assert.deepEqual(r1.files.map((f) => f.name), ["截图-06-51-21.png"]);
+
+  const r2 = mergePromptAttachments(r1.files, [shot2], {
+    maxAttachments: 8,
+    source: "paste",
+    now: t2,
+  });
+  assert.deepEqual(r2.issues, []);
+  assert.deepEqual(r2.files.map((f) => f.name), [
+    "截图-06-51-21.png",
+    "截图-06-51-25.png",
+  ]);
+
+  const r3 = mergePromptAttachments(r2.files, [shot3, webpShot], {
+    maxAttachments: 8,
+    source: "paste",
+    now: t2,
+  });
+  assert.deepEqual(r3.issues, []);
+  assert.deepEqual(r3.files.map((f) => f.name), [
+    "截图-06-51-21.png",
+    "截图-06-51-25.png",
+    "截图-06-51-25-2.png",
+    "截图-06-51-25.webp",
+  ]);
+});
+
+test("non-paste attachments deduplicate identical files while disambiguating distinct same-name files", () => {
+  const fileA = {
+    name: "index.ts",
+    path: "/repo/a/index.ts",
+    content: { type: "text", text: "附件 index.ts\nexport const a = 1;" },
+  };
+  const fileB = {
+    name: "index.ts",
+    path: "/repo/b/index.ts",
+    content: { type: "text", text: "附件 index.ts\nexport const b = 2;" },
+  };
+  const merged = mergePromptAttachments([fileA], [fileA, fileB], {
+    maxAttachments: 8,
+    source: "picker",
+  });
+  assert.deepEqual(merged.issues, ["已添加附件 index.ts"]);
+  assert.deepEqual(merged.files.map((f) => f.name), ["index.ts", "index-2.ts"]);
+  assert.match(merged.files[1].content.text, /^附件 index-2\.ts\nexport const b = 2;/);
 });
 
 test("attachment metadata formats code/doc labels, byte sizes and lightbox dimensions", () => {
