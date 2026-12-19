@@ -43,7 +43,23 @@ func sololabHideUsagePanelStub() {}
         precondition(stops == 1 && cancels == 0 && !panel.isKeyWindow)
         hud.show(.transcribing)
         precondition(body.string == text)
+        // The orb itself breathes during transcription, with no sibling spinner.
+        precondition(orb.layer!.sublayers?.count == 1)
+        let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        var scales: [CGFloat] = []
+        for _ in 0..<12 {
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+            scales.append(sphere.transform.m11)
+            precondition(sphere.transform.m11 == sphere.transform.m22)
+        }
+        if reduced {
+            precondition(scales.allSatisfy { $0 == 1 })
+        } else {
+            precondition(scales.max()! - scales.min()! > 0.01)
+        }
         hud.show(.result(text: text, delivery: .inserted))
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.65))
+        precondition(CATransform3DIsIdentity(sphere.transform))
         precondition(scroll.documentVisibleRect.minY == 0)
         precondition(panel.frame == frame && board.string(forType: .string) == nil)
         button("复制").performClick(nil)

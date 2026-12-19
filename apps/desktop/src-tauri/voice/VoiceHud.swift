@@ -4,7 +4,7 @@ import QuartzCore
 // Downward-extending macOS Notch Voice HUD for global dictation.
 // Shares the obsidian-to-frosted-glass NotchSurfaceView material with Usage,
 // strictly preempts Usage when active, and renders a restrained liquid-glass
-// Siri orb with pure physical scale breathing (synced to ProMotion up to 120Hz).
+// orb with audio-responsive breathing and refraction.
 
 @_silgen_name("sololab_hide_usage_panel")
 private func sololabHideUsagePanel()
@@ -37,16 +37,15 @@ enum OrbMood: Equatable {
 
 final class VoiceOrbView: NSView {
     private let sphereLayer = CALayer()
-    private let orbitLayer = CALayer()
-    private let orbitPrimaryArc = CAShapeLayer()
-    private let orbitSecondaryArc = CAShapeLayer()
+    private let refraction = CALayer()
+    private let blend = CAGradientLayer()
     private let glyphLayer = CAShapeLayer()
 
     private var mood: OrbMood = .waking
     private var targetLevel: CGFloat = 0
     private var smoothLevel: CGFloat = 0
     private var breathPhase: CGFloat = 0
-    private var orbitAngle: CGFloat = 0
+    private var activity: CGFloat = 0
     private var lastTick: CFTimeInterval = 0
     private var animating = false
     private var displayLinkObject: AnyObject?
@@ -78,27 +77,25 @@ final class VoiceOrbView: NSView {
         }
         root.addSublayer(sphereLayer)
 
+        // Move the original light band inside the glass. Fade the moving
+        // texture into the stationary rim so its outer silhouette stays round.
+        refraction.contents = sphereLayer.contents
+        refraction.contentsRect = sphereLayer.contentsRect
+        refraction.minificationFilter = .trilinear
+        blend.type = .radial
+        blend.startPoint = CGPoint(x: 0.5, y: 0.5)
+        blend.endPoint = CGPoint(x: 1, y: 1)
+        blend.colors = [NSColor.black.cgColor, NSColor.black.cgColor, NSColor.clear.cgColor]
+        blend.locations = [0, 0.62, 0.93]
+        refraction.mask = blend
+        sphereLayer.addSublayer(refraction)
+
         glyphLayer.fillColor = NSColor.clear.cgColor
         glyphLayer.strokeColor = NSColor.white.cgColor
         glyphLayer.lineCap = .round
         glyphLayer.lineJoin = .round
         glyphLayer.isHidden = true
         sphereLayer.addSublayer(glyphLayer)
-
-        orbitPrimaryArc.fillColor = NSColor.clear.cgColor
-        orbitPrimaryArc.strokeColor = NSColor.white.withAlphaComponent(0.88).cgColor
-        orbitPrimaryArc.lineWidth = 1.6
-        orbitPrimaryArc.lineCap = .round
-
-        orbitSecondaryArc.fillColor = NSColor.clear.cgColor
-        orbitSecondaryArc.strokeColor = NSColor(calibratedRed: 0.48, green: 0.82, blue: 0.96, alpha: 0.65).cgColor
-        orbitSecondaryArc.lineWidth = 1.3
-        orbitSecondaryArc.lineCap = .round
-
-        orbitLayer.addSublayer(orbitPrimaryArc)
-        orbitLayer.addSublayer(orbitSecondaryArc)
-        orbitLayer.isHidden = true
-        root.addSublayer(orbitLayer)
     }
 
     override func layout() {
@@ -114,24 +111,9 @@ final class VoiceOrbView: NSView {
         sphereLayer.frame = sphereFrame
         sphereLayer.cornerRadius = s / 2
 
-        let orbitSize = s + 6
-        orbitLayer.frame = CGRect(
-            x: sphereFrame.midX - orbitSize / 2,
-            y: sphereFrame.midY - orbitSize / 2,
-            width: orbitSize,
-            height: orbitSize
-        )
-        let center = CGPoint(x: orbitSize / 2, y: orbitSize / 2)
-        let radius = orbitSize / 2 - 1
-        let arc1 = CGMutablePath()
-        arc1.addArc(center: center, radius: radius, startAngle: 0.2, endAngle: .pi * 0.58, clockwise: false)
-        orbitPrimaryArc.frame = orbitLayer.bounds
-        orbitPrimaryArc.path = arc1
-
-        let arc2 = CGMutablePath()
-        arc2.addArc(center: center, radius: radius, startAngle: .pi * 1.15, endAngle: .pi * 1.55, clockwise: false)
-        orbitSecondaryArc.frame = orbitLayer.bounds
-        orbitSecondaryArc.path = arc2
+        refraction.bounds = sphereLayer.bounds
+        refraction.position = CGPoint(x: s / 2, y: s / 2)
+        blend.frame = refraction.bounds
 
         updateGlyphPath(size: s)
         updateMotion()
@@ -154,7 +136,7 @@ final class VoiceOrbView: NSView {
         CATransaction.setDisableActions(true)
 
         updateMotion()
-        orbitLayer.isHidden = next != .transcribing
+        if next == .transcribing { targetLevel = 0 }
         glyphLayer.isHidden = next != .error && next != .warning
         if !glyphLayer.isHidden {
             let tint = next == .error ? SoloLabTheme.dark.statusError : SoloLabTheme.dark.statusWarning
@@ -192,31 +174,17 @@ final class VoiceOrbView: NSView {
     }
 
     private func updateMotion() {
-        let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        // Pure physical scale breathing (no outer neon glow)
-        let breathScale: CGFloat
-        if reduced {
-            breathScale = 1.0
-        } else {
-            let sine = sin(breathPhase)
-            switch mood {
-            case .waking:
-                breathScale = 0.98 + sine * 0.02
-            case .listening:
-                breathScale = 0.98 + sine * 0.024 + smoothLevel * 0.04
-            case .speaking:
-                breathScale = 0.98 + sine * 0.032 + smoothLevel * 0.06
-            case .transcribing, .copied, .error, .warning:
-                breathScale = 1.0
-            }
-        }
-        sphereLayer.transform = CATransform3DMakeScale(breathScale, breathScale, 1.0)
+        let strength = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : activity
+        let wave = sin(breathPhase)
+        let scale = 1 + strength * (-0.04 + 0.06 * wave + 0.095 * smoothLevel)
+        sphereLayer.transform = CATransform3DMakeScale(scale, scale, 1)
 
-        if mood == .transcribing {
-            orbitLayer.transform = CATransform3DMakeRotation(-orbitAngle, 0, 0, 1)
-        } else {
-            orbitLayer.transform = CATransform3DIdentity
-        }
+        let sway = sin(breathPhase * 0.5) * (0.12 + smoothLevel * 0.12)
+        let lift = sphereLayer.bounds.height * (0.036 * cos(breathPhase) + 0.025 * smoothLevel)
+        var motion = CATransform3DMakeTranslation(0, lift * strength, 0)
+        motion = CATransform3DRotate(motion, sway * strength, 0, 0, 1)
+        refraction.transform = CATransform3DScale(motion, 1, 1 + 0.14 * wave * strength, 1)
+        refraction.opacity = Float(strength)
     }
 
     func startAnimating(on screen: NSScreen?) {
@@ -259,6 +227,8 @@ final class VoiceOrbView: NSView {
         fallbackTimer = nil
         targetLevel = 0
         smoothLevel = 0
+        activity = 0
+        breathPhase = 0
     }
 
     @available(macOS 14.0, *)
@@ -270,20 +240,24 @@ final class VoiceOrbView: NSView {
         let dt = CGFloat(min(max(now - lastTick, 0.001), 0.05))
         lastTick = now
 
-        if mood == .copied || mood == .warning || mood == .error { return }
-        let rate: CGFloat = targetLevel > smoothLevel ? 18.0 : 6.5
-        smoothLevel += (targetLevel - smoothLevel) * (1.0 - exp(-dt * rate))
+        let rate: CGFloat = targetLevel > smoothLevel ? 18 : 6.5
+        smoothLevel += (targetLevel - smoothLevel) * (1 - exp(-dt * rate))
 
-        let breathSpeed: CGFloat
+        let period: CGFloat
         switch mood {
-        case .waking: breathSpeed = (.pi * 2) / 2.4
-        case .listening: breathSpeed = (.pi * 2) / 1.9
-        case .speaking: breathSpeed = (.pi * 2) / 1.2
-        case .transcribing, .copied, .error, .warning: breathSpeed = 0
+        case .waking, .listening: period = 2.6
+        case .speaking: period = 2.1 - 0.55 * smoothLevel
+        case .transcribing: period = 1.55
+        case .copied, .error, .warning: period = 0
         }
-        breathPhase += dt * breathSpeed
-        if mood == .transcribing {
-            orbitAngle += dt * 2.5
+        // Keep phase continuous through recording and transcription, then
+        // ease the sphere back to the unmodified artwork on completion.
+        if period > 0 {
+            breathPhase += dt * 2 * .pi / period
+            activity += (1 - activity) * (1 - exp(-dt * 12))
+        } else {
+            activity *= exp(-dt * 14)
+            if activity < 0.005 { stopAnimating() }
         }
 
         CATransaction.begin()
@@ -484,8 +458,8 @@ final class VoiceHud {
             let start = NSRect(x: (frame.width - width) / 2, y: frame.height - band, width: width, height: band)
             surface.reveal(from: NotchMetrics.notchPath(in: start, bottomRadius: 12))
             panel.orderFrontRegardless()
-            orb.startAnimating(on: screen)
         }
+        orb.startAnimating(on: screen)
         if case .result(_, let delivery) = next, delivery != .manual {
             scheduleAutoHide(after: 12)
         } else if brief {
