@@ -78,7 +78,9 @@ export function Inspector({
 }: InspectorProps) {
   const [fullscreen, setFullscreen] = useState(false);
   const pane = useRef<HTMLElement>(null);
-  const [available, setAvailable] = useState(468);
+  const [available, setAvailable] = useState(() =>
+    typeof window !== "undefined" ? Math.max(468, window.innerWidth - 380) : 468,
+  );
   const { width, handle } = usePaneWidth("right", available);
 
   useLayoutEffect(() => {
@@ -86,6 +88,7 @@ export function Inspector({
   }, [open]);
 
   useLayoutEffect(() => {
+    if (!open) return;
     const area = pane.current?.parentElement;
     if (!area) return;
     const measure = () => {
@@ -97,7 +100,7 @@ export function Inspector({
     const observer = new ResizeObserver(measure);
     observer.observe(area);
     return () => observer.disconnect();
-  }, []);
+  }, [open]);
 
   const tabStrip = useRef<HTMLDivElement>(null);
   const [overflow, setOverflow] = useState(false);

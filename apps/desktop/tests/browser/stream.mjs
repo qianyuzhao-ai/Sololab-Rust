@@ -455,4 +455,128 @@ export function streamTests({ open, workspace, checkAccessibility, focused }) {
     await turn.getByRole("alert").filter({ hasText: "复制失败" }).waitFor();
     await checkAccessibility(page);
   });
+
+  test("toggling the sidebar while streaming animates without per-frame workarea reflows", async (t) => {
+    const page = await chat(t);
+    await page.emulateMedia({ reducedMotion: "no-preference", colorScheme: "dark" });
+    await send(page, user("历史消息"), { type: "message_delta", text: "历史正文\n\n".repeat(25) },
+      { type: "turn_completed", stopReason: "end_turn" });
+    const editor = page.getByRole("textbox", { name: "输入消息" });
+    await editor.fill("流式回复测试");
+    await editor.press("Enter");
+    await page.getByText("正在处理", { exact: true }).waitFor();
+
+    const measureToggle = async (targetLabel) => {
+      const workareaWidthBefore = await page.locator(".sl-workarea").evaluate((el) => el.clientWidth);
+      const result = await page.evaluate(async (label) => {
+        const workarea = document.querySelector(".sl-workarea");
+        const workbench = document.querySelector(".sl-workbench");
+        const widths = [];
+        const observer = new ResizeObserver(() => {
+          widths.push(Math.round(workarea.clientWidth));
+        });
+        observer.observe(workarea);
+
+        let streaming = true;
+        let step = 0;
+        const pump = () => {
+          if (!streaming) return;
+          window.emit({ type: "message_delta", text: `流式片段 ${step++} ` });
+          requestAnimationFrame(pump);
+        };
+        requestAnimationFrame(pump);
+
+        const button = document.querySelector(`button[aria-label="${label}"]`);
+        button.click();
+        await new Promise((r) => setTimeout(r, 320));
+        streaming = false;
+        observer.disconnect();
+        return {
+          widths,
+          animating: workbench.dataset.sidebarAnimating ?? null,
+          widthAfter: workarea.clientWidth,
+        };
+      }, targetLabel);
+      return { workareaWidthBefore, ...result };
+    };
+
+    const closeRun = await measureToggle("收起左侧栏");
+    assert.equal(closeRun.animating, null, "close transition should clean up animating state");
+    assert.ok(closeRun.widthAfter > closeRun.workareaWidthBefore, "workarea should expand when sidebar closes");
+    // ResizeObserver fires once on initial observe + at most once for the single layout commit.
+    assert.ok(new Set(closeRun.widths).size <= 2,
+      `expected at most 2 distinct widths during sidebar close, got: ${closeRun.widths.join(", ")}`);
+
+    const openRun = await measureToggle("展开左侧栏");
+    assert.equal(openRun.animating, null, "open transition should clean up animating state");
+    assert.ok(openRun.widthAfter < openRun.workareaWidthBefore, "workarea should narrow when sidebar opens");
+    assert.ok(new Set(openRun.widths).size <= 2,
+      `expected at most 2 distinct widths during sidebar open, got: ${openRun.widths.join(", ")}`);
+
+    // Interrupt mid-animation and ensure the sidebar still settles cleanly.
+    await page.getByRole("button", { name: "收起左侧栏" }).click();
+    await page.waitForTimeout(80);
+    await page.getByRole("button", { name: "展开左侧栏" }).click();
+    await page.waitForTimeout(320);
+    const settled = await page.evaluate(() => {
+      const wb = document.querySelector(".sl-workbench");
+      const sidebar = document.querySelector(".sl-sidebar");
+      return {
+        open: wb.dataset.sidebarOpen,
+        animating: wb.dataset.sidebarAnimating ?? null,
+        sidebarRight: Math.round(sidebar.getBoundingClientRect().right),
+        sidebarWidth: Math.round(sidebar.offsetWidth),
+      };
+    });
+    assert.equal(settled.open, "true");
+    assert.equal(settled.animating, null);
+    assert.equal(settled.sidebarRight, settled.sidebarWidth);
+
+    // Opening and closing the right inspector while streaming also avoids per-frame stage reflows.
+    const measureInspectorToggle = async (targetLabel) => {
+      const stageWidthBefore = await page.locator(".sl-session-stage").evaluate((el) => el.clientWidth);
+      const result = await page.evaluate(async (label) => {
+        const stage = document.querySelector(".sl-session-stage");
+        const workarea = document.querySelector(".sl-workarea");
+        const widths = [];
+        const observer = new ResizeObserver(() => {
+          widths.push(Math.round(stage.clientWidth));
+        });
+        observer.observe(stage);
+
+        let streaming = true;
+        let step = 0;
+        const pump = () => {
+          if (!streaming) return;
+          window.emit({ type: "message_delta", text: `右侧栏流式 ${step++} ` });
+          requestAnimationFrame(pump);
+        };
+        requestAnimationFrame(pump);
+
+        const button = document.querySelector(`button[aria-label="${label}"]`);
+        button.click();
+        await new Promise((r) => setTimeout(r, 320));
+        streaming = false;
+        observer.disconnect();
+        return {
+          widths,
+          animating: workarea.dataset.inspectorAnimating ?? null,
+          widthAfter: stage.clientWidth,
+        };
+      }, targetLabel);
+      return { stageWidthBefore, ...result };
+    };
+
+    const inspectorOpenRun = await measureInspectorToggle("打开右侧扩展工作台");
+    assert.equal(inspectorOpenRun.animating, null, "inspector open transition should clean up animating state");
+    assert.ok(inspectorOpenRun.widthAfter < inspectorOpenRun.stageWidthBefore, "stage should narrow when inspector opens");
+    assert.ok(new Set(inspectorOpenRun.widths).size <= 2,
+      `expected at most 2 distinct widths during inspector open, got: ${inspectorOpenRun.widths.join(", ")}`);
+
+    const inspectorCloseRun = await measureInspectorToggle("收起右侧扩展栏");
+    assert.equal(inspectorCloseRun.animating, null, "inspector close transition should clean up animating state");
+    assert.ok(inspectorCloseRun.widthAfter > inspectorCloseRun.stageWidthBefore, "stage should expand when inspector closes");
+    assert.ok(new Set(inspectorCloseRun.widths).size <= 2,
+      `expected at most 2 distinct widths during inspector close, got: ${inspectorCloseRun.widths.join(", ")}`);
+  });
 }

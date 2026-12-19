@@ -23,34 +23,13 @@ body {
   --sidebar-toggle-inset: 80px;
 }
 
-/* Slide the full-width panel without squeezing its contents or moving the toggle. */
-@property --sidebar-closed {
-  syntax: "<number>";
-  inherits: true;
-  initial-value: 0;
-}
-
-@property --inspector-closed {
-  syntax: "<number>";
-  inherits: true;
-  initial-value: 1;
-}
-
 .sl-workbench {
-  --sidebar-closed: 0;
-}
-
-.sl-workbench[data-sidebar-open="false"] {
-  --sidebar-closed: 1;
+  position: relative;
 }
 
 .sl-workarea {
-  --inspector-closed: 1;
+  position: relative;
   overflow: hidden;
-}
-
-.sl-workarea[data-inspector-open="true"] {
-  --inspector-closed: 0;
 }
 
 .sl-sidebar-toggle {
@@ -59,17 +38,39 @@ body {
 
 .sl-sidebar {
   width: var(--sidebar-width);
-  margin-left: calc(-1 * var(--sidebar-width) * var(--sidebar-closed));
+}
+
+.sl-workbench[data-sidebar-open="false"] .sl-sidebar,
+.sl-workbench[data-sidebar-animating="true"] .sl-sidebar {
+  position: absolute;
+  inset: 0 auto 0 0;
+}
+
+.sl-workbench[data-sidebar-open="false"]:not([data-sidebar-animating="true"]) .sl-sidebar {
+  transform: translate3d(-100%, 0, 0);
+  visibility: hidden;
+  pointer-events: none;
 }
 
 .sl-inspector {
   width: var(--inspector-width);
-  margin-right: calc(-1 * var(--inspector-width) * var(--inspector-closed));
+}
+
+.sl-workarea[data-inspector-open="false"] > .sl-inspector,
+.sl-workarea[data-inspector-animating="true"] > .sl-inspector {
+  position: absolute;
+  inset: 0 0 0 auto;
+  z-index: 10;
+}
+
+.sl-workarea[data-inspector-open="false"]:not([data-inspector-animating="true"]) > .sl-inspector {
+  transform: translate3d(100%, 0, 0);
+  visibility: hidden;
+  pointer-events: none;
 }
 
 .sl-inspector[data-fullscreen="true"] {
   width: 100%;
-  margin-right: 0;
 }
 
 .sl-inspector[data-open="false"] > .sl-sidebar-resizer {
@@ -91,19 +92,16 @@ body {
 }
 
 .sl-chat-titlebar {
+  padding-left: 24px;
+}
+
+.sl-workbench[data-sidebar-open="false"] .sl-chat-titlebar,
+.sl-workbench[data-sidebar-animating="true"] .sl-chat-titlebar {
   /* Closed: toggle inset + 28px button + 8px gap. */
-  padding-left: calc(24px + (var(--sidebar-toggle-inset, 16px) + 12px) * var(--sidebar-closed));
+  padding-left: calc(24px + var(--sidebar-toggle-inset, 16px) + 12px);
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .sl-workbench {
-    transition: --sidebar-closed var(--transition-duration-pane) var(--ease-pane);
-  }
-
-  .sl-workarea {
-    transition: --inspector-closed var(--transition-duration-pane) var(--ease-pane);
-  }
-
   :root.mac-vibrancy {
     transition: --sidebar-toggle-inset var(--transition-duration-pane) var(--ease-pane);
   }
@@ -135,7 +133,12 @@ body {
 }
 
 .sl-inspector[data-fullscreen="true"] > [data-tauri-drag-region] {
-  padding-left: calc(12px + (var(--sidebar-toggle-inset) + 32px) * var(--sidebar-closed));
+  padding-left: 12px;
+}
+
+.sl-workbench[data-sidebar-open="false"] .sl-inspector[data-fullscreen="true"] > [data-tauri-drag-region],
+.sl-workbench[data-sidebar-animating="true"] .sl-inspector[data-fullscreen="true"] > [data-tauri-drag-region] {
+  padding-left: calc(12px + var(--sidebar-toggle-inset, 16px) + 32px);
 }
 
 .sl-sidebar-resizer[data-side="right"] {

@@ -171,20 +171,46 @@ export function SessionStage({
       Object.keys(activeSession.terminals).length
     ),
   );
-  const handleNoticeAction = (notice: StreamNoticeInfo) => {
-    if (notice.actionKind === "doctor") {
-      onOpenDoctor();
-    } else {
-      onDismissNotice(notice.id);
-    }
-  };
+  const handleNoticeAction = useCallback(
+    (notice: StreamNoticeInfo) => {
+      if (notice.actionKind === "doctor") {
+        onOpenDoctor();
+      } else {
+        onDismissNotice(notice.id);
+      }
+    },
+    [onOpenDoctor, onDismissNotice],
+  );
+  const composerAppendRef = useRef(composer.append);
+  composerAppendRef.current = composer.append;
+  const handleQuote = useCallback((text: string) => {
+    composerAppendRef.current(
+      text
+        .split("\n")
+        .map((line) => "> " + line)
+        .join("\n") + "\n\n",
+    );
+  }, []);
+  const handleResend = useCallback(
+    async (text: string, files: PromptAttachment[], ids?: string[]) => {
+      if (!sessionId) return false;
+      return onSendPrompt(
+        text,
+        files,
+        () => {},
+        sessionId,
+        ids?.length ? await notes.references(ids) : undefined,
+      );
+    },
+    [onSendPrompt, sessionId, notes],
+  );
 
   const draft = !activeSession;
   const catalog = draft ? options.catalog : undefined;
   return (
     <main className="sl-session-stage flex min-h-0 min-w-95 flex-1 flex-col bg-surface-base">
       <header
-        className="sl-chat-titlebar flex h-14 shrink-0 items-center justify-between gap-3 pr-6 pb-3"
+        className="sl-chat-titlebar flex h-14 shrink-0 items-center justify-between gap-3 overflow-x-clip pr-6 pb-3"
         data-tauri-drag-region
       >
         <div className="flex min-w-0 items-center gap-2">
@@ -269,7 +295,7 @@ export function SessionStage({
             onPreview={onOpenUrl}
           />
         )}
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div className="sl-stage-body flex min-w-0 flex-1 flex-col">
           {/* Host Banner Error */}
           {bannerError ? (
             <div
@@ -364,22 +390,14 @@ export function SessionStage({
               onRollback={activeSession.live && !activeSession.readOnly ? onRollbackChange : undefined}
               onOpenUrl={onOpenUrl}
               onOpenFileDiff={onOpenGit}
-              onQuote={(text) =>
-                composer.append(
-                  text
-                    .split("\n")
-                    .map((line) => "> " + line)
-                    .join("\n") + "\n\n",
-                )
-              }
+              onQuote={handleQuote}
               onOpenNote={onOpenNote}
-              onResend={async (text, files, ids) => onSendPrompt(text, files, () => {}, activeSession.id,
-                ids?.length ? await notes.references(ids) : undefined)}
+              onResend={handleResend}
               stopped={activeSession.stopReason === "cancelled"}
             />
           )}
 
-          <div className={cn("@container shrink-0 pb-4", draft ? "pt-6" : "pt-3")}>
+          <div className={cn("@container shrink-0 overflow-x-clip pb-4", draft ? "pt-6" : "pt-3")}>
             <PromptComposer
               dictate={supportsVoice ? startVoice : undefined}
               key={composer.id}

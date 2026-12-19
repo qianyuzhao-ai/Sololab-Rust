@@ -2133,6 +2133,38 @@ export function useWorkbenchController(bridge: HostBridge) {
     dispatch({ type: "OPEN_BROWSER_IN_INSPECTOR" });
   }, []);
 
+  const openGitInInspector = useCallback(() => {
+    dispatch({ type: "OPEN_GIT_IN_INSPECTOR" });
+  }, []);
+
+  const openNotesInInspector = useCallback(() => {
+    dispatch({ type: "OPEN_NOTES_IN_INSPECTOR" });
+  }, []);
+
+  const setInspectorOpen = useCallback((open: boolean) => {
+    dispatch({ type: "SET_INSPECTOR_OPEN", open });
+  }, []);
+
+  const newInspectorTab = useCallback(() => {
+    dispatch({ type: "NEW_INSPECTOR_TAB" });
+  }, []);
+
+  const selectInspectorTab = useCallback((id: number) => {
+    dispatch({ type: "SELECT_INSPECTOR_TAB", id });
+  }, []);
+
+  const closeInspectorTab = useCallback((id: number) => {
+    dispatch({ type: "CLOSE_INSPECTOR_TAB", id });
+  }, []);
+
+  const setInspectorView = useCallback((view: InspectorView, browserUrl?: string) => {
+    dispatch({ type: "SET_INSPECTOR_VIEW", view, browserUrl });
+  }, []);
+
+  const clearBannerError = useCallback(() => {
+    dispatch({ type: "SET_BANNER_ERROR", message: null });
+  }, []);
+
   const syncBrowserTabs = useCallback(
     (tabs: RemoteBrowserTab[], options?: { resetBindings?: boolean; focusActive?: boolean; isolated?: boolean }) => {
       dispatch({
@@ -2239,20 +2271,15 @@ export function useWorkbenchController(bridge: HostBridge) {
     dismissNotice,
     openBrowserTab,
     openBrowserInInspector,
-    openGitInInspector: () => dispatch({ type: "OPEN_GIT_IN_INSPECTOR" }),
-    openNotesInInspector: () => dispatch({ type: "OPEN_NOTES_IN_INSPECTOR" }),
+    openGitInInspector,
+    openNotesInInspector,
     syncBrowserTabs,
     rollbackChange,
-    setInspectorOpen: (open: boolean) =>
-      dispatch({ type: "SET_INSPECTOR_OPEN", open }),
-    newInspectorTab: () => dispatch({ type: "NEW_INSPECTOR_TAB" }),
-    selectInspectorTab: (id: number) =>
-      dispatch({ type: "SELECT_INSPECTOR_TAB", id }),
-    closeInspectorTab: (id: number) =>
-      dispatch({ type: "CLOSE_INSPECTOR_TAB", id }),
-    setInspectorView: (view: InspectorView, browserUrl?: string) =>
-      dispatch({ type: "SET_INSPECTOR_VIEW", view, browserUrl }),
-    clearBannerError: () =>
-      dispatch({ type: "SET_BANNER_ERROR", message: null }),
+    setInspectorOpen,
+    newInspectorTab,
+    selectInspectorTab,
+    closeInspectorTab,
+    setInspectorView,
+    clearBannerError,
   };
 }

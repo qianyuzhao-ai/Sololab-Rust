@@ -1,4 +1,4 @@
-import { useMemo, type ComponentProps } from "react";
+import { memo, useMemo, type ComponentProps } from "react";
 import { Shimmer } from "../../ai-elements/shimmer";
 import type { AgentProviderId, PromptAttachment, StreamNoticeInfo } from "@sololab/shared-types";
 import { ConversationStream } from "../ConversationStream";
@@ -42,7 +42,7 @@ export interface MessageStreamProps {
   onResume?: () => void;
 }
 
-export function MessageStream({
+export const MessageStream = memo(function MessageStream({
   entries,
   provider,
   openKey,
@@ -301,4 +301,4 @@ export function MessageStream({
       </ConversationStream>
     </ReadingTools>
   );
-}
+});

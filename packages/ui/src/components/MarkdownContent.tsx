@@ -1,4 +1,4 @@
-import { useMemo, useEffect, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { RefreshCwIcon } from "lucide-react";
 import { defaultComponents, type Components } from "streamdown";
 import { useMessageImageComponents, messageRemarkPlugins } from "./message/MessageImage";
@@ -67,7 +67,7 @@ function preserveFileProtocolLinks(markdown: string): string {
   );
 }
 
-export function MarkdownContent({
+export const MarkdownContent = memo(function MarkdownContent({
   text,
   completedAt,
   loadImage,
@@ -85,6 +85,9 @@ export function MarkdownContent({
     () => preserveFileProtocolLinks(text),
     [text],
   );
+
+  const changesRef = useRef(changes);
+  changesRef.current = changes;
 
   const imageComponents = useMessageImageComponents(loadImage);
   const components = useMemo<Components>(
@@ -104,16 +107,15 @@ export function MarkdownContent({
         }
         if (rawHref.startsWith(FILE_SCHEME_PREFIX)) {
           const targetRef = rawHref.slice(FILE_SCHEME_PREFIX.length);
-          const change = findChange(changes ?? [], targetRef);
-          const jumpPath = change?.filePath ?? targetRef;
-          if (!onJump || !jumpPath) return <span title="在右侧 Git 面板查看文件变更">{children}</span>;
+          if (!onJump || !targetRef) return <span title="在右侧 Git 面板查看文件变更">{children}</span>;
           return (
             <a
               {...rest}
               href="#"
               onClick={(event) => {
                 event.preventDefault();
-                onJump(jumpPath);
+                const change = findChange(changesRef.current ?? [], targetRef);
+                onJump(change?.filePath ?? targetRef);
               }}
               className="cursor-pointer text-selected-content underline decoration-content-tertiary underline-offset-2 transition-colors hover:decoration-selected-content"
             >
@@ -128,7 +130,7 @@ export function MarkdownContent({
         );
       },
     }),
-    [changes, onJump, imageComponents, onOpenUrl],
+    [onJump, imageComponents, onOpenUrl],
   );
 
   return (
@@ -168,7 +170,7 @@ export function MarkdownContent({
       </MessageBody>
     </MessageRow>
   );
-}
+});
 
 function ReplyTime({ completedAtMs }: { completedAtMs: number }) {
   const intlLocale = "zh-CN";

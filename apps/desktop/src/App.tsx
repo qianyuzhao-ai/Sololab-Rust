@@ -25,6 +25,7 @@ import {
 import { Startup } from "./views/Startup";
 import { Sidebar } from "./views/Sidebar";
 import { SessionStage } from "./views/SessionStage";
+import { usePaneTransition } from "./views/usePaneTransition";
 import { useCanvasBridge } from "./bridge/canvas";
 import { Inspector } from "./views/Inspector";
 import { useNotesHost } from "./views/notes/NotesHost";
@@ -39,6 +40,7 @@ export function App() {
   const [runningSubmitMode, setRunningSubmitMode] = useState(
     readRunningSubmitMode,
   );
+  const workbenchRef = useRef<HTMLDivElement>(null);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [renaming, setRenaming] = useState<SessionViewModel>();
   const [projectDialog, setProjectDialog] = useState<{
@@ -52,16 +54,17 @@ export function App() {
     attachments?: PromptAttachment[];
   } | null>(null);
   const [gitFocusRequest, setGitFocusRequest] = useState<GitFocusRequest | null>(null);
+  const openGitInInspector = wb.openGitInInspector;
   const handleOpenGit = useCallback(
     (path?: string) => {
-      wb.openGitInInspector();
+      openGitInInspector();
       setGitFocusRequest((prev) => ({
         seq: (prev?.seq ?? 0) + 1,
         path,
         tab: path ? "commit" : undefined,
       }));
     },
-    [wb],
+    [openGitInInspector],
   );
   const gitRefreshSignal =
     (wb.activeSession?.fileChanges.length ?? 0) * 2 +
@@ -104,11 +107,18 @@ export function App() {
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [wb.startup, settings, notes.space]);
   const [settingsNavTick, setSettingsNavTick] = useState(0);
-  function openSettings(tab: SettingsTab) {
-    notes.setSpace(false);
+  const setNotesSpace = notes.setSpace;
+  const openSettings = useCallback((tab: SettingsTab) => {
+    setNotesSpace(false);
     setSettings(tab);
     setSettingsNavTick((n) => n + 1);
-  }
+  }, [setNotesSpace]);
+  const handleOpenDoctor = useCallback(() => openSettings("health"), [openSettings]);
+  usePaneTransition(workbenchRef, {
+    sidebarOpen: sidebarOpen || !!settings,
+    inspectorOpen: wb.inspectorOpen,
+    suspended: !!settings || notes.space,
+  });
   useEffect(() => {
     if (!isTauriRuntime()) return;
     const off = listen("usage-settings", () => openSettings("usage"));
@@ -184,6 +194,7 @@ export function App() {
       value={menuStyle === "system" && isTauriRuntime() ? showNativeMenu : undefined}
     >
       <div
+        ref={workbenchRef}
         className="sl-workbench flex h-full w-full overflow-hidden text-content-primary"
         data-sidebar-open={sidebarOpen || !!settings}
       >
@@ -264,7 +275,7 @@ export function App() {
             onRetrySession={wb.selectSession}
             onDismissError={wb.clearBannerError}
             onDismissNotice={wb.dismissNotice}
-            onOpenDoctor={() => openSettings("health")}
+            onOpenDoctor={handleOpenDoctor}
             onResolvePermission={wb.resolvePermission}
             onRollbackChange={wb.rollbackChange}
             onOpenUrl={wb.openBrowserTab}

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -43,10 +43,17 @@ export function useNotesHost(openInspector: () => void) {
     el.className = "flex min-h-0 min-w-0 flex-1";
     return el;
   });
-  function setSpace(full: boolean) {
-    if (full !== space) restore.current = rememberReading(port) ?? restore.current;
-    switchSpace(full);
-  }
+  const setSpace = useCallback(
+    (full: boolean) => {
+      switchSpace((prev) => {
+        if (full !== prev) {
+          restore.current = rememberReading(port) ?? restore.current;
+        }
+        return full;
+      });
+    },
+    [port],
+  );
   const target = space ? fullHost : sideHost;
   useLayoutEffect(() => {
     if (!target) return;
@@ -105,11 +112,14 @@ export function useNotesHost(openInspector: () => void) {
     };
   }, [store]);
 
-  function showPane(id?: string) {
-    if (id) void store.open(id).catch(() => {});
-    openInspector();
-    setSpace(false);
-  }
+  const showPane = useCallback(
+    (id?: string) => {
+      if (id) void store.open(id).catch(() => {});
+      openInspector();
+      setSpace(false);
+    },
+    [store, openInspector, setSpace],
+  );
 
   const content = <>
     {space && <div ref={setFullHost} className="flex min-h-0 min-w-0 flex-1 bg-surface-base" />}
