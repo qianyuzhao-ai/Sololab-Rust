@@ -8,6 +8,7 @@ mod fullscreen;
 mod git;
 mod message_image;
 mod project_context;
+mod project_processes;
 #[cfg(target_os = "macos")]
 mod screenshot;
 mod terminal;
@@ -191,6 +192,8 @@ pub fn run() {
             canvas_files::load_project_canvas,
             canvas_files::save_project_canvas,
             project_context::project_context,
+            project_processes::list_project_processes,
+            project_processes::stop_project_process,
             project_context::switch_project_branch,
             git::git_snapshot,
             git::git_commit_detail,

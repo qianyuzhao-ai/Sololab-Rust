@@ -11,6 +11,7 @@ import type {
   HostBridge,
   PromptAttachment,
   ProjectContext,
+  ProjectProcess,
   AcpSessionInfo,
   LoadedSession,
   SessionModesState,
@@ -266,4 +267,13 @@ function cacheTheme(theme: ThemePreference) {
   } catch {
     // The current session can still change appearance.
   }
+}
+
+export function listProjectProcesses(workspaceId: string) {
+  if (!isTauriRuntime()) return Promise.resolve<ProjectProcess[]>([]);
+  return invoke<ProjectProcess[]>("list_project_processes", { workspaceId });
+}
+
+export function stopProjectProcess(workspaceId: string, id: string) {
+  return invoke<void>("stop_project_process", { workspaceId, id });
 }

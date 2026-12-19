@@ -77,10 +77,12 @@ export async function checkoutGitBranch(
   branch: string,
 ): Promise<GitActionResult> {
   requireTauri();
-  return invoke<GitActionResult>("git_checkout_branch", {
+  const result = await invoke<GitActionResult>("git_checkout_branch", {
     workspaceId,
     branch,
   });
+  window.dispatchEvent(new CustomEvent("sololab:branch-changed", { detail: workspaceId }));
+  return result;
 }
 
 export async function pullGitChanges(

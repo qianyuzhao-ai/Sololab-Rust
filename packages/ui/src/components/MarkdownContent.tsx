@@ -20,11 +20,43 @@ export interface MarkdownContentProps {
   stopped?: boolean;
   showActions?: boolean;
   changes?: StreamChange[];
+  onOpenUrl?: (url: string) => void;
   onJump?: (changeId: string) => void;
   onQuote?: (text: string) => void;
   onRegenerate?: () => void;
   onResumeStopped?: () => void;
 }
+
+function isWebAddress(value: string) {
+  if (!/^https?:\/\/[^\s]+$/i.test(value)) return false;
+  try {
+    const url = new URL(value);
+    return !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}
+
+interface MarkdownNode {
+  type: string;
+  value?: string;
+  url?: string;
+  children?: MarkdownNode[];
+}
+
+// Wrap standalone inline URLs without modifying fenced examples or nested links.
+function linkInlineAddresses(node: MarkdownNode) {
+  if (node.type === "link" || node.type === "linkReference") return;
+  node.children?.forEach((child, index, children) => {
+    if (child.type === "inlineCode" && child.value && isWebAddress(child.value)) {
+      children[index] = { type: "link", url: child.value, children: [child] };
+    } else {
+      linkInlineAddresses(child);
+    }
+  });
+}
+
+const browserPlugins = [...messageRemarkPlugins, () => linkInlineAddresses];
 
 const FILE_SCHEME_PREFIX = "streamdown://file/";
 
@@ -43,6 +75,7 @@ export function MarkdownContent({
   stopped = false,
   showActions = false,
   changes,
+  onOpenUrl,
   onJump,
   onQuote,
   onRegenerate,
@@ -59,6 +92,15 @@ export function MarkdownContent({
       a: ({ href, children, onClick, ...rest }) => {
         const rawHref = typeof href === "string" ? href : "";
         const DefaultAnchor = defaultComponents.a;
+        if (onOpenUrl && isWebAddress(rawHref)) {
+          return (
+            <a href={rawHref} className="break-all text-selected-content underline underline-offset-2"
+              title="在内置浏览器打开" onClick={(event) => {
+                event.preventDefault();
+                onOpenUrl(rawHref);
+              }}>{children}</a>
+          );
+        }
         if (rawHref.startsWith(FILE_SCHEME_PREFIX)) {
           const targetRef = rawHref.slice(FILE_SCHEME_PREFIX.length);
           const change = findChange(changes ?? [], targetRef);
@@ -85,7 +127,7 @@ export function MarkdownContent({
         );
       },
     }),
-    [changes, onJump, loadImage],
+    [changes, onJump, loadImage, onOpenUrl],
   );
 
   return (
@@ -93,7 +135,7 @@ export function MarkdownContent({
       <MessageBody>
         <div data-message-body="" className="min-w-0">
           <MessageResponse
-            remarkPlugins={messageRemarkPlugins}
+            remarkPlugins={onOpenUrl ? browserPlugins : messageRemarkPlugins}
             components={components}
             isAnimating={streaming}
           >

@@ -81,9 +81,14 @@ export function useComposer(
           if (active) setContext(undefined);
         });
     void load();
+    const branchChanged = (event: Event) => {
+      if ((event as CustomEvent<string>).detail === workspace) void load();
+    };
+    window.addEventListener("sololab:branch-changed", branchChanged);
     window.addEventListener("focus", load);
     return () => {
       active = false;
+      window.removeEventListener("sololab:branch-changed", branchChanged);
       window.removeEventListener("focus", load);
     };
   }, [workspace, id, switching]);

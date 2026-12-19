@@ -117,6 +117,58 @@ export function streamTests({ open, workspace, checkAccessibility, focused }) {
     await page.getByText(/其他 · 兔子/).waitFor();
   });
 
+  test("project summary preserves expanded output across widths and removes stopped processes", async (t) => {
+    const page = await open(t, "/", (page) => workspace(page, `
+      let processes = ["pnpm dev", "cargo watch"].map((command, i) => ({
+        command, id: String(i), elapsedSeconds: 12, output: i ? "" : "Local: http://localhost:1420/",
+      }));
+      listProjectProcesses = async () => processes;
+      stopProjectProcess = async (workspace, id) => {
+        if (workspace !== "sample") throw new Error("unexpected workspace");
+        processes = processes.filter((row) => row.id !== id);
+      };
+    `));
+    await page.setViewportSize({ width: 1536, height: 850 });
+    await page.getByRole("button", { name: "在 演示项目 中新聊天", exact: true }).click();
+    const button = page.getByRole("button", { name: "项目摘要" });
+    await button.click();
+    const summary = page.locator("#project-summary");
+    await summary.getByText("/sample").waitFor();
+    await checkAccessibility(page);
+    await summary.getByText("pnpm dev", { exact: true }).click();
+    await summary.getByRole("link").waitFor();
+    assert.equal(await summary.evaluate((el) => el.offsetWidth), 300);
+    assert.equal(await summary.evaluate((el) => getComputedStyle(el).position), "static");
+    await page.setViewportSize({ width: 900, height: 720 });
+    await page.waitForFunction(() => getComputedStyle(document.querySelector("#project-summary")).position === "absolute");
+    await summary.getByRole("link").waitFor();
+    await summary.getByRole("button", { name: "停止 pnpm dev" }).click();
+    await summary.getByText("1 个运行中").waitFor();
+    assert.equal(await summary.getByText(/pnpm dev/).count(), 0);
+    await summary.getByRole("button", { name: "停止 cargo watch" }).click();
+    await summary.getByText("暂无运行中的进程").waitFor();
+    assert.equal(await summary.locator("section").count(), 0);
+    await page.keyboard.press("Escape");
+    await focused(button);
+  });
+
+  test("assistant web addresses open in the inspector and fenced code stays literal", async (t) => {
+    const page = await chat(t);
+    const url = "http://localhost:1420/proto/git-panel?q=1#diff";
+    await send(page, user("启动服务"), { type: "message_delta",
+      text: "运行地址：" + "`" + url + "`" + "\n\nhttps://example.org/page\n\n[文档](https://example.org/docs)\n\n```sh\n" + url + "\n```" },
+      { type: "turn_completed", stopReason: "end_turn" });
+    const body = page.locator("[data-message-body]");
+    const link = body.getByRole("link", { name: url });
+    await link.waitFor();
+    assert.equal(await link.getAttribute("href"), url);
+    assert.equal(await body.getByRole("link").count(), 3);
+    await link.press("Enter");
+    await page.getByText(/桌面端打开内置浏览器/).waitFor();
+    await link.click();
+    assert.equal(await page.getByRole("button", { name: "关闭浏览器", exact: true }).count(), 1);
+  });
+
   test("terminal, browser and canvas tabs open independently of the stream", async (t) => {
     const page = await chat(t);
     await send(page, user("检查右栏工具"));

@@ -1381,6 +1381,12 @@ function reduceWorkbench(state: WorkbenchState, action: Action): WorkbenchState 
     }
 
     case "NEW_INSPECTOR_TAB": {
+      if (action.browserUrl) {
+        const existing = state.inspectorTabs.find((tab) =>
+          tab.view === "browser" && tab.workspaceId === state.activeWorkspaceId && tab.browserUrl === action.browserUrl,
+        );
+        if (existing) return { ...state, inspectorOpen: true, activeInspectorTabId: existing.id };
+      }
       const id = state.nextInspectorTabId;
       const tab: InspectorTab = action.browserUrl === undefined
         ? { id, view: "launcher" }

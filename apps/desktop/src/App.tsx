@@ -258,6 +258,7 @@ export function App() {
             onOpenDoctor={() => openSettings("health")}
             onResolvePermission={wb.resolvePermission}
             onRollbackChange={wb.rollbackChange}
+            onOpenUrl={wb.openBrowserTab}
             onOpenGit={handleOpenGit}
             onSelectProvider={(provider) =>
               wb.newChat(wb.activeWorkspaceId, provider)

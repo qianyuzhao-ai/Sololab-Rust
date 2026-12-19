@@ -33,6 +33,7 @@ export interface MessageStreamProps {
   onResend?: (text: string, files: PromptAttachment[]) => Promise<boolean>;
   fileChanges?: StreamChange[];
   onRollback?: ComponentProps<typeof UnifiedDiffViewer>["onRollback"];
+  onOpenUrl?: (url: string) => void;
   onOpenFileDiff?: (filePath: string) => void;
   onNotice?: (notice: StreamNoticeInfo) => void;
   onApprove?: ComponentProps<typeof Approval>["onSelectOption"];
@@ -52,6 +53,7 @@ export function MessageStream({
   onQuote,
   onResend,
   fileChanges,
+  onOpenUrl,
   onOpenFileDiff,
   onNotice,
   onApprove,
@@ -164,6 +166,7 @@ export function MessageStream({
                       stopped={e.stopped || (latest && final && stopped)}
                       showActions={!progress && !turn.failed && !live}
                       changes={changes}
+                      onOpenUrl={onOpenUrl}
                       onJump={onOpenFileDiff}
                       onResumeStopped={latest ? onResume : undefined}
                     />

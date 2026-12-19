@@ -257,6 +257,15 @@ pub struct AcpProcessTransport {
 }
 
 impl AcpProcessTransport {
+    pub(crate) fn pid(&self) -> Option<u32> {
+        let mut guard = self.child.lock().ok()?;
+        let child = guard.as_mut()?;
+        if child.try_wait().ok()?.is_some() {
+            return None;
+        }
+        child.id()
+    }
+
     pub fn spawn<ReqH, NotifH>(
         config: &AcpTransportConfig,
         request_handler: Arc<ReqH>,

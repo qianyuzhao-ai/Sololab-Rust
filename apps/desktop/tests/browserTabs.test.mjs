@@ -67,3 +67,12 @@ test("restoring a session keeps its order while selecting the active page", () =
   assert.deepEqual(pages.map((t) => t.browserTabId), ["t1", "t2"]);
   assert.equal(next.activeInspectorTabId, pages[1].id);
 });
+
+test("initial binding reset preserves only an unbound address in the same project", () => {
+  const tab = { id: 1, view: "browser", browserUrl: "http://localhost:1420/", workspaceId: "one" };
+  const fresh = { ...state, activeWorkspaceId: "one", inspectorTabs: [tab] };
+  const reset = { tabs: [], resetBindings: true };
+  assert.equal(syncBrowserTabs(fresh, reset).inspectorTabs[0].browserUrl, tab.browserUrl);
+  assert.equal(syncBrowserTabs({ ...fresh, activeWorkspaceId: "two" }, reset).inspectorTabs[0].browserUrl, undefined);
+  assert.equal(syncBrowserTabs(fresh, { ...reset, isolated: true }).inspectorTabs[0].browserUrl, undefined);
+});

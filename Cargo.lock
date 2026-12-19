@@ -2845,6 +2845,7 @@ name = "sololab-acp"
 version = "0.2.0"
 dependencies = [
  "chrono",
+ "nix",
  "serde",
  "serde_json",
  "similar",

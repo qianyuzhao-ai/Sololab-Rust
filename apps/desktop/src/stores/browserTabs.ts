@@ -1,6 +1,7 @@
 import type { InspectorTab, RemoteBrowserTab } from "./workbenchStore";
 
 interface TabState {
+  activeWorkspaceId?: string | null;
   inspectorTabs: InspectorTab[];
   activeInspectorTabId: number;
   nextInspectorTabId: number;
@@ -8,7 +9,7 @@ interface TabState {
 
 export function syncBrowserTabs<T extends TabState>(
   state: T,
-  action: { tabs: RemoteBrowserTab[]; resetBindings?: boolean; focusActive?: boolean },
+  action: { tabs: RemoteBrowserTab[]; resetBindings?: boolean; focusActive?: boolean; isolated?: boolean },
 ): T {
   if (!action.tabs.length && !action.resetBindings) return state;
   const hadBrowserTab = state.inspectorTabs.some((t) => t.view === "browser");
@@ -30,10 +31,14 @@ export function syncBrowserTabs<T extends TabState>(
   // Keep one clean launch slot across session changes, even if attach fails.
   const anchor = state.inspectorTabs.find((t) => t.view === "browser" && t.id === state.activeInspectorTabId)
     ?? state.inspectorTabs.find((t) => t.view === "browser");
+  // The first inspector mount resets remote bindings before navigation completes.
+  // Preserve only a pending local address for this workspace.
+  const pending = anchor && !action.isolated && !anchor.browserTabId && anchor.browserUrl &&
+    anchor.workspaceId === state.activeWorkspaceId;
   const sourceTabs: InspectorTab[] = action.resetBindings
     ? state.inspectorTabs
         .filter((t) => t.view !== "browser" || t === anchor)
-        .map((t) => t === anchor ? { id: t.id, view: "browser" } : t)
+        .map((t) => t === anchor && !pending ? { id: t.id, view: "browser" } : t)
     : state.inspectorTabs;
 
   const usedRemote = new Set<string>();

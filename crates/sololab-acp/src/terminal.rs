@@ -15,6 +15,16 @@ use uuid::Uuid;
 
 const DEFAULT_OUTPUT_BYTE_LIMIT: usize = 256 * 1024; // 256 KiB
 
+#[cfg(unix)]
+async fn kill_group(group: Option<u32>) {
+    if let Some(pid) = group {
+        use nix::sys::signal::{killpg, Signal};
+        #[cfg(target_os = "macos")]
+        let _ = tokio::task::spawn_blocking(move || crate::services::stop_nested_groups(pid)).await;
+        let _ = killpg(nix::unistd::Pid::from_raw(pid as i32), Signal::SIGKILL);
+    }
+}
+
 struct TerminalBuffer {
     output: String,
     truncated: bool,
@@ -49,7 +59,18 @@ impl TerminalBuffer {
     }
 }
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunningProcess {
+    pub id: String,
+    pub command: String,
+    pub elapsed_seconds: u64,
+    pub output: Option<String>,
+    pub url: Option<String>,
+}
+
 struct ManagedTerminalEntry {
+    started: std::time::Instant,
     workbench_session_id: String,
     command_display: String,
     buffer: Arc<Mutex<TerminalBuffer>>,
@@ -115,6 +136,9 @@ impl ManagedTerminalPool {
             cmd.env(&pair.name, &pair.value);
         }
 
+        // Keep the shell, package manager and its server in a private group.
+        #[cfg(unix)]
+        cmd.process_group(0);
         let mut child = cmd.spawn().map_err(|e| {
             RpcError::internal(format!(
                 "Failed to spawn terminal command `{}`: {e}",
@@ -163,19 +187,38 @@ impl ManagedTerminalPool {
         let waiter_events = event_tx.clone();
 
         tokio::spawn(async move {
+            // A shell can exit before its background job closes the pipes. Keep
+            // the stop receiver active until both the child and readers finish.
+            #[cfg(unix)]
+            let group = child.id();
+            let readers = async move {
+                if let Some(h) = out_reader {
+                    let _ = h.await;
+                }
+                if let Some(h) = err_reader {
+                    let _ = h.await;
+                }
+            };
+            tokio::pin!(readers);
+            let mut stopped = false;
             let status_res = tokio::select! {
                 res = child.wait() => res,
                 _ = kill_rx.recv() => {
-                    let _ = child.kill().await;
+                    stopped = true;
+                    #[cfg(unix)]
+                    kill_group(group).await;
+                    let _ = child.start_kill();
                     child.wait().await
                 }
             };
-
-            if let Some(h) = out_reader {
-                let _ = h.await;
-            }
-            if let Some(h) = err_reader {
-                let _ = h.await;
+            tokio::select! {
+                biased;
+                _ = &mut readers => {},
+                _ = kill_rx.recv(), if !stopped => {
+                    #[cfg(unix)]
+                    kill_group(group).await;
+                    readers.await;
+                }
             }
 
             let exit_status = match status_res {
@@ -215,6 +258,7 @@ impl ManagedTerminalPool {
         });
 
         let entry = Arc::new(ManagedTerminalEntry {
+            started: std::time::Instant::now(),
             workbench_session_id: workbench_session_id.to_string(),
             command_display,
             buffer,
@@ -227,6 +271,52 @@ impl ManagedTerminalPool {
         }
 
         Ok(CreateTerminalResult { terminal_id })
+    }
+
+    pub(crate) fn running(&self, sessions: &[String]) -> Vec<RunningProcess> {
+        let entries = self.terminals.lock().unwrap();
+        entries
+            .iter()
+            .filter_map(|(id, entry)| {
+                if !sessions.contains(&entry.workbench_session_id)
+                    || entry.exit_rx.borrow().is_some()
+                {
+                    return None;
+                }
+                let output = entry.buffer.lock().ok().map(|buffer| {
+                    let text = &buffer.output;
+                    let mut offset = text.len().saturating_sub(8192);
+                    while !text.is_char_boundary(offset) {
+                        offset += 1;
+                    }
+                    text[offset..].to_owned()
+                });
+                Some(RunningProcess {
+                    id: id.clone(),
+                    command: entry.command_display.clone(),
+                    elapsed_seconds: entry.started.elapsed().as_secs(),
+                    output,
+                    url: None,
+                })
+            })
+            .collect()
+    }
+
+    pub(crate) async fn stop_running(&self, sessions: &[String], id: &str) -> Result<(), String> {
+        let entry = self.get_entry(id).map_err(|_| "进程已结束")?;
+        if !sessions.contains(&entry.workbench_session_id) {
+            return Err("进程不属于当前项目".into());
+        }
+        let mut exit = entry.exit_rx.clone();
+        self.kill_terminal(id).map_err(|_| "无法停止进程")?;
+        tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            exit.wait_for(Option::is_some),
+        )
+        .await
+        .map_err(|_| "等待进程退出超时")?
+        .map_err(|_| "无法确认进程状态")?;
+        Ok(())
     }
 
     pub fn terminal_output(&self, terminal_id: &str) -> Result<TerminalOutputResult, RpcError> {
@@ -283,7 +373,7 @@ impl ManagedTerminalPool {
                     let _ = tx.send(());
                 }
             }
-            let _ = &entry.command_display;
+
             Ok(())
         } else {
             Err(RpcError::invalid_params(format!(
@@ -362,4 +452,41 @@ where
             }
         }
     })
+}
+
+#[cfg(all(test, unix))]
+mod process_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn stop_is_scoped_and_reaps_shell_and_child_holding_output_open() {
+        let pool = ManagedTerminalPool::default();
+        let (events, _) = broadcast::channel(8);
+        let params = serde_json::from_value(serde_json::json!({
+            "sessionId":"agent", "command":"/bin/sh",
+            "args":["-c","sleep 30 & echo ready; wait"]
+        }))
+        .unwrap();
+        let id = pool
+            .create_terminal("one", &std::env::temp_dir(), params, &events)
+            .await
+            .unwrap()
+            .terminal_id;
+        let sessions = ["one".to_owned()];
+        for _ in 0..100 {
+            if pool.terminal_output(&id).unwrap().output.contains("ready") {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        assert!(pool.running(&[]).is_empty());
+        assert!(pool.stop_running(&[], &id).await.is_err());
+        assert!(pool.running(&sessions)[0]
+            .output
+            .as_ref()
+            .unwrap()
+            .contains("ready"));
+        pool.stop_running(&sessions, &id).await.unwrap();
+        assert!(pool.running(&sessions).is_empty());
+    }
 }

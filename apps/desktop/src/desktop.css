@@ -249,3 +249,36 @@ body {
     18%, 100% { opacity: 0; transform: translate(9px, -6px) scale(0.5); }
   }
 }
+
+.sl-session-stage {
+  container: session-stage / inline-size;
+}
+
+.sl-project-summary {
+  position: absolute;
+  inset: 0 12px auto auto;
+  z-index: 10;
+  width: 300px;
+  max-width: calc(100% - 24px);
+  max-height: calc(100% - 12px);
+  border: 1px solid var(--color-line-subtle);
+  border-radius: var(--radius-panel);
+  background: var(--color-surface-raised);
+  box-shadow: var(--shadow-floating);
+}
+
+/* Keep 660px for the conversation after the inspector has taken its share. */
+@container session-stage (min-width: 960px) {
+  .sl-project-summary {
+    position: static;
+    order: 1;
+    z-index: auto;
+    flex: none;
+    max-height: none;
+    border: 0;
+    border-left: 1px solid var(--color-line-subtle);
+    border-radius: 0;
+    background: var(--color-surface-panel);
+    box-shadow: none;
+  }
+}

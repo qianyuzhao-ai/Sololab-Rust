@@ -1,13 +1,15 @@
 import logo from "../../src-tauri/icons/128x128@2x.png";
 import { startVoice, supportsVoice } from "../bridge/voice";
-import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { isTauriRuntime, readMessageImage } from "../bridge/tauriBridge";
+import { ProjectSummary } from "./ProjectSummary";
 import { useComposer } from "./useComposer";
 import {
   AlertCircleIcon,
   FolderIcon,
   ChevronRightIcon,
   GitBranchIcon,
+  ListTreeIcon,
   PanelRightCloseIcon,
   PanelRightOpenIcon,
   TextCursorInputIcon,
@@ -75,6 +77,7 @@ export interface SessionStageProps {
   ) => Promise<void>;
   onDismissNotice: (noticeId: string) => void;
   onRollbackChange: (sessionId: string, changeId: string) => Promise<void>;
+  onOpenUrl: (url: string) => void;
   onOpenGit?: (filePath?: string) => void;
   onToggleInspector: () => void;
   composerInsert?: {
@@ -113,10 +116,14 @@ export function SessionStage({
   onAnswerQuestion,
   onDismissNotice,
   onRollbackChange,
+  onOpenUrl,
   onOpenGit,
   onToggleInspector,
   composerInsert,
 }: SessionStageProps) {
+  const summaryTrigger = useRef<HTMLButtonElement>(null);
+  const [summaryOpen, setSummaryOpen] = useState(false);
+  const closeSummary = useCallback(() => setSummaryOpen(false), []);
   const shortcutKeys = useSyncExternalStore(subscribeKeys, getKeys);
   const sessionId = activeSession?.id ?? "";
   const loadImage = useCallback(
@@ -163,7 +170,7 @@ export function SessionStage({
   const draft = !activeSession;
   const catalog = draft ? options.catalog : undefined;
   return (
-    <main className="flex min-h-0 min-w-95 flex-1 flex-col bg-surface-base">
+    <main className="sl-session-stage flex min-h-0 min-w-95 flex-1 flex-col bg-surface-base">
       <header
         className="sl-chat-titlebar flex h-14 shrink-0 items-center justify-between gap-3 pr-6 pb-3"
         data-tauri-drag-region
@@ -210,6 +217,21 @@ export function SessionStage({
               <GitBranchIcon className="size-3.75" strokeWidth={1.75} />
             </Button>
           )}
+          {activeWorkspace && (
+            <Button
+              ref={summaryTrigger}
+              aria-label="项目摘要"
+              aria-expanded={summaryOpen}
+              aria-controls={summaryOpen ? "project-summary" : undefined}
+              aria-pressed={summaryOpen}
+              onClick={() => setSummaryOpen((open) => !open)}
+              size="sm"
+              title="项目摘要"
+              variant="ghost"
+            >
+              <ListTreeIcon className="size-icon-md" strokeWidth={1.75} />
+            </Button>
+          )}
           <Button
             aria-label={inspectorOpen ? "收起右侧扩展栏" : "打开右侧扩展工作台"}
             aria-pressed={inspectorOpen}
@@ -224,245 +246,260 @@ export function SessionStage({
         </div>
       </header>
 
-      {/* Host Banner Error */}
-      {bannerError ? (
-        <div
-          className="flex items-center justify-between gap-3 bg-status-error-subtle px-5 py-2 text-caption text-status-error"
-          role="alert"
-        >
-          <div className="flex min-w-0 items-center gap-2">
-            <AlertCircleIcon className="size-4 shrink-0" />
-            <span className="break-words">{bannerError}</span>
-          </div>
-          <div className="flex shrink-0 items-center gap-1.5">
-            <Button
-              onClick={onOpenDoctor}
-              size="xs"
-              type="button"
-              variant="outline"
+      <div className="relative flex min-h-0 flex-1">
+        {activeWorkspace && summaryOpen && (
+          <ProjectSummary
+            key={activeWorkspace.id}
+            workspace={activeWorkspace}
+            branch={composer.context?.branch}
+            trigger={summaryTrigger}
+            onClose={closeSummary}
+            onPreview={onOpenUrl}
+          />
+        )}
+        <div className="flex min-w-0 flex-1 flex-col">
+          {/* Host Banner Error */}
+          {bannerError ? (
+            <div
+              className="flex items-center justify-between gap-3 bg-status-error-subtle px-5 py-2 text-caption text-status-error"
+              role="alert"
             >
-              检查环境
-            </Button>
-            <Button
-              aria-label="关闭错误提示"
-              onClick={onDismissError}
-              size="icon-xs"
-              type="button"
-              variant="ghost"
-            >
-              <XIcon className="size-3.5" />
-            </Button>
-          </div>
-        </div>
-      ) : null}
-
-      {activeSession?.readOnly && (
-        <div
-          role="status"
-          className="flex items-center justify-between gap-3 bg-surface-muted px-5 py-2 text-caption text-content-secondary"
-        >
-          其他 Codex
-          客户端正在使用此会话。当前只读，关闭那里的会话后可继续聊天。
-          <Button
-            variant="outline"
-            size="xs"
-            onClick={() => onRetrySession(activeSession.id)}
-          >
-            重新连接
-          </Button>
-        </div>
-      )}
-
-      {!activeSession || !hasConversation ? (
-        <div className={cn(
-          "sl-chat-welcome flex min-h-0 flex-1 flex-col items-center gap-3 overflow-hidden px-6 text-center",
-          draft ? "justify-end" : "justify-center",
-        )}>
-          <img src={logo} alt="" draggable={false} className="size-16 shrink-0" />
-          <div>
-            <h1 className="m-0 text-display text-content-primary">
-              {activeSession
-                ? activeSession.starting
-                  ? "正在恢复会话…"
-                  : activeSession.live || activeSession.readOnly
-                    ? "暂无消息"
-                    : "会话未连接"
-                : activeWorkspace
-                  ? "想在这个项目里做什么？"
-                  : "今天想聊些什么？"}
-            </h1>
-            {activeSession &&
-              !activeSession.starting &&
-              !activeSession.live &&
-              !activeSession.readOnly && (
-                <p className="mt-2 text-body text-content-secondary">
-                  点击侧栏中的会话重试。
-                </p>
-              )}
-          </div>
-        </div>
-      ) : (
-        <MessageStream
-          key={activeSession.id}
-          entries={activeSession.timeline}
-          provider={activeSession.provider}
-          openKey={sessionOpenCount}
-          loadImage={isTauriRuntime() ? loadImage : undefined}
-          running={activeSession.runningTurn}
-          terminals={activeSession.terminals}
-          permissions={activeSession.pendingPermissions}
-          onApprove={activeSession.live && !activeSession.readOnly ? onResolvePermission : undefined}
-          onAnswer={activeSession.live && !activeSession.readOnly ? onAnswerQuestion : undefined}
-          onNotice={handleNoticeAction}
-          fileChanges={activeSession.fileChanges}
-          onRollback={activeSession.live && !activeSession.readOnly ? onRollbackChange : undefined}
-          onOpenFileDiff={onOpenGit}
-          onQuote={(text) =>
-            composer.append(
-              text
-                .split("\n")
-                .map((line) => "> " + line)
-                .join("\n") + "\n\n",
-            )
-          }
-          onResend={(text, files) => onSendPrompt(text, files, () => {})}
-          stopped={activeSession.stopReason === "cancelled"}
-        />
-      )}
-
-      <div className={cn("@container shrink-0 pb-4", draft ? "pt-6" : "pt-3")}>
-        <PromptComposer
-          dictate={supportsVoice ? startVoice : undefined}
-          key={composer.id}
-          draft={composer.draft}
-          onDraft={(draft) => composer.patch({ draft })}
-          queue={composer.queue}
-          resumeQueue={() => {
-            if (composer.queue[0])
-              void composer.submit(composer.queue[0], true);
-          }}
-          updateQueue={(queue) => composer.patch({ queue })}
-          notice={
-            composer.pending && !activeSession?.live ? (
-              <p role="status" className="px-2 text-caption text-content-secondary">
-                正在连接 CLI…
-              </p>
-            ) : composer.error || composer.recovery ? (
-              <div
-                role="alert"
-                className="flex justify-between gap-2 rounded-panel bg-status-warning-subtle p-2 text-caption"
-              >
-                {composer.error ?? "有一条发送结果待核实的草稿"}
-                {composer.recovery && (
-                  <Button size="xs" variant="link"
-                    onClick={() =>
-                      composer.patch({
-                        draft: composer.recovery,
-                        recovery:
-                          composer.draft.text || composer.draft.files.length
-                            ? composer.draft
-                            : undefined,
-                      })
-                    }
-                  >
-                    切换草稿
-                  </Button>
-                )}
-                <Button size="xs" variant="ghost"
-                  onClick={() =>
-                    composer.patch({ error: undefined, recovery: undefined })
-                  }
+              <div className="flex min-w-0 items-center gap-2">
+                <AlertCircleIcon className="size-4 shrink-0" />
+                <span className="break-words">{bannerError}</span>
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <Button
+                  onClick={onOpenDoctor}
+                  size="xs"
+                  type="button"
+                  variant="outline"
                 >
-                  关闭
+                  检查环境
+                </Button>
+                <Button
+                  aria-label="关闭错误提示"
+                  onClick={onDismissError}
+                  size="icon-xs"
+                  type="button"
+                  variant="ghost"
+                >
+                  <XIcon className="size-3.5" />
                 </Button>
               </div>
-            ) : null
-          }
-          references={composer.context?.files}
-          workspace={
-            draft
-              ? {
-                  project: activeWorkspace,
-                  projects,
-                  selectProject: onProject,
-                  context: composer.context,
-                  selectBranch: composer.selectBranch,
-                  locked: !!composer.pending || composer.switching,
-                }
-              : undefined
-          }
-          stopping={composer.stopping}
-          onCancel={composer.stop}
-          onSend={(d) => void composer.submit(d)}
-          runningSubmitMode={runningSubmitMode}
-          onInterrupt={(d, options) => void composer.interrupt(d, options)}
-          interruptingDraft={composer.interruptingDraft ?? null}
-          onCancelInterrupt={composer.cancelInterrupt}
-          agents={agents}
-          availableCommands={activeSession?.availableCommands}
-          contextUsage={activeSession?.contextUsage}
-          switchingMode={activeSession?.switchingMode}
-          currentModeId={
-            draft
-              ? (options.modeId ?? catalog?.modes?.currentModeId)
-              : activeSession.modes?.currentModeId
-          }
-          currentModelId={
-            draft
-              ? (options.modelId ?? catalog?.models?.currentModelId)
-              : activeSession.models?.currentModelId
-          }
-          disabled={
-            loading ||
-            !!activeSession?.switchingMode ||
-            !!(activeSession && (!activeSession.live || activeSession.stale)) ||
-            composer.switching ||
-            (!activeSession?.runningTurn && composer.pending)
-          }
-          modes={
-            draft
-              ? catalog?.modes?.availableModes
-              : activeSession.modes?.availableModes
-          }
-          speedOptions={
-            draft
-              ? catalog?.speed?.availableOptions
-              : activeSession.speed?.availableOptions
-          }
-          currentSpeed={
-            draft
-              ? (options.speedValue ?? catalog?.speed?.currentValue)
-              : activeSession.speed?.currentValue
-          }
-          models={
-            draft ? options.models : activeSession.models?.availableModels
-          }
-          onLoadOptions={
-            draft
-              ? () => void options.load(
-                  effectiveProvider,
-                  false,
-                  effectiveProvider === "pi" ? options.modelId : undefined,
+            </div>
+          ) : null}
+
+          {activeSession?.readOnly && (
+            <div
+              role="status"
+              className="flex items-center justify-between gap-3 bg-surface-muted px-5 py-2 text-caption text-content-secondary"
+            >
+              其他 Codex
+              客户端正在使用此会话。当前只读，关闭那里的会话后可继续聊天。
+              <Button
+                variant="outline"
+                size="xs"
+                onClick={() => onRetrySession(activeSession.id)}
+              >
+                重新连接
+              </Button>
+            </div>
+          )}
+
+          {!activeSession || !hasConversation ? (
+            <div className={cn(
+              "sl-chat-welcome flex min-h-0 flex-1 flex-col items-center gap-3 overflow-hidden px-6 text-center",
+              draft ? "justify-end" : "justify-center",
+            )}>
+              <img src={logo} alt="" draggable={false} className="size-16 shrink-0" />
+              <div>
+                <h1 className="m-0 text-display text-content-primary">
+                  {activeSession
+                    ? activeSession.starting
+                      ? "正在恢复会话…"
+                      : activeSession.live || activeSession.readOnly
+                        ? "暂无消息"
+                        : "会话未连接"
+                    : activeWorkspace
+                      ? "想在这个项目里做什么？"
+                      : "今天想聊些什么？"}
+                </h1>
+                {activeSession &&
+                  !activeSession.starting &&
+                  !activeSession.live &&
+                  !activeSession.readOnly && (
+                    <p className="mt-2 text-body text-content-secondary">
+                      点击侧栏中的会话重试。
+                    </p>
+                  )}
+              </div>
+            </div>
+          ) : (
+            <MessageStream
+              key={activeSession.id}
+              entries={activeSession.timeline}
+              provider={activeSession.provider}
+              openKey={sessionOpenCount}
+              loadImage={isTauriRuntime() ? loadImage : undefined}
+              running={activeSession.runningTurn}
+              terminals={activeSession.terminals}
+              permissions={activeSession.pendingPermissions}
+              onApprove={activeSession.live && !activeSession.readOnly ? onResolvePermission : undefined}
+              onAnswer={activeSession.live && !activeSession.readOnly ? onAnswerQuestion : undefined}
+              onNotice={handleNoticeAction}
+              fileChanges={activeSession.fileChanges}
+              onRollback={activeSession.live && !activeSession.readOnly ? onRollbackChange : undefined}
+              onOpenUrl={onOpenUrl}
+              onOpenFileDiff={onOpenGit}
+              onQuote={(text) =>
+                composer.append(
+                  text
+                    .split("\n")
+                    .map((line) => "> " + line)
+                    .join("\n") + "\n\n",
                 )
-              : undefined
-          }
-          loadingOptions={catalog?.loading}
-          optionsError={catalog?.error}
-          defaultProvider={options.preferred && providerKey(options.preferred)}
-          defaultModel={
-            options.defaults.models[providerKey(effectiveProvider)]?.modelId
-          }
-          onSelectMode={draft ? options.setMode : onChangeMode}
-          onSelectModel={draft ? options.selectModel : onChangeModel}
-          onSelectSpeed={draft ? options.setSpeed : onChangeSpeed}
-          onSelectProvider={onSelectProvider}
-          onSelectThinkingEffort={onSelectThinkingEffort}
-          provider={effectiveProvider}
-          running={Boolean(activeSession?.runningTurn)}
-          thinkingEffort={effectiveEffort}
-        />
+              }
+              onResend={(text, files) => onSendPrompt(text, files, () => {})}
+              stopped={activeSession.stopReason === "cancelled"}
+            />
+          )}
+
+          <div className={cn("@container shrink-0 pb-4", draft ? "pt-6" : "pt-3")}>
+            <PromptComposer
+              dictate={supportsVoice ? startVoice : undefined}
+              key={composer.id}
+              draft={composer.draft}
+              onDraft={(draft) => composer.patch({ draft })}
+              queue={composer.queue}
+              resumeQueue={() => {
+                if (composer.queue[0])
+                  void composer.submit(composer.queue[0], true);
+              }}
+              updateQueue={(queue) => composer.patch({ queue })}
+              notice={
+                composer.pending && !activeSession?.live ? (
+                  <p role="status" className="px-2 text-caption text-content-secondary">
+                    正在连接 CLI…
+                  </p>
+                ) : composer.error || composer.recovery ? (
+                  <div
+                    role="alert"
+                    className="flex justify-between gap-2 rounded-panel bg-status-warning-subtle p-2 text-caption"
+                  >
+                    {composer.error ?? "有一条发送结果待核实的草稿"}
+                    {composer.recovery && (
+                      <Button size="xs" variant="link"
+                        onClick={() =>
+                          composer.patch({
+                            draft: composer.recovery,
+                            recovery:
+                              composer.draft.text || composer.draft.files.length
+                                ? composer.draft
+                                : undefined,
+                          })
+                        }
+                      >
+                        切换草稿
+                      </Button>
+                    )}
+                    <Button size="xs" variant="ghost"
+                      onClick={() =>
+                        composer.patch({ error: undefined, recovery: undefined })
+                      }
+                    >
+                      关闭
+                    </Button>
+                  </div>
+                ) : null
+              }
+              references={composer.context?.files}
+              workspace={
+                draft
+                  ? {
+                      project: activeWorkspace,
+                      projects,
+                      selectProject: onProject,
+                      context: composer.context,
+                      selectBranch: composer.selectBranch,
+                      locked: !!composer.pending || composer.switching,
+                    }
+                  : undefined
+              }
+              stopping={composer.stopping}
+              onCancel={composer.stop}
+              onSend={(d) => void composer.submit(d)}
+              runningSubmitMode={runningSubmitMode}
+              onInterrupt={(d, options) => void composer.interrupt(d, options)}
+              interruptingDraft={composer.interruptingDraft ?? null}
+              onCancelInterrupt={composer.cancelInterrupt}
+              agents={agents}
+              availableCommands={activeSession?.availableCommands}
+              contextUsage={activeSession?.contextUsage}
+              switchingMode={activeSession?.switchingMode}
+              currentModeId={
+                draft
+                  ? (options.modeId ?? catalog?.modes?.currentModeId)
+                  : activeSession.modes?.currentModeId
+              }
+              currentModelId={
+                draft
+                  ? (options.modelId ?? catalog?.models?.currentModelId)
+                  : activeSession.models?.currentModelId
+              }
+              disabled={
+                loading ||
+                !!activeSession?.switchingMode ||
+                !!(activeSession && (!activeSession.live || activeSession.stale)) ||
+                composer.switching ||
+                (!activeSession?.runningTurn && composer.pending)
+              }
+              modes={
+                draft
+                  ? catalog?.modes?.availableModes
+                  : activeSession.modes?.availableModes
+              }
+              speedOptions={
+                draft
+                  ? catalog?.speed?.availableOptions
+                  : activeSession.speed?.availableOptions
+              }
+              currentSpeed={
+                draft
+                  ? (options.speedValue ?? catalog?.speed?.currentValue)
+                  : activeSession.speed?.currentValue
+              }
+              models={
+                draft ? options.models : activeSession.models?.availableModels
+              }
+              onLoadOptions={
+                draft
+                  ? () => void options.load(
+                      effectiveProvider,
+                      false,
+                      effectiveProvider === "pi" ? options.modelId : undefined,
+                    )
+                  : undefined
+              }
+              loadingOptions={catalog?.loading}
+              optionsError={catalog?.error}
+              defaultProvider={options.preferred && providerKey(options.preferred)}
+              defaultModel={
+                options.defaults.models[providerKey(effectiveProvider)]?.modelId
+              }
+              onSelectMode={draft ? options.setMode : onChangeMode}
+              onSelectModel={draft ? options.selectModel : onChangeModel}
+              onSelectSpeed={draft ? options.setSpeed : onChangeSpeed}
+              onSelectProvider={onSelectProvider}
+              onSelectThinkingEffort={onSelectThinkingEffort}
+              provider={effectiveProvider}
+              running={Boolean(activeSession?.runningTurn)}
+              thinkingEffort={effectiveEffort}
+            />
+          </div>
+          {draft && <div className="min-h-0 flex-1" aria-hidden="true" />}
+        </div>
       </div>
-      {draft && <div className="min-h-0 flex-1" aria-hidden="true" />}
     </main>
   );
 }

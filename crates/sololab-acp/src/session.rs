@@ -127,6 +127,55 @@ impl AcpSessionManager {
         }
     }
 
+    fn project_sessions(&self, root: &Path) -> (Vec<String>, Vec<u32>) {
+        let mut ids = Vec::new();
+        let mut agents = Vec::new();
+        for (id, live) in self.sessions.lock().unwrap().iter() {
+            if Path::new(&live.summary.cwd) == root {
+                ids.push(id.clone());
+                agents.extend(live.process.pid());
+            }
+        }
+        (ids, agents)
+    }
+
+    pub async fn project_processes(
+        &self,
+        root: &Path,
+    ) -> Result<Vec<crate::terminal::RunningProcess>, String> {
+        let (ids, agents) = self.project_sessions(root);
+        let mut rows = self.terminals.running(&ids);
+        #[cfg(target_os = "macos")]
+        if !agents.is_empty() {
+            rows.extend(
+                tokio::task::spawn_blocking(move || crate::services::services(&agents, true))
+                    .await
+                    .map_err(|e| e.to_string())??,
+            );
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = agents;
+        rows.sort_by(|a, b| {
+            b.elapsed_seconds
+                .cmp(&a.elapsed_seconds)
+                .then(a.id.cmp(&b.id))
+        });
+        Ok(rows)
+    }
+
+    pub async fn stop_project_process(&self, root: &Path, id: String) -> Result<(), String> {
+        let (ids, agents) = self.project_sessions(root);
+        #[cfg(target_os = "macos")]
+        if id.starts_with("service-") {
+            return tokio::task::spawn_blocking(move || crate::services::stop(&agents, &id))
+                .await
+                .map_err(|e| e.to_string())?;
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = agents;
+        self.terminals.stop_running(&ids, &id).await
+    }
+
     pub fn subscribe(&self) -> broadcast::Receiver<WorkbenchEvent> {
         self.event_tx.subscribe()
     }

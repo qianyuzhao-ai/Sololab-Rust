@@ -115,3 +115,11 @@ export interface HostBridge {
     listener: (event: WorkbenchEvent) => void,
   ): Promise<UnsubscribeFn>;
 }
+
+export interface ProjectProcess {
+  id: string;
+  command: string;
+  elapsedSeconds: number;
+  output: string | null;
+  url: string | null;
+}
