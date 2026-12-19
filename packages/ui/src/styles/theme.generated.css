@@ -17,22 +17,22 @@
   --color-line: #19213b29;
   --color-line-subtle: #19213b17;
   --color-line-inverse: #ffffff38;
-  --color-focus: #405ad3;
+  --color-focus: #3d4250;
   --color-hover: #19213b0d;
   --color-pressed: #19213b1c;
   --color-hover-inverse: #ffffff14;
   --color-pressed-inverse: #ffffff1f;
-  --color-selected: #e5eaff;
-  --color-selected-content: #30469e;
+  --color-selected: #e6e8ee;
+  --color-selected-content: #121318;
   --color-action: #20232c;
   --color-on-action: #ffffff;
-  --color-highlight: #405ad3;
+  --color-highlight: #20232c;
   --color-on-highlight: #ffffff;
   --color-overlay: #090d1b47;
   --color-overlay-strong: #090d1b9c;
   --color-on-overlay: #ffffff;
-  --color-status-progress: #3450bb;
-  --color-status-progress-subtle: #edf1ff;
+  --color-status-progress: #3d4250;
+  --color-status-progress-subtle: #e6e8ee;
   --color-status-success: #087054;
   --color-status-success-subtle: #def7ef;
   --color-status-warning: #90500a;
@@ -330,21 +330,21 @@
   --color-line: #ffffff29;
   --color-line-subtle: #ffffff1a;
   --color-line-inverse: #19213b29;
-  --color-focus: #96acff;
+  --color-focus: #c1c6d1;
   --color-hover: #ffffff0f;
   --color-pressed: #ffffff1f;
   --color-hover-inverse: #19213b0d;
   --color-pressed-inverse: #19213b1c;
-  --color-selected: #293457;
-  --color-selected-content: #ccd7ff;
+  --color-selected: #2f323b;
+  --color-selected-content: #ffffff;
   --color-action: #f3f4f7;
   --color-on-action: #121318;
-  --color-highlight: #afc1ff;
-  --color-on-highlight: #111a36;
+  --color-highlight: #ffffff;
+  --color-on-highlight: #121318;
   --color-overlay: #090d1b9c;
   --color-overlay-strong: #0b1120cc;
-  --color-status-progress: #afc1ff;
-  --color-status-progress-subtle: #242e50;
+  --color-status-progress: #d9dce4;
+  --color-status-progress-subtle: #292c35;
   --color-status-success: #6ce2bc;
   --color-status-success-subtle: #123b32;
   --color-status-warning: #ffc16f;
@@ -379,9 +379,9 @@
   --color-content-primary: #191b22;
   --color-content-tertiary: #656b7a;
   --color-line: #19213b29;
-  --color-highlight: #405ad3;
-  --color-selected: #e5eaff;
-  --color-selected-content: #30469e;
+  --color-highlight: #20232c;
+  --color-selected: #e6e8ee;
+  --color-selected-content: #121318;
 }
 
 [data-theme-preview="dark"] {
@@ -391,7 +391,7 @@
   --color-content-primary: #f3f4f7;
   --color-content-tertiary: #a5adbd;
   --color-line: #ffffff29;
-  --color-highlight: #afc1ff;
-  --color-selected: #293457;
-  --color-selected-content: #ccd7ff;
+  --color-highlight: #ffffff;
+  --color-selected: #2f323b;
+  --color-selected-content: #ffffff;
 }
