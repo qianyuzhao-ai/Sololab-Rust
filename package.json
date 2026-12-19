@@ -20,6 +20,7 @@
   "devDependencies": {
     "@types/culori": "^4.0.1",
     "@types/node": "^24.19.5",
+    "@types/react": "^19.3.3",
     "culori": "^4.0.2",
     "postcss": "^8.5.35",
     "tailwindcss": "^4.3.5",
