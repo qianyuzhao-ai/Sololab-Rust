@@ -47,6 +47,7 @@ import {
   linkEditChanges,
   providerDisplayName,
   replayedPrompt,
+  wirePrompt,
   visiblePrompt,
   providerKey,
   type StreamChange,
@@ -1949,7 +1950,7 @@ export function useWorkbenchController(bridge: HostBridge) {
       });
 
       try {
-        await bridge.sendPrompt(targetSessionId, text, files, notes);
+        await bridge.sendPrompt(targetSessionId, wirePrompt(text), files, notes);
         syncProvider(provider, targetSessionId);
         return true;
       } catch (err) {

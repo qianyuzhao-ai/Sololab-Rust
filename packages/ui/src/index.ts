@@ -33,7 +33,7 @@ export * from "./components/AttachmentCards";
 export * from "./components/ContextUsageRing";
 export * from "./components/PromptComposer";
 export { conversationColumn } from "./components/conversationLayout";
-export { visiblePrompt, replayedPrompt } from "./components/prompt/noteLinks";
+export { visiblePrompt, replayedPrompt, wirePrompt } from "./components/prompt/noteLinks";
 export { buildModelMenu } from "./components/prompt/modelMenu";
 export * from "./components/ConversationStream";
 export * from "./components/MarkdownContent";

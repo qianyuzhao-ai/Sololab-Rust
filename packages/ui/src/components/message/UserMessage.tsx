@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState, type ComponentProps } from "react";
 import { defaultComponents } from "streamdown";
-import { editablePrompt, editPrompt, noteAnchor, submittedPrompt, visiblePrompt } from "../prompt/noteLinks";
+import { editablePrompt, editPrompt, mcpAnchor, noteAnchor, submittedPrompt, visiblePrompt } from "../prompt/noteLinks";
 import { ImageOff, Pencil } from "lucide-react";
 import { Button } from "../../ui/button";
 import { Textarea } from "../../ui/textarea";
@@ -98,6 +98,10 @@ export function UserMessage({
   const components = useMemo(() => ({
     ...imageComponents,
     a: (props: ComponentProps<typeof defaultComponents.a>) => {
+      const server = mcpAnchor.exec(props.href ?? "")?.[1];
+      if (server) {
+        return <span data-mcp-server={server} className="rounded-tiny bg-tag-purple-surface px-1 text-tag-purple">{props.children}</span>;
+      }
       const id = noteAnchor.exec(props.href ?? "")?.[1];
       if (!id || !openNote.current) return <defaultComponents.a {...props} />;
       return <a href={props.href} className="rounded-tiny bg-tag-blue-surface px-1 text-tag-blue underline underline-offset-2"

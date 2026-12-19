@@ -1,5 +1,6 @@
 import { binding, formatKeys, matchesKey } from "../../shortcuts";
 import {
+  Fragment,
   useState,
   useRef,
   useLayoutEffect,
@@ -7,8 +8,16 @@ import {
 } from "react";
 import type { AvailableCommandInfo, NoteSuggestion } from "@sololab/shared-types";
 import type { PromptReferenceAction } from "../PromptComposer";
-import { Command, FileCode2, FileText, Globe, Maximize2, Minimize2 } from "lucide-react";
-import { matchingNotes, mentionToken, NoteMention, restoreMentions } from "./noteMention";
+import { Command, FileText, Globe, Maximize2, Minimize2, NotebookPen, Shapes } from "lucide-react";
+import {
+  matchingNotes,
+  matchingTools,
+  McpMention,
+  mentionToken,
+  NoteMention,
+  restoreMentions,
+  type BuiltinMcpTool,
+} from "./noteMention";
 import { Editor } from "@tiptap/core";
 import { StarterKit } from "@tiptap/starter-kit";
 import { Markdown } from "@tiptap/markdown";
@@ -29,7 +38,6 @@ type EditorProps = {
   text: string;
   setText: (text: string, noteIds?: string[]) => void;
   commands: AvailableCommandInfo[];
-  files: string[];
   referenceActions?: PromptReferenceAction[];
   notes?: NoteSuggestion[];
   noteIds?: string[];
@@ -45,7 +53,6 @@ export function PromptEditor({
   text,
   setText,
   commands,
-  files,
   referenceActions,
   notes,
   noteIds,
@@ -102,6 +109,7 @@ export function PromptEditor({
         Markdown,
         InlineMarkdown,
         NoteMention,
+        McpMention,
         TableKit.configure({ table: { renderWrapper: true } }),
       ],
       editorProps: {
@@ -186,35 +194,76 @@ export function PromptEditor({
     if (tr.docChanged) current.view.dispatch(tr.setMeta("addToHistory", false));
   }, [editor, notes, noteIds]);
 
+  type SuggestionOption = {
+    key: string;
+    label: string;
+    title?: string;
+    detail?: string | null;
+    hint?: string | null;
+    note?: NoteSuggestion;
+    tool?: BuiltinMcpTool;
+    select?: () => void;
+  };
   const slash = token?.startsWith("/");
   const needle = token?.slice(1).toLowerCase();
+  const commandItems: SuggestionOption[] =
+    token && slash && needle !== undefined
+      ? commands
+          .filter((c) =>
+            [c.name, c.description].some((value) =>
+              value?.toLowerCase().includes(needle),
+            ),
+          )
+          .slice(0, 6)
+          .map((c) => ({
+            key: "/" + c.name,
+            label: "/" + c.name,
+            title: "/" + c.name,
+            detail: c.description,
+            hint: c.inputHint,
+          }))
+      : [];
+  const toolItems: SuggestionOption[] =
+    token && !slash && needle !== undefined
+      ? matchingTools(needle).map((tool) => ({
+          key: "mcp:" + tool.server,
+          tool,
+          label: "@" + tool.label,
+          title: tool.label + " (" + tool.server + ")",
+          detail: tool.server,
+        }))
+      : [];
   const matches = token && !slash ? matchingNotes(notes ?? [], needle ?? "") : [];
-  const noteItems = matches.slice(0, 30).map(note => ({
-    note, label: "@" + note.title, detail: note.current ? "当前页" : note.path || "笔记",
+  const noteItems: SuggestionOption[] = matches.slice(0, 30).map((note) => ({
+    key: note.pageId,
+    note,
+    label: "@" + note.title,
+    title: [note.path, note.title].filter(Boolean).join(" / "),
+    detail: note.current ? "当前页" : note.path || "笔记",
   }));
-  const fileItems = !slash && needle != null ? files
-    .filter(f => f.toLowerCase().includes(needle)).slice(0, 6)
-    .map(f => ({ label: "@" + f, detail: "项目文件" })) : [];
-  const actionItems = !slash && needle != null ? (referenceActions ?? [])
-    .filter(a => (a.label + " " + a.detail).toLowerCase().includes(needle))
-    .map(a => ({ label: "@" + a.label, detail: a.detail, select: a.select })) : [];
-  const options: { label: string; detail?: string | null; hint?: string | null; note?: NoteSuggestion; select?: () => void }[] =
+  const actionItems: SuggestionOption[] =
+    token && !slash && needle !== undefined
+      ? (referenceActions ?? [])
+          .filter((a) => (a.label + " " + a.detail).toLowerCase().includes(needle))
+          .map((a) => ({
+            key: "action:@" + a.label,
+            label: "@" + a.label,
+            title: "@" + a.label,
+            detail: a.detail,
+            select: a.select,
+          }))
+      : [];
+  const mentionGroups = [
+    { id: "prompt-group-tools", label: "内置工具", items: toolItems },
+    { id: "prompt-group-notes", label: "笔记页面", items: noteItems },
+    { id: "prompt-group-actions", label: "浏览器引用", items: actionItems },
+  ].filter((group) => group.items.length > 0);
+  const options: SuggestionOption[] =
     !token || needle === undefined
       ? []
       : slash
-        ? commands
-            .filter((c) =>
-              [c.name, c.description].some((value) =>
-                value?.toLowerCase().includes(needle),
-              ),
-            )
-            .slice(0, 6)
-            .map((c) => ({
-              label: "/" + c.name,
-              detail: c.description,
-              hint: c.inputHint,
-            }))
-        : [...noteItems.slice(0, 3), ...actionItems, ...fileItems, ...noteItems.slice(3)];
+        ? commandItems
+        : [...toolItems, ...noteItems, ...actionItems];
   const index = active % Math.max(1, options.length);
   useLayoutEffect(() => {
     const el = editor.current?.view.dom;
@@ -237,6 +286,11 @@ export function PromptEditor({
     } else if (item.note) {
       const atom = current.schema.nodes.noteMention.create({
         pageId: item.note.pageId, title: item.note.title,
+      });
+      tr.replaceWith(end - token.length, end, atom);
+    } else if (item.tool) {
+      const atom = current.schema.nodes.mcpMention.create({
+        server: item.tool.server, label: item.tool.label,
       });
       tr.replaceWith(end - token.length, end, atom);
     } else {
@@ -300,43 +354,88 @@ export function PromptEditor({
     event.preventDefault();
     event.stopPropagation();
   }
+  function optionIcon(o: SuggestionOption) {
+    if (slash) return <Command aria-hidden="true" />;
+    if (o.tool) {
+      if (o.tool.server === "sololab-browser") return <Globe aria-hidden="true" />;
+      if (o.tool.server === "sololab-canvas") return <Shapes aria-hidden="true" />;
+      return <NotebookPen aria-hidden="true" />;
+    }
+    if (o.select) return <Globe aria-hidden="true" />;
+    return <FileText aria-hidden="true" />;
+  }
+
+  function renderOption(o: SuggestionOption, i: number) {
+    return (
+      <NavigationItem
+        key={o.key}
+        title={o.title ?? o.label}
+        tabIndex={-1}
+        role="option"
+        id={"suggestion-" + i}
+        aria-selected={i === index}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => choose(i)}
+      >
+        {optionIcon(o)}
+        <span className="min-w-0 flex-1 truncate" title={o.label}>
+          {o.label}
+        </span>
+        <span className="max-w-2/5 truncate text-caption text-content-secondary">
+          {o.hint || o.detail}
+        </span>
+      </NavigationItem>
+    );
+  }
+
+  let optionCursor = 0;
+
   return (
     <>
       {token && (
         <div
           role="listbox"
           id="prompt-options"
-          aria-label={slash ? "指令" : "引用笔记或项目文件"}
-          className="absolute bottom-full left-0 z-(--z-dropdown) mb-2 max-h-48 w-101 max-w-full overflow-y-auto rounded-group border bg-surface-raised p-1.5 text-ui shadow-floating"
+          aria-label={slash ? "指令" : "内置工具与笔记"}
+          className="absolute bottom-full left-0 z-(--z-dropdown) mb-2 max-h-72 w-101 max-w-full overflow-y-auto rounded-group border bg-surface-raised p-1.5 text-ui shadow-floating"
         >
-          {slash && <div aria-hidden="true" className="px-2.5 py-1.5 text-caption text-content-secondary">
-            命令与工作流
-          </div>}
+          {slash && (
+            <div aria-hidden="true" className="px-2.5 py-1.5 text-caption text-content-secondary">
+              命令与工作流
+            </div>
+          )}
           {!options.length && (
             <div role="option" aria-disabled="true" aria-selected="false" className="px-2.5 py-2 text-content-secondary">
               没有匹配项 · {formatKeys(binding("collapse"))} 关闭
             </div>
           )}
-          {options.map((o, i) => (
-            <NavigationItem
-              key={o.note?.pageId ?? o.label}
-              title={o.note ? [o.note.path, o.note.title].filter(Boolean).join(" / ") : o.label}
-              tabIndex={-1}
-              role="option"
-              id={"suggestion-" + i}
-              aria-selected={i === index}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => choose(i)}
-            >
-              {slash ? <Command size={15} /> : o.note ? <FileText size={15} /> : o.select ? <Globe size={15} /> : <FileCode2 size={15} />}
-              <span className="min-w-0 flex-1 truncate" title={o.label}>
-                {o.label}
-              </span>
-              <span className="max-w-2/5 truncate text-caption text-content-secondary">
-                {o.hint || o.detail}
-              </span>
-            </NavigationItem>
-          ))}
+          {slash
+            ? commandItems.map((o, i) => renderOption(o, i))
+            : mentionGroups.map((group, groupIndex) => {
+                const start = optionCursor;
+                optionCursor += group.items.length;
+                return (
+                  <Fragment key={group.id}>
+                    {groupIndex > 0 && (
+                      <div
+                        role="presentation"
+                        aria-hidden="true"
+                        className="mx-1.5 my-1 h-px bg-line-subtle"
+                      />
+                    )}
+                    <div role="group" aria-labelledby={group.id}>
+                      <div
+                        id={group.id}
+                        role="presentation"
+                        className="px-2.5 pt-1 pb-1 text-meta text-content-tertiary"
+                      >
+                        {group.label}
+                      </div>
+                      {group.items.map((o, i) => renderOption(o, start + i))}
+                    </div>
+                  </Fragment>
+                );
+              })}
         </div>
       )}
       <div className="relative min-w-0 flex-1">

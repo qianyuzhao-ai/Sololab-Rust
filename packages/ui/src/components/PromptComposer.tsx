@@ -87,7 +87,6 @@ export interface PromptComposerProps {
   onSelectMode: (modeId: string) => void;
   onSelectSpeed?: (speed: string) => void;
   workspace?: WorkspaceControls;
-  references?: string[];
   notes?: NoteSuggestion[];
   onQueryNotes?: () => void;
   draft: PromptDraft;
@@ -483,7 +482,6 @@ export function PromptComposer(props: PromptComposerProps) {
               text={text}
               setText={setText}
               commands={props.availableCommands ?? []}
-              files={props.references ?? []}
               referenceActions={props.referenceActions}
               notes={props.notes}
               noteIds={draft.noteIds}

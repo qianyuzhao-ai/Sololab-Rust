@@ -1,11 +1,15 @@
 import { Node, type JSONContent } from "@tiptap/core";
 import type { NoteSuggestion } from "@sololab/shared-types";
 
-import { noteAnchor } from "./noteLinks";
+import {
+  matchingTools,
+  mcpAnchor,
+  mentionToken,
+  noteAnchor,
+  type BuiltinMcpTool,
+} from "./noteLinks";
 
-export function mentionToken(before: string) {
-  return before.match(/(?:^|[^\p{L}\p{N}_.+-]|\p{Script=Han})([@＠][^@＠\n\ufffc]*)$/u)?.[1];
-}
+export { matchingTools, mentionToken, type BuiltinMcpTool };
 
 export function matchingNotes(notes: NoteSuggestion[], query: string) {
   const needle = query.trim().toLowerCase();
@@ -38,13 +42,37 @@ export const NoteMention = Node.create({
   },
 });
 
-// Only restore links that belong to a saved draft, never links from the clipboard.
+export const McpMention = Node.create({
+  name: "mcpMention",
+  group: "inline",
+  inline: true,
+  atom: true,
+  selectable: false,
+  addAttributes: () => ({ server: { default: "" }, label: { default: "" } }),
+  renderHTML: ({ node }) => ["span", {
+    "data-mcp-server": node.attrs.server,
+    class: "rounded-tiny bg-tag-purple-surface px-1 text-tag-purple",
+  }, "@" + node.attrs.label],
+  renderText: ({ node }) => "@" + node.attrs.label,
+  renderMarkdown(node) {
+    const label = String(node.attrs?.label).replace(/([\\\[\]*_`<>~])/g, "\\$1");
+    return "[@" + label + "](#sololab-mcp-" + node.attrs?.server + ")";
+  },
+});
+
+// Only restore note links that belong to a saved draft, never links from the clipboard.
+// Built-in MCP server mentions carry no private data and are restored by exact server ID.
 export function restoreMentions(node: JSONContent, selected?: string[]): JSONContent {
-  if (!selected?.length) return node;
   const href = node.marks?.find(m => m.type === "link")?.attrs?.href;
-  const id = typeof href === "string" && noteAnchor.exec(href)?.[1];
-  if (id && selected.includes(id) && node.text?.startsWith("@")) {
-    return { type: "noteMention", attrs: { pageId: id, title: node.text.slice(1) } };
+  if (typeof href === "string" && node.text?.startsWith("@")) {
+    const id = selected?.length ? noteAnchor.exec(href)?.[1] : undefined;
+    if (id && selected?.includes(id)) {
+      return { type: "noteMention", attrs: { pageId: id, title: node.text.slice(1) } };
+    }
+    const server = mcpAnchor.exec(href)?.[1];
+    if (server) {
+      return { type: "mcpMention", attrs: { server, label: node.text.slice(1) } };
+    }
   }
   return node.content ? { ...node, content: node.content.map(n => restoreMentions(n, selected)) } : node;
 }

@@ -456,7 +456,6 @@ export function SessionStage({
                     </div>
                   ) : null
                 }
-                references={composer.context?.files}
                 referenceActions={browserReferences}
                 notes={noteOptions}
                 onQueryNotes={() => { void notes.ensureIndex().catch(console.error); }}

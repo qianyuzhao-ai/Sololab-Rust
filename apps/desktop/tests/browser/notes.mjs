@@ -270,7 +270,7 @@ export function notesTests({ open, workspace, checkAccessibility, engine }) {
     await button("在工作台打开").click();
     const input = page.getByRole("textbox", { name: "输入消息" });
     await input.click();
-    await type("请检查 @");
+    await type("请检查 @" + title);
     await page.getByRole("option", { selected: true }).waitFor();
     await press("Enter");
     const ref = input.locator("[data-note-id]");
@@ -311,14 +311,28 @@ export function notesTests({ open, workspace, checkAccessibility, engine }) {
     await type("项目验收和下一步。");
     await button("在工作台打开").click();
     const input = page.getByRole("textbox", {name:"输入消息"});
-    const list = page.getByRole("listbox", {name:"引用笔记或项目文件"});
+    const list = page.getByRole("listbox", {name:"内置工具与笔记"});
     const ref = input.locator("[data-note-id]");
+    const mcpRef = input.locator('[data-mcp-server="sololab-browser"]');
     await input.click();
-    await type("邮箱 user@example.com");
+    await type("邮箱 user@example.com，这个 @ 面板不激活");
     assert.equal(await list.count(),0);
-    await type("，请读@");
-    assert.match(await list.getByRole("option",{selected:true}).innerText(),/当前页/);
+    await type("，用@");
+    await list.waitFor();
+    const groups = list.getByRole("group");
+    assert.equal(await groups.count(), 2);
+    assert.deepEqual(
+      await groups.nth(0).getByRole("option").evaluateAll(els => els.map(el => el.textContent?.trim())),
+      ["@浏览器sololab-browser", "@画布sololab-canvas", "@笔记sololab-notes"],
+    );
+    assert.match(await list.getByRole("option",{selected:true}).innerText(),/浏览器/);
     await checkAccessibility(page);
+    await press("Enter");
+    assert.equal(await mcpRef.innerText(), "@浏览器");
+    await type(" 并读@");
+    await list.waitFor();
+    for (let step = 0; step < 3; step++) await press("ArrowDown");
+    assert.match(await list.getByRole("option",{selected:true}).innerText(),/当前页/);
     await press("Enter");
     const id = await ref.getAttribute("data-note-id");
     assert.equal((await page.evaluate(() => window.prompts)).length,0);
@@ -326,8 +340,10 @@ export function notesTests({ open, workspace, checkAccessibility, engine }) {
     await input.getByText("@" + title + " 新版").waitFor();
     await button("新聊天", page.getByRole("navigation", { name: "主导航" })).click();
     assert.equal(await ref.count(),0);
+    assert.equal(await mcpRef.count(),0);
     await button("示例会话").click();
     assert.equal(await ref.getAttribute("data-note-id"),id);
+    assert.equal(await mcpRef.innerText(), "@浏览器");
     await input.click();
     await press("End");
     await press("Enter");
@@ -336,8 +352,11 @@ export function notesTests({ open, workspace, checkAccessibility, engine }) {
     assert.equal(submitted.notes.length,1);
     assert.equal(submitted.notes[0].pageId,id);
     assert.ok(submitted.notes[0].revision >= 2);
+    assert.match(submitted.text,/<sololab-mcp-hint>[\s\S]*sololab-browser[\s\S]*<\/sololab-mcp-hint>/);
     assert.doesNotMatch(submitted.text,/项目验收和下一步/);
-    const link = page.locator("[data-slot=bubble-content]").getByRole("link",{name:"@" + title + " 新版"});
+    const bubble = page.locator("[data-slot=bubble-content]");
+    assert.equal(await bubble.locator('[data-mcp-server="sololab-browser"]').innerText(), "@浏览器");
+    const link = bubble.getByRole("link",{name:"@" + title + " 新版"});
     await link.waitFor();
     await input.click();
     await type("＠" + title);
