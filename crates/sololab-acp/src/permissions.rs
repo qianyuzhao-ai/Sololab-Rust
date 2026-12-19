@@ -81,11 +81,7 @@ impl PermissionBroker {
         resolved
     }
 
-    pub fn resolve(
-        &self,
-        approval_id: &str,
-        outcome: RequestPermissionOutcome,
-    ) -> Option<String> {
+    pub fn resolve(&self, approval_id: &str, outcome: RequestPermissionOutcome) -> Option<String> {
         let entry = self
             .waiting
             .lock()
@@ -94,10 +90,9 @@ impl PermissionBroker {
 
         // If user chose an `AllowAlways` option, remember this tool kind for the session.
         if let RequestPermissionOutcome::Selected { ref option_id } = outcome {
-            let is_always = entry
-                .options
-                .iter()
-                .any(|opt| &opt.option_id == option_id && opt.kind == PermissionOptionKind::AllowAlways);
+            let is_always = entry.options.iter().any(|opt| {
+                &opt.option_id == option_id && opt.kind == PermissionOptionKind::AllowAlways
+            });
             if is_always {
                 if let Some(ref kind) = entry.tool_kind {
                     if let Ok(mut policies) = self.policies.lock() {
@@ -122,11 +117,23 @@ impl PermissionBroker {
         params: RequestPermissionParams,
         event_tx: &broadcast::Sender<WorkbenchEvent>,
     ) -> RequestPermissionResult {
-        let (tool_call_id, title, kind, locations, raw_input) = extract_tool_summary(&params.tool_call);
+        let (tool_call_id, title, kind, locations, raw_input) =
+            extract_tool_summary(&params.tool_call);
 
-        // Check session auto-approve or remembered AllowAlways policy first.
+        let auto_review = params
+            .meta
+            .as_ref()
+            .and_then(sololab_protocol::AutoReview::from_meta)
+            .or_else(|| sololab_protocol::AutoReview::from_meta(&params.tool_call["_meta"]));
+        let escalated = auto_review.as_ref().and_then(|review| review.decision)
+            == Some(sololab_protocol::AutoReviewDecision::Escalated);
+        // agy also labels MCP calls as execute. Never share a remembered shell
+        // approval with a server tool or a command escalated for human review.
+        let is_mcp = params.tool_call["name"] == "call_mcp_tool"
+            || params.tool_call.pointer("/_meta/is_mcp_tool_call") == Some(&Value::Bool(true));
+        let policy_kind = kind.as_deref().filter(|_| !is_mcp && !escalated);
         if let Some(auto_option_id) =
-            self.check_auto_option(workbench_session_id, kind.as_deref(), &params.options)
+            self.check_auto_option(workbench_session_id, policy_kind, &params.options)
         {
             return RequestPermissionResult {
                 outcome: RequestPermissionOutcome::Selected {
@@ -139,11 +146,16 @@ impl PermissionBroker {
         let (tx, rx) = oneshot::channel();
 
         let request_record = PendingPermissionRequest {
+            auto_review,
             approval_id: approval_id.clone(),
             session_id: workbench_session_id.to_string(),
             tool_call_id,
             title,
-            kind: kind.clone(),
+            kind: if is_mcp {
+                Some("mcp".into())
+            } else {
+                kind.clone()
+            },
             locations,
             raw_input,
             options: params.options.clone(),
@@ -155,7 +167,7 @@ impl PermissionBroker {
                 approval_id.clone(),
                 WaitingApproval {
                     session_id: workbench_session_id.to_string(),
-                    tool_kind: kind,
+                    tool_kind: policy_kind.map(str::to_owned),
                     options: params.options,
                     responder: tx,
                 },

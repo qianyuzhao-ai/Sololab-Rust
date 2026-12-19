@@ -1,5 +1,6 @@
 import { toolImages } from "../src/components/message/toolImages.ts";
-import { commandState, findChange, groupResults, linkEditChanges } from "../src/components/message/results.ts";
+import { activityRuns, replacementInput, timelineAdapter } from "../src/components/message/adapters.ts";
+import { commandState, inlineChanges, findChange, groupResults, linkEditChanges } from "../src/components/message/results.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
@@ -478,10 +479,113 @@ test("ask_question tool calls are parsed cleanly and deduplicated when linked to
     ["u", "question-e1"],
   );
 
+  // A linked MCP form is only one interaction during the tool call.
+  const mcp = { ...askTool, toolCall: { ...askTool.toolCall, isMcp: true,
+    status: "completed", textOutput: "green" } };
+  const [mcpTurn] = groupTurns([user("u"), mcp, {
+    id: "form", kind: "question", request: { toolCallId: mcp.toolCall.toolCallId, fields: [] },
+  }]);
+  assert.equal(mcpTurn.groups[1].steps[0].toolCall.textOutput, "green");
+  assert.equal(mcpTurn.groups[2].entry.id, "form");
+
   // Standalone historical ask_question tool call remains visible
   const [historyTurn] = groupTurns([user("u"), askTool]);
   assert.deepEqual(
     historyTurn.groups.map((g) => (g.type === "entry" ? g.entry.id : g.id)),
     ["u", "tool-ask"],
   );
+});
+
+test("provider adapters separate commands, MCP calls, review and local discovery", () => {
+  const codex = timelineAdapter("codex");
+  const agy = timelineAdapter("agy");
+  const exec = tool("call", "execute").toolCall;
+  const edit = tool("e", "edit").toolCall;
+  assert.equal(codex.toolTitle({ ...edit, title: "Editing files" }), "已修改 lib.rs");
+  assert.equal(agy.toolTitle({ ...edit, title: "File lib.rs" }), "已修改 lib.rs");
+  assert.equal(codex.classify(exec), "command");
+  assert.equal(codex.classify({ ...exec, isMcp: true }), "mcp");
+  assert.equal(codex.classify(tool("guardian_assessment:1", "think").toolCall), "review");
+  assert.equal(agy.classify(exec), "tool");
+  assert.equal(agy.classify({ ...exec, rawInput: { CommandLine: "pwd" } }), "command");
+  assert.equal(agy.review(exec), undefined);
+  assert.equal(agy.review({ ...exec, autoReview: { approved: false } }), "未自动放行");
+  const web = tool("web", "search");
+  web.toolCall.title = "Web search: example";
+  const steps = [tool("a"), tool("b", "search"), web, tool("c", "read", "failed"), tool("d")];
+  assert.deepEqual(activityRuns(steps, codex).map(run => run.map(s => s.id)),
+    [["a", "b"], ["web"], ["c"], ["d"]]);
+});
+
+test("progress never hides a trailing tool and partial answers survive folding", () => {
+  const codex = timelineAdapter("codex");
+  const agy = timelineAdapter("agy");
+  const [unfinished] = groupTurns([user("u"), reply("checking"), tool("r")]);
+  assert.equal(splitTurn(unfinished).process.length, 0);
+  const [turn] = groupTurns([user("u"), { ...reply("p"), phase: "partial_answer" },
+    tool("r"), reply("update"), tool("edit"), reply("answer")]);
+  const visible = (adapter) => splitTurn(turn, false, adapter.preserve).visible.map(g => g.entry.id);
+  assert.deepEqual(visible(codex), ["u", "p", "answer"]);
+  assert.deepEqual(visible(agy), ["u", "p", "update", "answer"]);
+});
+
+test("only a visible completed edit can own an inline diff", () => {
+  const edit = tool("e", "edit");
+  edit.toolCall.fileChangeId = "diff";
+  const changes = [{ id: "diff" }];
+  const [turn] = groupTurns([user("u"), edit, reply("answer")]);
+  assert.equal(inlineChanges(timelineGroups(turn, true), changes).size, 1);
+  assert.equal(inlineChanges(timelineGroups(turn), changes).size, 0);
+  edit.toolCall.status = "pending";
+  assert.equal(inlineChanges(timelineGroups(turn, true), changes).size, 0);
+});
+
+test("agy step progress folds after completion but structured answers remain visible", () => {
+  const agy = timelineAdapter("agy");
+  const progress = { ...reply("p"), messageId: "step-5", text: "已读取代码，接下来运行测试。" };
+  const delivery = { ...reply("d"), messageId: "step-8", text: "改动见 [说明](file:///list.mjs)" };
+  const [turn] = groupTurns([user("u"), progress, tool("r"), delivery, tool("e"), reply("end")]);
+  assert.deepEqual(splitTurn(turn, false, agy.preserve).visible.map(g => g.entry.id), ["u", "d", "end"]);
+  assert.equal(agy.preserve({ ...progress, messageId: undefined }), true);
+  const input = { Path: "list.mjs", Target: "before", Replacement: "after" };
+  assert.deepEqual(replacementInput(input), { path: "list.mjs", before: "before", after: "after" });
+  assert.equal(replacementInput({ ...input, extra: true }), undefined);
+});
+
+test("provider subagent actions preserve start, wait and completion order", () => {
+  const codex = timelineAdapter("codex");
+  const agy = timelineAdapter("agy");
+  const agent = {
+    ...tool("a", "other").toolCall,
+    rawInput: { activityKind: "started", agentThreadId: "a", agentPath: "/root/reader" },
+  };
+  assert.equal(codex.classify(agent), "subagent");
+  assert.equal(codex.toolTitle(agent), "启动子代理 reader");
+  assert.equal(agy.classify(agent), "tool");
+  assert.equal(codex.toolTitle({ ...agent, title: "wait",
+    rawInput: { senderThreadId: "s", receiverThreadIds: [] } }), "等待子代理");
+  agent.rawInput.activityKind = "completed";
+  assert.equal(codex.toolTitle(agent), "子代理已完成 reader");
+  const invoke = { ...agent, toolName: "invoke_subagent", rawInput: { Role: "分析" } };
+  assert.equal(agy.classify(invoke), "subagent");
+  assert.equal(agy.toolTitle(invoke), "子代理 分析");
+  assert.equal(agy.toolTitle({ ...agent, isMcp: true,
+    rawInput: { ServerName: "flowprobe", ToolName: "probe_status" } }), "flowprobe: probe_status");
+  assert.equal(codex.review({ ...agent, autoReview: { approved: false } }), "已拒绝");
+});
+
+test("only hide an exact Codex question echo next to its form", () => {
+  const echo = { ...reply("f"), messageId: "call_1", text: "选择？\n- 猫\n- 狗" };
+  const form = { id: "q", kind: "question", request: {
+    message: "选择？", fields: [{ label: "选择？", options: [
+      { id: "猫", label: "猫" }, { id: "狗", label: "狗" },
+      { id: "None of the above", label: "None of the above" },
+    ] }],
+  } };
+  const groups = (entries, provider = "codex") =>
+    groupTurns([user("u"), ...entries], undefined, provider)[0].groups.map(g => g.entry.id);
+  assert.deepEqual(groups([echo, form]), ["u", "q"]);
+  assert.deepEqual(groups([echo]), ["u", "f"]);
+  assert.deepEqual(groups([echo, form], "agy"), ["u", "f", "q"]);
+  assert.deepEqual(groups([{ ...echo, text: echo.text + "\n附加说明" }, form]), ["u", "f", "q"]);
 });

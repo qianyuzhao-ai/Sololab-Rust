@@ -173,7 +173,7 @@ export function UserMessage({
               <div
                 data-slot="bubble-content"
                 data-message-body=""
-                className="flex w-fit max-w-full flex-col gap-2 rounded-panel bg-surface-panel px-4 py-2.5 text-body leading-relaxed wrap-anywhere [&_p]:whitespace-pre-line"
+                className="flex w-fit max-w-full flex-col gap-2 rounded-sheet rounded-br-compact bg-surface-panel px-4 py-3 text-body leading-relaxed wrap-anywhere [&_p]:whitespace-pre-line"
               >
                 <MessageResponse
                   isAnimating={false}

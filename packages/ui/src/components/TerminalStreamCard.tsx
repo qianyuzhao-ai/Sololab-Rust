@@ -2,6 +2,7 @@ import Ansi from "ansi-to-react";
 import { TerminalIcon } from "lucide-react";
 import { useEffect, useRef } from "react";
 import type { ToolCallSnapshot } from "@sololab/shared-types";
+import { reviewReason } from "./message/adapters";
 import { ExecutionRow } from "./message/ExecutionRow";
 import { commandState, type TerminalLiveOutput } from "./message/results";
 import { TextActions } from "./message/TextActions";
@@ -14,19 +15,27 @@ export function TerminalStreamCard({
   terminal,
   tool,
   stopped,
-}: CommandProps & { stopped?: boolean }) {
-  const { status, label } = commandState(tool?.status, terminal?.exitStatus, stopped);
+  commandInput,
+  review,
+}: CommandProps & {
+  stopped?: boolean;
+  commandInput?: { command: string; cwd?: string };
+  review?: string;
+}) {
+  const { status, label } = commandState(tool?.status, terminal?.exitStatus ?? tool?.exitStatus, stopped);
   const duration = tool?.durationMs;
   const output = terminal?.output || tool?.textOutput || "";
-  const command = terminal?.command || tool?.title || "命令";
+  const command = terminal?.command || commandInput?.command || tool?.title || "命令";
 
   return (
     <ExecutionRow
       icon={<TerminalIcon />}
-      title={command}
-      detail={duration == null ? label : `${label} · ${(duration / 1000).toFixed(1)}s`}
+      title={terminal?.command || tool?.title || command}
+      detail={[review, label, duration != null && `${(duration / 1000).toFixed(1)}s`].filter(Boolean).join(" · ")}
       status={status}
     >
+      {(commandInput?.cwd || tool?.cwd) && <code className="wrap-anywhere">{commandInput?.cwd || tool?.cwd}</code>}
+      {review && tool?.autoReview?.trigger && <p>{reviewReason(tool.autoReview)}</p>}
       <CommandOutput command={command} output={output} running={status === "running"} />
     </ExecutionRow>
   );

@@ -120,13 +120,13 @@ for (const engine of [chromium, webkit]) {
     }
 
     // The web bridge normally returns no projects or session history.
-    async function workspace(page, extra = "") {
+    async function workspace(page, extra = "", provider = "codex") {
       await page.route("**/src/bridge/tauriBridge.ts*", async (route) => {
         const response = await route.fetch();
         const fixture = `
           tauriBridge.listWorkspaces = async () => [{ id: "sample", name: "演示项目", rootPath: "/sample" }];
           tauriBridge.listAgentPresets = async () => [{
-            provider: "codex", displayName: "Codex", acpReady: true, cliInstalled: true,
+            provider: "${provider}", displayName: "${provider === "agy" ? "Antigravity" : "Codex"}", acpReady: true, cliInstalled: true,
             acpCommand: "example", acpArgs: [], handshakeOk: false,
           }];
           tauriBridge.listSessions = async () => [{

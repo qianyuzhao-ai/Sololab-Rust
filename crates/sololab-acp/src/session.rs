@@ -365,6 +365,7 @@ impl AcpSessionManager {
             }
         });
 
+        let notif_provider = req.provider.clone();
         let notif_session_id = workbench_session_id.clone();
         let notif_fs = Arc::clone(&fs_guard);
         let notif_events = self.event_tx.clone();
@@ -385,7 +386,8 @@ impl AcpSessionManager {
                         }
                     }
                     let mut buffer = pending.lock().unwrap();
-                    let mut events = normalize_session_update(
+                    let mut events = normalize_provider_update(
+                        Some(&notif_provider),
                         &notif_session_id,
                         payload,
                         buffer.is_none().then_some(&notif_fs),
@@ -395,12 +397,9 @@ impl AcpSessionManager {
                         events.retain(|event| !matches!(event, WorkbenchEvent::ModeChanged { .. }));
                     }
                     if let Some(history) = buffer.as_mut() {
-                        // Historical patches cannot be rolled back by this process.
-                        history.extend(
-                            events.into_iter().filter(|ev| {
-                                !matches!(ev, WorkbenchEvent::FileDiffRecorded { .. })
-                            }),
-                        );
+                        // Replay was normalized without an fs_guard. AgentToolDiff
+                        // records are display-only and own no rollback snapshot.
+                        history.extend(events);
                         return;
                     }
                     for ev in events {
@@ -424,11 +423,17 @@ impl AcpSessionManager {
         let process =
             AcpProcessTransport::spawn(&spawn_cfg, request_handler, notification_handler)?;
 
+        let mut init = json!(InitializeParams::default());
+        match req.provider {
+            AgentProviderId::Codex => {
+                init["clientCapabilities"]["_meta"] = json!({"terminal_output_delta":true})
+            }
+            AgentProviderId::Agy => init["clientCapabilities"]["_meta"] = json!({"antigravity":{}}),
+            _ => {}
+        }
         let init_res: InitializeResult = match tokio::time::timeout(
             Duration::from_secs(15),
-            process
-                .channel
-                .request("initialize", &InitializeParams::default()),
+            process.channel.request("initialize", &init),
         )
         .await
         {
@@ -990,6 +995,18 @@ pub fn normalize_session_update(
     params: &Value,
     fs_guard: Option<&WorkspaceFsGuard>,
 ) -> Vec<WorkbenchEvent> {
+    normalize_provider_update(None, workbench_session_id, params, fs_guard)
+}
+
+pub(crate) fn normalize_provider_update(
+    provider: Option<&AgentProviderId>,
+    workbench_session_id: &str,
+    params: &Value,
+    fs_guard: Option<&WorkspaceFsGuard>,
+) -> Vec<WorkbenchEvent> {
+    // The public standalone normalizer also accepts unlabelled ACP fixtures.
+    let agy = matches!(provider, None | Some(AgentProviderId::Agy));
+    let codex = matches!(provider, None | Some(AgentProviderId::Codex));
     let mut events = Vec::new();
     let Some(update) = params.get("update") else {
         return events;
@@ -1040,6 +1057,11 @@ pub fn normalize_session_update(
                     .and_then(Value::as_str)
                     .map(str::to_string);
                 events.push(WorkbenchEvent::MessageDelta {
+                    phase: update
+                        .get("phase")
+                        .or_else(|| update.pointer("/_meta/codex/phase"))
+                        .filter(|_| codex)
+                        .and_then(|value| serde_json::from_value(value.clone()).ok()),
                     session_id: workbench_session_id.to_string(),
                     message_id,
                     text,
@@ -1080,18 +1102,23 @@ pub fn normalize_session_update(
             }
         }
         "tool_call" | "tool_call_update" => {
-            if let Some(entries) = extract_update_steps_plan(update) {
-                events.push(WorkbenchEvent::PlanUpdated {
-                    session_id: workbench_session_id.to_string(),
-                    entries,
-                });
-                if update.get("status").and_then(Value::as_str) != Some("failed") {
+            // Failed updates remain visible and cannot overwrite the previous plan.
+            if agy
+                && !matches!(
+                    update.get("status").and_then(Value::as_str),
+                    Some("failed" | "cancelled" | "canceled")
+                )
+            {
+                if let Some(entries) = extract_update_steps_plan(update) {
+                    events.push(WorkbenchEvent::PlanUpdated {
+                        session_id: workbench_session_id.to_string(),
+                        entries,
+                    });
                     return events;
                 }
-            } else if is_update_steps_tool(update)
-                && update.get("status").and_then(Value::as_str) != Some("failed")
-            {
-                return events;
+                if is_update_steps_tool(update) {
+                    return events;
+                }
             }
             if let Some(tool_call_id) = update.get("toolCallId").and_then(Value::as_str) {
                 let mut text_parts = Vec::new();
@@ -1161,7 +1188,88 @@ pub fn normalize_session_update(
                     .and_then(|v| serde_json::from_value::<Vec<ToolCallLocation>>(v).ok())
                     .unwrap_or_default();
 
+                let meta = &update["_meta"];
+                let output_delta = meta
+                    .pointer("/terminal_output_delta/data")
+                    .filter(|_| codex)
+                    .and_then(Value::as_str)
+                    .map(str::to_owned);
+                // agy marks run_command completed even when its process exits 1.
+                // Only the command reporter owns this nested exit code.
+                let agy_command = agy && update["name"] == "run_command";
+                let exit_status = meta
+                    .get("terminal_exit")
+                    .filter(|_| codex)
+                    .or_else(|| update.get("rawOutput").filter(|_| agy_command))
+                    .and_then(|exit| {
+                        let exit_code = exit["exit_code"]
+                            .as_u64()
+                            .and_then(|n| u32::try_from(n).ok());
+                        let signal = exit["signal"].as_str().map(str::to_owned);
+                        (exit_code.is_some() || signal.is_some())
+                            .then_some(sololab_protocol::TerminalExitStatus { exit_code, signal })
+                    });
+                // Codex sends the MCP marker on start, but the result envelope
+                // alone on completion. History combines them in one snapshot.
+                let raw = &update["rawOutput"];
+                if codex && raw.get("error").is_some() && raw.get("result").is_some() {
+                    let needs_text = text_parts.is_empty();
+                    let needs_images = image_urls.is_empty();
+                    if let Some(parts) = raw.pointer("/result/content").and_then(Value::as_array) {
+                        for part in parts {
+                            if needs_text && part["type"] == "text" {
+                                if let Some(text) = part["text"].as_str() {
+                                    text_parts.push(text.to_owned());
+                                }
+                            }
+                            if needs_images {
+                                if let Some(src) = image_source(part) {
+                                    image_urls.push(src);
+                                }
+                            }
+                        }
+                    }
+                    if text_parts.is_empty() {
+                        if let Some(error) = raw["error"]["message"]
+                            .as_str()
+                            .or_else(|| raw["error"].as_str())
+                        {
+                            text_parts.push(error.to_owned());
+                        } else if let Some(value) = raw
+                            .pointer("/result/structuredContent")
+                            .filter(|v| !v.is_null())
+                        {
+                            text_parts.push(value.to_string());
+                        }
+                    }
+                }
                 let snapshot = ToolCallSnapshot {
+                    output_delta,
+                    exit_status,
+                    auto_review: if codex && tool_call_id.starts_with("guardian_assessment:") {
+                        match raw.pointer("/review/status").and_then(Value::as_str) {
+                            Some(status @ ("approved" | "denied")) => {
+                                Some(sololab_protocol::AutoReview {
+                                    approved: status == "approved",
+                                    decision: None,
+                                    trigger: None,
+                                })
+                            }
+                            _ => None,
+                        }
+                    } else if agy {
+                        sololab_protocol::AutoReview::from_meta(meta)
+                    } else {
+                        None
+                    },
+                    tool_name: update["name"].as_str().filter(|_| agy).map(str::to_owned),
+                    is_mcp: if agy && update["name"] == "call_mcp_tool" {
+                        Some(true)
+                    } else {
+                        meta.get("is_mcp_tool_call")
+                            .filter(|_| codex)
+                            .and_then(Value::as_bool)
+                    },
                     tool_call_id: tool_call_id.to_string(),
                     title: update
                         .get("title")
@@ -1178,7 +1286,17 @@ pub fn normalize_session_update(
                     locations,
                     image_urls,
                     text_output: if text_parts.is_empty() {
-                        None
+                        // Some search/list reporters send only a plain rawOutput.
+                        update
+                            .get("rawOutput")
+                            .and_then(|raw| {
+                                raw.as_str().or_else(|| {
+                                    raw.get("output")
+                                        .filter(|_| agy_command)
+                                        .and_then(Value::as_str)
+                                })
+                            })
+                            .map(str::to_owned)
                     } else {
                         Some(text_parts.join("\n"))
                     },

@@ -77,6 +77,19 @@
 
 /* Keep the scroll controller in charge of anchoring as messages stream in. */
 .sl-conversation-scroll { overflow-anchor: none; }
+/* Connect consecutive activity blocks without crossing answers or decisions. */
+.sl-timeline > [data-timeline-step] + [data-timeline-step] {
+  position: relative;
+  margin-top: -0.5rem;
+}
+.sl-timeline > [data-timeline-step] + [data-timeline-step]::before {
+  content: "";
+  position: absolute;
+  left: 0.5rem;
+  top: -0.625rem;
+  height: 1rem;
+  border-left: 1px solid var(--color-line-subtle);
+}
 .sl-voice-control { transition-property: width, background-color, border-color, padding; }
 
 .sl-attachment-preview { max-height: 75dvh; }

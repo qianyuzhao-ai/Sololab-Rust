@@ -190,7 +190,9 @@ export function ModeSelector({
         loading={loadingOptions}
         error={optionsError}
         items={modes.map((mode) => ({
-          label: modeLabel(mode.name),
+          label: provider === "codex" && mode.id === "agent-full-access"
+            ? modeLabel(mode.name) + "（可能跳过 MCP 表单）"
+            : modeLabel(mode.name),
           checked: mode.id === activeMode?.id,
           action: () => {
             if (mode.id !== currentModeId) onSelectMode(mode.id);

@@ -97,7 +97,7 @@ export function ConversationStream({
       {navigation && <CodingTurnNav items={navigation} />}
       <ConversationContent
         scrollClassName="overflow-auto sl-conversation-scroll"
-        className={`${conversationColumn} gap-8 px-0 pt-6 pb-12`}
+        className={`${conversationColumn} gap-8 px-0 pt-6 pb-5`}
       >
         {children}
       </ConversationContent>

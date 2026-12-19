@@ -225,15 +225,25 @@ function mergeToolCall(
   prev: ToolCallSnapshot | undefined,
   incoming: ToolCallSnapshot,
 ): ToolCallSnapshot {
-  if (!prev) return incoming;
+  // ACP content is a snapshot. Only the negotiated delta field is additive.
+  let output = incoming.textOutput ?? prev?.textOutput;
+  if (incoming.textOutput == null && incoming.outputDelta != null) {
+    const limit = 1024 * 1024;
+    output = (output ?? "") + incoming.outputDelta;
+    if (output.length > limit) output = "…已省略较早的输出…\n" + output.slice(-limit);
+  }
+  if (!prev) return { ...incoming, outputDelta: undefined, textOutput: output };
   return {
     toolCallId: incoming.toolCallId,
+    exitStatus: incoming.exitStatus ?? prev.exitStatus,
+    isMcp: incoming.isMcp ?? prev.isMcp,
+    toolName: incoming.toolName ?? prev.toolName,
     title: incoming.title ?? prev.title,
     kind: incoming.kind ?? prev.kind,
     status: incoming.status ?? prev.status,
     locations:
       incoming.locations.length > 0 ? incoming.locations : prev.locations,
-    textOutput: incoming.textOutput ?? prev.textOutput,
+    textOutput: output,
     imageUrls: incoming.imageUrls?.length ? incoming.imageUrls : prev.imageUrls,
     terminalId: incoming.terminalId ?? prev.terminalId,
     rawInput: incoming.rawInput ?? prev.rawInput,
@@ -416,12 +426,14 @@ function reduceAcpEvent(
         last &&
         last.kind === "assistant" &&
         last.streaming &&
+        (!event.phase || !last.phase || last.phase === event.phase) &&
         (!event.messageId ||
           !last.messageId ||
           last.messageId === event.messageId)
       ) {
         tl[tl.length - 1] = {
           ...last,
+          phase: event.phase ?? last.phase,
           messageId: event.messageId ?? last.messageId,
           text: last.text + event.text,
         };
@@ -429,6 +441,7 @@ function reduceAcpEvent(
         tl.push({
           id: crypto.randomUUID(),
           kind: "assistant",
+          phase: event.phase,
           messageId: event.messageId,
           text: event.text,
           streaming: true,
@@ -485,23 +498,16 @@ function reduceAcpEvent(
           item.kind === "tool" &&
           item.toolCall.toolCallId === event.toolCall.toolCallId,
       );
-      let prevTool: ToolCallSnapshot | undefined;
-      let mergedTool = event.toolCall;
-      if (existingIdx >= 0) {
-        const existing = tl[existingIdx];
-        if (existing.kind === "tool") {
-          prevTool = existing.toolCall;
-          mergedTool = mergeToolCall(existing.toolCall, event.toolCall);
-          tl[existingIdx] = {
-            ...existing,
-            toolCall: mergedTool,
-          };
-        }
+      const existing = tl[existingIdx];
+      const prevTool = existing?.kind === "tool" ? existing.toolCall : undefined;
+      const mergedTool = mergeToolCall(prevTool, event.toolCall);
+      if (existing?.kind === "tool") {
+        tl[existingIdx] = { ...existing, toolCall: mergedTool };
       } else {
         tl.push({
           id: `tool-${event.toolCall.toolCallId}`,
           kind: "tool",
-          toolCall: event.toolCall,
+          toolCall: mergedTool,
         });
       }
       const timeline = linkEditChanges(tl, session.fileChanges, currentTurnId(tl), mergedTool);
@@ -513,14 +519,23 @@ function reduceAcpEvent(
     }
 
     case "plan_updated": {
+      // Keep the first plan event in sequence. Updating a checklist must not
+      // move earlier messages or add another card on each step.
       const timeline = [...session.timeline];
-      for (let i = timeline.length - 1; i >= 0; i--) {
-        const entry = timeline[i];
-        if (entry.kind === "user") {
-          timeline[i] = { ...entry, plan: event.entries };
-          break;
-        }
+      let index = timeline.length - 1;
+      while (index >= 0 && timeline[index].kind !== "plan" && timeline[index].kind !== "user") index--;
+      if (timeline[index]?.kind !== "plan") index = -1;
+      const previous = timeline[index];
+      if (previous?.kind === "plan" && previous.entries.length === event.entries.length &&
+        previous.entries.every((item, i) => item.content === event.entries[i].content &&
+          item.status === event.entries[i].status && item.priority === event.entries[i].priority)) {
+        return state;
       }
+      const id = previous?.id ?? crypto.randomUUID();
+      const plan = { id, kind: "plan" as const, entries: event.entries };
+      if (index < 0 && event.entries.length) timeline.push(plan);
+      else if (index >= 0 && event.entries.length) timeline[index] = plan;
+      else if (index >= 0) timeline.splice(index, 1);
       return updateSession({ timeline });
     }
 
@@ -563,7 +578,11 @@ function reduceAcpEvent(
             ...event.request,
             options: event.request.options.map((option) => ({
               ...option,
-              name: option.name.replace(/\s*(↵|\(Esc\))\s*$/i, "") || option.name,
+              name: session.provider === "agy" && option.kind === "allow_once" && option.name === "Allow"
+                ? "允许一次"
+                : session.provider === "agy" && option.kind === "reject_once" && option.name === "Deny"
+                  ? "拒绝"
+                  : option.name.replace(/\s*(↵|\(Esc\))\s*$/i, "") || option.name,
             })),
           },
         ],

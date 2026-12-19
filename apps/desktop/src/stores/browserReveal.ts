@@ -78,7 +78,7 @@ export function browserAction(input: unknown): BrowserAction | null {
 }
 
 export function completedBrowserAction(tool: ToolCallSnapshot): BrowserAction | null {
-  if (tool.status !== "completed" || tool.terminalId) return null;
+  if (tool.status !== "completed" || tool.terminalId || tool.exitStatus?.exitCode || tool.exitStatus?.signal) return null;
   if (tool.kind && !["execute", "other"].includes(tool.kind)) return null;
   return browserAction(tool.rawInput);
 }

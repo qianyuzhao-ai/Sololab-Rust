@@ -290,13 +290,14 @@ export function SessionStage({
         <MessageStream
           key={activeSession.id}
           entries={activeSession.timeline}
+          provider={activeSession.provider}
           openKey={sessionOpenCount}
           loadImage={isTauriRuntime() ? loadImage : undefined}
           running={activeSession.runningTurn}
           terminals={activeSession.terminals}
           permissions={activeSession.pendingPermissions}
           onApprove={activeSession.live && !activeSession.readOnly ? onResolvePermission : undefined}
-          onAnswer={onAnswerQuestion}
+          onAnswer={activeSession.live && !activeSession.readOnly ? onAnswerQuestion : undefined}
           onNotice={handleNoticeAction}
           fileChanges={activeSession.fileChanges}
           onRollback={activeSession.live && !activeSession.readOnly ? onRollbackChange : undefined}

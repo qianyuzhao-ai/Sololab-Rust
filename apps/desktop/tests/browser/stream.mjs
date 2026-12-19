@@ -11,6 +11,11 @@ const host = `
     window.emit = (event) => listener({ sessionId: window.liveSession, ...event });
     return () => {};
   };
+  tauriBridge.resolveElicitation = async (id, response) => {
+    window.formReply = response;
+    window.emit({ type: "elicitation_resolved", elicitationId: id, response });
+    return true;
+  };
   window.decisions = [];
   tauriBridge.resolvePermission = async (approvalId, optionId) => {
     window.decisions.push([approvalId, optionId]);
@@ -44,15 +49,73 @@ const command = (terminalId, command, exitStatus) => ({
 const send = (page, ...events) => page.evaluate((events) => events.forEach(window.emit), events);
 
 export function streamTests({ open, workspace, checkAccessibility, focused }) {
-  async function chat(t, { readOnly = false } = {}) {
+  async function chat(t, { readOnly = false, provider = "codex" } = {}) {
     const page = await open(t, "/", async (page) => {
       await page.addInitScript((value) => { window.readOnly = value; }, readOnly);
-      await workspace(page, host);
+      await workspace(page, host, provider);
     });
     await page.getByRole("button", { name: "示例会话", exact: true }).click();
     await page.waitForFunction(() => window.liveSession);
     return page;
   }
+
+  for (const provider of ["codex", "agy"]) {
+    test(`${provider} updates one timeline plan and preserves delivered text after completion`, async (t) => {
+      const page = await chat(t, { provider });
+      const plan = (status) => ({ type: "plan_updated", entries: [{ content: "检查组件", status }] });
+      const tool = (id, kind) => ({
+        type: "tool_call_updated", toolCall: { toolCallId: id, title: id, kind, status: "completed", locations: [] },
+      });
+      await send(page, user("修复列表"), { type: "message_delta", text: "我先检查组件。" },
+        plan("in_progress"), tool("lookup", "search"), tool("file", "read"), plan("completed"),
+        { type: "message_delta", text: "已有结论", phase: provider === "codex" ? "partial_answer" : undefined });
+      const turn = page.locator("[data-turn-id]");
+      const checklist = turn.getByRole("button", { name: provider === "codex" ? /执行计划.*1 \/ 1/ : /任务清单.*1 \/ 1/ });
+      await checklist.press("Enter");
+      await turn.getByText("检查组件", { exact: true }).waitFor();
+      await turn.getByRole("button", { name: /搜索 1 次，读取 1 次/ }).click();
+      await turn.getByText("lookup", { exact: true }).waitFor();
+      const task = tool("read_status", "execute");
+      if (provider === "agy") task.toolCall.autoReview = { approved: true };
+      else task.toolCall.isMcp = true;
+      await send(page, task);
+      if (provider === "agy") await turn.getByText("自动放行").waitFor();
+      await turn.getByText("read_status", { exact: true }).waitFor();
+      assert.equal(await turn.getByRole("button", { name: /read_status.*已执行/ }).count(), 0);
+      await send(page, { type: "message_delta", text: "最终答复" }, { type: "turn_completed", stopReason: "end_turn" });
+      await turn.getByText("最终答复").waitFor();
+      await turn.getByText("已有结论").waitFor();
+      assert.equal(await turn.getByText(/^(Codex|agy)$/i).count(), 0);
+      await checkAccessibility(page);
+    });
+  }
+
+  test("Codex async question uses one form and preserves wire values", async (t) => {
+    const page = await chat(t);
+    const label = "你选猫还是狗？";
+    await send(page, user("选择"), { type: "message_delta", messageId: "call_echo",
+      text: label + "\n- 猫\n- 狗" }, { type: "elicitation_requested", request: {
+      elicitationId: "choice", message: label, fields: [{
+        kind: "single_select", key: "question_0", otherKey: "question_0_note", label,
+        options: [{ id: "猫", label: "猫" }, { id: "狗", label: "狗" }, {
+          id: "None of the above", label: "None of the above",
+          description: "Provide a different answer in the note field.",
+        }],
+      }],
+    } });
+    const group = page.getByRole("radiogroup", { name: label });
+    await group.waitFor();
+    assert.equal(await page.getByText(label, { exact: true }).count(), 1);
+    await group.getByRole("radio", { name: /其他/ }).click();
+    await page.getByPlaceholder("其他想法或补充说明（可选）").fill("兔子");
+    await page.getByRole("button", { name: "提交回答" }).click();
+    await page.waitForFunction(() => window.formReply);
+    assert.deepEqual(await page.evaluate(() => window.formReply), {
+      action: "accept", content: { question_0: "None of the above", question_0_note: "兔子" },
+    });
+    await group.waitFor({ state: "hidden" });
+    await page.getByText(/其他 · 兔子/).waitFor();
+  });
 
   test("terminal, browser and canvas tabs open independently of the stream", async (t) => {
     const page = await chat(t);
@@ -177,6 +240,52 @@ export function streamTests({ open, workspace, checkAccessibility, focused }) {
     assert.equal(await rollback.count(), 0);
   });
 
+  test("agy shows one approval per pending command and reports the actual exit code", async (t) => {
+    const page = await chat(t, { provider: "agy" });
+    const rawInput = { CommandLine: "node test.mjs", BypassSandbox: true, WaitMsBeforeAsync: 5000, toolSummary: "Run tests" };
+    const autoReview = { approved: false, decision: "escalated", trigger: "default_fallback" };
+    const tool = { toolCallId: "call_1", kind: "execute", locations: [], title: "node test.mjs", rawInput };
+    await send(page, user("运行测试"),
+      { type: "tool_call_updated", toolCall: { ...tool, autoReview, status: "pending" } },
+      { type: "permission_requested", request: {
+        ...tool, autoReview, approvalId: "request", options: [
+          { optionId: "allow", name: "Allow", kind: "allow_once" },
+          { optionId: "deny", name: "Deny", kind: "reject_once" },
+        ],
+      }});
+    const turn = page.locator("[data-turn-id]");
+    await turn.getByRole("button", { name: "允许一次" }).waitFor();
+    assert.equal((await turn.innerText()).split("node test.mjs").length, 2);
+    await turn.getByText("Run tests").waitFor();
+    await turn.getByText("请求在沙盒外执行").waitFor();
+    await turn.getByText("自动审查未放行，已转人工确认").waitFor();
+    await send(page,
+      { type: "permission_resolved", approvalId: "request", outcome: { outcome: "selected", optionId: "allow" } },
+      { type: "tool_call_updated", toolCall: { ...tool, status: "completed", exitStatus: { exitCode: 1 }, textOutput: "failure" } });
+    const row = turn.getByRole("button", { name: /node test.mjs.*已转人工确认.*exit 1/ });
+    await row.press("Enter");
+    await turn.getByText("failure", { exact: true }).waitFor();
+    assert.equal(await row.locator("[data-status=error]").count(), 1);
+    await checkAccessibility(page);
+  });
+
+  test("Codex output deltas append in place and a final snapshot replaces them", async (t) => {
+    const page = await chat(t);
+    const update = (fields) => ({
+      type: "tool_call_updated",
+      toolCall: { toolCallId: "run", locations: [], ...fields },
+    });
+    await send(page, user("运行测试"),
+      update({ title: "pnpm test", kind: "execute", status: "in_progress", outputDelta: "first" }),
+      update({ outputDelta: " second" }), update({ exitStatus: { exitCode: 2 } }));
+    await page.getByRole("button", { name: /pnpm test.*exit 2/ }).click();
+    const output = page.getByRole("region", { name: "命令输出：pnpm test" });
+    await output.filter({ hasText: "first second" }).waitFor();
+    await send(page, update({ textOutput: "final snapshot", status: "failed" }));
+    await output.filter({ hasText: "final snapshot" }).waitFor();
+    assert.equal(await output.textContent(), "final snapshot");
+  });
+
   test("a command follows new output until the reader scrolls up", async (t) => {
     const page = await chat(t);
     const update = (status, textOutput) => ({
@@ -184,7 +293,7 @@ export function streamTests({ open, workspace, checkAccessibility, focused }) {
       toolCall: { toolCallId: "log", title: "pnpm build", kind: "execute", locations: [], status, textOutput },
     });
     await send(page, user("构建应用"), update("pending", ""));
-    await page.getByRole("button", { name: /执行过程.*1 条命令/ }).click();
+    assert.equal(await page.getByRole("button", { name: /执行过程/ }).count(), 0);
     const row = page.getByRole("button", { name: /pnpm build.*等待执行/ });
     await row.click();
     assert.equal(await row.locator('[data-slot="trace-line"][data-status="pending"]').count(), 1);
@@ -216,7 +325,7 @@ export function streamTests({ open, workspace, checkAccessibility, focused }) {
       toolCall: { toolCallId: "exec", terminalId: "b", kind: "execute", status: "in_progress", locations: [] },
     });
     const turn = page.locator("[data-turn-id]");
-    await turn.getByRole("button", { name: /执行过程.*1 条命令/ }).click();
+    assert.equal(await turn.getByRole("button", { name: /执行过程/ }).count(), 0);
     const linked = turn.getByRole("button", { name: /pnpm check.*SIG\(15\)/ });
     await linked.click();
     assert.equal(await page.getByRole("button", { name: /pnpm check/ }).count(), 1);

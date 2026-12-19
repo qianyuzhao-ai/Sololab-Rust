@@ -48,7 +48,7 @@ function moveRadio(event: KeyboardEvent<HTMLDivElement>) {
   if (next.getAttribute("aria-checked") !== "true") next.click();
 }
 
-const BOILERPLATE_MESSAGE_RE = /^The agent has \d+ questions?\.?$/i;
+const BOILERPLATE_MESSAGE_RE = /^The agent has (?:a|\d+) questions?\.?$/i;
 
 function isCustomMessage(message: string): boolean {
   const trimmed = message.trim();
@@ -207,6 +207,18 @@ function buildContent(
   return content;
 }
 
+// Translate only the bridge-supplied fallback. Submit its original option ID.
+function fieldOptions(field?: ElicitationField) {
+  const options = field?.options ?? [];
+  if (!field || field.otherKey !== field.key + "_note") return options;
+  return options.map((option) =>
+    option.id === "None of the above" && option.label === option.id &&
+    option.description === "Provide a different answer in the note field."
+      ? { ...option, label: "其他", description: "在下方补充说明中填写你的答案。" }
+      : option,
+  );
+}
+
 function formatFieldAnswer(
   field: ElicitationField,
   content: Record<string, unknown> | undefined,
@@ -216,7 +228,7 @@ function formatFieldAnswer(
   const otherRaw = field.otherKey ? content[field.otherKey] : undefined;
   const otherText =
     typeof otherRaw === "string" && otherRaw.trim() ? otherRaw.trim() : "";
-  const options = field.options ?? [];
+  const options = fieldOptions(field);
 
   if (field.kind === "single_select") {
     const parts: string[] = [];
@@ -416,11 +428,11 @@ function QuestionForm({ request, onSubmit }: QuestionFormCardProps) {
     }
   }
 
-  const headerTitle = isCustomMessage(request.message)
+  const headerTitle = isCustomMessage(request.message) && request.message !== activeField?.label
     ? request.message
     : "需要你确认";
 
-  const options = activeField?.options ?? [];
+  const options = fieldOptions(activeField);
   const isMulti = activeField?.kind === "multi_select";
   const isSelect =
     activeField?.kind === "single_select" ||

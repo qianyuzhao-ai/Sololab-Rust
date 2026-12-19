@@ -1,34 +1,28 @@
-import { Fragment, useCallback, useMemo, useState, type ComponentProps } from "react";
+import { useCallback, useMemo, useState, type ComponentProps } from "react";
 import { Shimmer } from "../../ai-elements/shimmer";
-import type {
-  PromptAttachment,
-  StreamNoticeInfo,
-} from "@sololab/shared-types";
+import type { AgentProviderId, PromptAttachment, StreamNoticeInfo } from "@sololab/shared-types";
 import { ConversationStream } from "../ConversationStream";
 import { MarkdownContent } from "../MarkdownContent";
 import { TerminalStreamCard } from "../TerminalStreamCard";
 import { UnifiedDiffViewer } from "../UnifiedDiffViewer";
-import { groupResults, type StreamChange, type TerminalLiveOutput } from "./results";
+import { groupResults, inlineChanges, type StreamChange, type TerminalLiveOutput } from "./results";
 import { Approval, type StreamPermission } from "./Approval";
 import { QuestionFormCard } from "../QuestionFormCard";
 import { MultimodalMediaBlock } from "../MultimodalMediaBlock";
 import { StreamNoticeBanner } from "../StreamNoticeBanner";
 import { SystemStreamDivider } from "../SystemStreamDivider";
-import {
-  groupTurns,
-  timelineGroups,
-  type MessageTurn,
-  type TimelineEntry,
-} from "./turns";
+import { groupTurns, timelineGroups, type MessageTurn, type TimelineEntry } from "./turns";
 import { UserMessage } from "./UserMessage";
 import { ReadingTools } from "./ReadingTools";
 import { SubagentList } from "../SubagentList";
+import { timelineAdapter } from "./adapters";
 import { Activity } from "./Activity";
 import { ExecutionProcess, PlanCard } from "./ExecutionProcess";
 import { extractTurnNavItems } from "./CodingTurnNav";
 
 export interface MessageStreamProps {
   entries: TimelineEntry[];
+  provider?: AgentProviderId;
   openKey?: number;
   loadImage?: (path: string) => Promise<Blob>;
   running?: boolean;
@@ -47,6 +41,7 @@ export interface MessageStreamProps {
 
 export function MessageStream({
   entries,
+  provider,
   openKey,
   loadImage,
   running,
@@ -62,10 +57,18 @@ export function MessageStream({
   onAnswer,
   onResume,
 }: MessageStreamProps) {
-  const inline = new Set(
+  const adapter = timelineAdapter(provider);
+  const inlineApprovals = new Set(
     entries.flatMap((e) => (e.kind === "approval" ? [e.approvalId] : [])),
   );
-  const turns = useMemo(() => groupTurns(entries), [entries]);
+  const turns = useMemo(() => {
+    const awaiting = new Set(
+      permissions?.flatMap((request) =>
+        request.toolCallId && onApprove ? [request.toolCallId] : [],
+      ),
+    );
+    return groupTurns(entries, awaiting, provider);
+  }, [entries, permissions, onApprove, provider]);
   const results = useMemo(
     () => groupResults(turns, fileChanges, terminals),
     [turns, fileChanges, terminals],
@@ -78,10 +81,24 @@ export function MessageStream({
     () => extractTurnNavItems(turns, running, stopped),
     [turns, running, stopped],
   );
-  function renderResults(turnId?: string) {
+  function renderDiff(change: StreamChange, expanded = false) {
+    return (
+      <UnifiedDiffViewer
+        key={change.id}
+        change={change}
+        defaultExpanded={expanded}
+        focusRequest={focus?.id === change.id ? focus.request : undefined}
+        onRollback={onRollback}
+      />
+    );
+  }
+
+  function renderResults(turnId?: string, inlineIds?: ReadonlyMap<string, StreamChange>) {
     const group = results.get(turnId);
     if (!group) return null;
-    const { outputs, changes } = group;
+    const { outputs } = group;
+    const changes = group.changes.filter((change) => !inlineIds?.has(change.id));
+    if (!outputs.length && !changes.length) return null;
     const additions = changes.reduce((sum, change) => sum + change.additions, 0);
     const deletions = changes.reduce((sum, change) => sum + change.deletions, 0);
     return (
@@ -100,14 +117,7 @@ export function MessageStream({
               <span className="font-mono text-status-success">+{additions}</span>
               <span className="font-mono text-status-error">−{deletions}</span>
             </div>
-            {changes.map((change) => (
-              <UnifiedDiffViewer
-                key={change.id}
-                change={change}
-                focusRequest={focus?.id === change.id ? focus.request : undefined}
-                onRollback={onRollback}
-              />
-            ))}
+            {changes.map((change) => renderDiff(change))}
           </section>
         )}
       </div>
@@ -125,30 +135,26 @@ export function MessageStream({
           const latest = index === turns.length - 1;
           const changes = results.get(turn.id)?.changes;
           const live = Boolean(latest && running);
-          const groups = timelineGroups(turn, live || (latest && stopped));
-          const first = turn.groups[0];
-          const plan =
-            first?.type === "entry" && first.entry.kind === "user"
-              ? first.entry.plan
-              : undefined;
-          const lastProcess = [...groups]
-            .reverse()
-            .find((g) => g.type === "process");
-          const answer = turn.groups.find(
-            (g) => g.type === "entry" && g.entry.id === turn.answer,
-          );
+          const groups = timelineGroups(turn, live || (latest && stopped), adapter.preserve);
+          const inline = inlineChanges(groups, changes);
+          const remaining = renderResults(turn.id, inline);
+          const lastProcess = [...groups].reverse().find((g) => g.type === "process");
+          const answer = turn.groups.find((g) => g.type === "entry" && g.entry.id === turn.answer);
           const completedAt =
             answer?.type === "entry" && answer.entry.kind === "assistant"
               ? answer.entry.completedAt
               : undefined;
-          function renderGroup(
-            group: MessageTurn["groups"][number],
-          ): React.ReactNode {
+          function renderGroup(group: MessageTurn["groups"][number]): React.ReactNode {
             if (group.type === "activity")
               return (
                 <Activity
                   key={group.id}
                   steps={group.steps}
+                  adapter={adapter}
+                  inlineDiff={(id) => {
+                    const change = inline.get(id);
+                    return change && renderDiff(change, change.additions + change.deletions <= 16);
+                  }}
                   loadImage={loadImage}
                   terminals={terminals}
                   stopped={latest && stopped}
@@ -158,6 +164,15 @@ export function MessageStream({
               );
             const e = group.entry;
             switch (e.kind) {
+              case "plan":
+                return (
+                  <PlanCard
+                    key={e.id}
+                    title={adapter.planTitle}
+                    entries={e.entries}
+                    running={live}
+                  />
+                );
               case "user":
                 return (
                   <UserMessage
@@ -172,9 +187,7 @@ export function MessageStream({
                 const final = turn.answer === e.id;
                 const progress =
                   !final ||
-                  groups
-                    .slice(groups.indexOf(group) + 1)
-                    .some((g) => g.type === "process");
+                  groups.slice(groups.indexOf(group) + 1).some((g) => g.type === "process");
                 return (
                   <div key={e.id}>
                     <MarkdownContent
@@ -200,27 +213,14 @@ export function MessageStream({
                     inProgress={e.inProgress}
                   />
                 ) : (
-                  <SystemStreamDivider
-                    key={e.id}
-                    kind="guardian"
-                    title={e.title}
-                    meta={e.meta}
-                  />
+                  <SystemStreamDivider key={e.id} kind="guardian" title={e.title} meta={e.meta} />
                 );
               case "media":
                 return <MultimodalMediaBlock key={e.id} items={e.items} />;
               case "approval": {
-                const request = permissions?.find(
-                  (p) => p.approvalId === e.approvalId,
-                );
+                const request = permissions?.find((p) => p.approvalId === e.approvalId);
                 if (request && onApprove && !e.decision)
-                  return (
-                    <Approval
-                      key={e.id}
-                      request={request}
-                      onSelectOption={onApprove}
-                    />
-                  );
+                  return <Approval key={e.id} request={request} onSelectOption={onApprove} />;
                 return (
                   <p key={e.id} className="text-caption text-content-secondary">
                     {e.decision ?? "授权请求已失效"}
@@ -228,21 +228,9 @@ export function MessageStream({
                 );
               }
               case "question":
-                return (
-                  <QuestionFormCard
-                    key={e.id}
-                    request={e.request}
-                    onSubmit={onAnswer}
-                  />
-                );
+                return <QuestionFormCard key={e.id} request={e.request} onSubmit={onAnswer} />;
               case "notice":
-                return (
-                  <StreamNoticeBanner
-                    key={e.id}
-                    notice={e.notice}
-                    onAction={onNotice}
-                  />
-                );
+                return <StreamNoticeBanner key={e.id} notice={e.notice} onAction={onNotice} />;
               case "error":
                 return (
                   <StreamNoticeBanner
@@ -261,13 +249,9 @@ export function MessageStream({
             }
           }
           return (
-            <section
-              key={turn.id}
-              data-turn-id={turn.id}
-              className="min-w-0 shrink-0 scroll-mt-5"
-            >
-              <ol aria-label="对话时间线" className="flex flex-col gap-5">
-                {groups.map((group, i) => {
+            <section key={turn.id} data-turn-id={turn.id} className="min-w-0 shrink-0 scroll-mt-5">
+              <ol aria-label="对话时间线" className="sl-timeline flex min-w-0 flex-col gap-3">
+                {groups.map((group) => {
                   if (group.type === "agents")
                     return (
                       <li key="agents">
@@ -276,63 +260,61 @@ export function MessageStream({
                     );
                   if (group.type === "entry")
                     return (
-                      <Fragment key={group.entry.id}>
-                        <li className="min-w-0">{renderGroup(group)}</li>
-                        {group.entry.kind === "user" &&
-                          !!plan?.length &&
-                          (live || !lastProcess) && (
-                            <li>
-                              <PlanCard entries={plan} running={live} />
-                            </li>
-                          )}
-                      </Fragment>
+                      <li
+                        key={group.entry.id}
+                        data-timeline-step={group.entry.kind === "plan" ? "" : undefined}
+                        className="min-w-0"
+                      >
+                        {renderGroup(group)}
+                      </li>
                     );
-                  const main = group === lastProcess;
-                  const active =
-                    live &&
-                    main &&
-                    !groups
-                      .slice(i + 1)
-                      .some(
-                        (g) =>
-                          g.type === "entry" && g.entry.kind === "assistant",
-                      );
+                  if (!group.folded) {
+                    return (
+                      <li key={group.id} data-timeline-step="" className="min-w-0">
+                        {group.parts.map(renderGroup)}
+                      </li>
+                    );
+                  }
                   return (
                     <li key={group.id} className="min-w-0">
                       <ExecutionProcess
-                        key={live ? "live" : "history"}
+                        adapter={adapter}
                         parts={group.parts}
                         startedAt={turn.createdAt}
-                        completedAt={main ? completedAt : undefined}
-                        running={active}
-                        plan={main && !live ? plan : undefined}
+                        completedAt={group === lastProcess ? completedAt : undefined}
                       >
                         {() => group.parts.map(renderGroup)}
                       </ExecutionProcess>
                     </li>
                   );
                 })}
-                {results.has(turn.id) && (
-                  <li className="min-w-0">{renderResults(turn.id)}</li>
-                )}
+                {remaining && <li className="min-w-0">{remaining}</li>}
               </ol>
-              {latest && stopped && !turn.answer && (
-                <p
-                  role="status"
-                  className="mt-4 text-ui text-content-secondary"
-                >
-                  已停止生成
-                </p>
-              )}
+              {latest &&
+                stopped &&
+                !turn.groups.some(
+                  (g) =>
+                    g.type === "entry" &&
+                    g.entry.kind === "assistant" &&
+                    (g.entry.stopped || g.entry.id === turn.answer),
+                ) && (
+                  <p role="status" className="mt-4 text-ui text-content-secondary">
+                    已停止生成
+                  </p>
+                )}
               {live && (
-                <p
-                  role="status"
-                  className="mt-4 w-fit text-ui text-content-secondary"
-                >
+                <p role="status" className="mt-4 w-fit text-ui text-content-secondary">
                   {permissions?.length ? (
                     "等待审批"
+                  ) : turn.groups.some(
+                      (g) =>
+                        g.type === "entry" &&
+                        g.entry.kind === "question" &&
+                        !g.entry.request.resolution,
+                    ) ? (
+                    "等待回复"
                   ) : (
-                    <Shimmer as="span">模型回复中</Shimmer>
+                    <Shimmer as="span">正在处理</Shimmer>
                   )}
                 </p>
               )}
@@ -342,14 +324,8 @@ export function MessageStream({
         {renderResults()}
         {onApprove &&
           permissions
-            ?.filter((p) => !inline.has(p.approvalId))
-            .map((p) => (
-              <Approval
-                key={p.approvalId}
-                request={p}
-                onSelectOption={onApprove}
-              />
-            ))}
+            ?.filter((p) => !inlineApprovals.has(p.approvalId))
+            .map((p) => <Approval key={p.approvalId} request={p} onSelectOption={onApprove} />)}
       </ConversationStream>
     </ReadingTools>
   );

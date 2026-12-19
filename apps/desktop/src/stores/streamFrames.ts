@@ -31,6 +31,7 @@ export function streamFrames(emit: (event: WorkbenchEvent) => void) {
     }
     if (
       pending && pending.type === event.type &&
+      (pending.type !== "message_delta" || event.type !== "message_delta" || pending.phase === event.phase) &&
       pending.sessionId === event.sessionId && pending.messageId === event.messageId
     ) {
       pending.text += event.text;

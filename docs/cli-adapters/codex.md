@@ -1,5 +1,7 @@
 # OpenAI Codex (`codex-acp`) 流式输出适配规范
 
+> 交互设计参见 [Codex CLI 对话消息流与交互原型清单](codex-message-flow.md)，其中区分了桥接能力与 SoloLab 当前接入范围。
+
 ## 1. 接入链路与协议基线
 
 - **启动方式**：通过官方 ACP 桥接包 `@agentclientprotocol/codex-acp`（可执行命令 `codex-acp`）启动；桥接器在内部拉起并托管本机 `codex app-server`，将 Codex 原生事件流实时翻译为 ACP `stdio` JSON-RPC 2.0 消息。
@@ -88,6 +90,10 @@ Codex 会先解析 `commandActions`，区分**「纯文件查阅/搜索命令」
 - `kind: "execute"`, `title: "<server>: <tool>"`
 - `_meta`: `{ "is_mcp_tool_call": true }`
 - 执行中收到进度通知时推送 `_meta.mcp_output_delta: { data }`；完成时 `rawOutput: { result, error }`。
+
+#### MCP 服务主动提问
+
+本机 codex-acp 2.16.1 的完全访问模式（`agent-full-access`）映射到 `approvalPolicy=never`，实测 MCP 服务直接收到 decline。工作区读写和自动审核均使用 on-request，能转发含字段的 form 请求。正式宿主已验证选项能回传。无需修改全局配置，保留用户选择的权限模式。表单即使关联了 toolCallId，也要保留对应 MCP 调用及其结果。详见[对照实验](timeline.md#mcp-主动提问对照)。
 
 ### 3.6 动态函数工具（`DynamicToolReporter`）
 - `kind: "execute"`, `name: "<namespace><tool>"`, `title: "<tool>"`

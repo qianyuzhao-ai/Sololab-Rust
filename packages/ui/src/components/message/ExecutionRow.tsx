@@ -12,52 +12,42 @@ import {
 
 export function ExecutionRow({
   title,
-  openTitle,
   icon,
   detail,
   status,
-  extraTrigger,
-  afterTrigger,
   children,
 }: {
   title: string;
-  openTitle?: string;
   icon?: ReactNode;
   detail?: ReactNode;
   status?: "running" | "pending" | "error";
-  extraTrigger?: ReactNode;
-  afterTrigger?: ReactNode;
   children?: ReactNode;
 }) {
   const [isOpen, setOpen] = useState(false);
-  const effectiveTitle = isOpen && openTitle !== undefined ? openTitle : title;
   const line = (
-    <TraceLine status={status}>
-      {icon && <TraceIcon>{icon}</TraceIcon>}
-      <TraceTitle title={effectiveTitle}>
-        {effectiveTitle}
+    <TraceLine status={status} className="w-full flex-1">
+      {icon && (
+        <TraceIcon>
+          <span className="relative flex bg-surface-base [&_svg]:size-4">{icon}</span>
+        </TraceIcon>
+      )}
+      <TraceTitle title={title} className="flex-1">
+        {title}
       </TraceTitle>
-      {detail && <TraceDescription>{detail}</TraceDescription>}
+      {detail && (
+        <TraceDescription className="max-w-2/5">
+          <span className="block truncate text-caption">{detail}</span>
+        </TraceDescription>
+      )}
     </TraceLine>
   );
   return (
-    <div className="min-w-0">
+    <div className="min-w-0 py-1.5">
       <Trace>
         {children ? (
           <TraceCollapsible open={isOpen} onOpenChange={setOpen}>
-            {extraTrigger ? (
-              <div className="flex flex-wrap items-center gap-2">
-                <TraceCollapsibleTrigger>{line}</TraceCollapsibleTrigger>
-                {extraTrigger}
-              </div>
-            ) : (
-              <TraceCollapsibleTrigger>{line}</TraceCollapsibleTrigger>
-            )}
-            {afterTrigger}
-            <TraceCollapsibleContent
-              status={status}
-              data-selectable
-            >
+            <TraceCollapsibleTrigger className="w-full">{line}</TraceCollapsibleTrigger>
+            <TraceCollapsibleContent status={status} data-selectable>
               {children}
             </TraceCollapsibleContent>
           </TraceCollapsible>

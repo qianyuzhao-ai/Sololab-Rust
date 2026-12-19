@@ -136,7 +136,20 @@ pub fn parse_elicitation_fields(schema: &Value) -> Vec<ElicitationField> {
         if !is_select_schema(prop) {
             continue;
         }
-        let other_key = format!("{key}_other");
+        // Async Codex forms identify their companion note explicitly.
+        // Preserve the wire key so the reply goes back to the right question.
+        let note_key = format!("{key}_note");
+        let other_key = if properties.get(&note_key).is_some_and(|note| {
+            note.pointer("/_meta/codex/role").and_then(Value::as_str) == Some("user_note")
+                && note
+                    .pointer("/_meta/codex/questionId")
+                    .and_then(Value::as_str)
+                    == Some(key.as_str())
+        }) {
+            note_key
+        } else {
+            format!("{key}_other")
+        };
         if required.contains(other_key.as_str()) {
             continue;
         }

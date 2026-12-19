@@ -116,11 +116,18 @@ export interface ToolCallLocation {
 }
 
 export interface AutoReviewBadgeInfo {
+  decision?: "approved" | "escalated";
   approved: boolean;
   trigger?: string | null;
 }
 
+export type MessagePhase = "commentary" | "partial_answer" | "final_answer";
+
 export interface ToolCallSnapshot {
+  isMcp?: boolean;
+  toolName?: string;
+  outputDelta?: string;
+  exitStatus?: TerminalExitStatus;
   toolCallId: string;
   title?: string | null;
   kind?: string | null;
@@ -321,6 +328,7 @@ export type WorkbenchEvent =
     }
   | {
       type: "message_delta";
+      phase?: MessagePhase;
       sessionId: string;
       messageId?: string | null;
       text: string;

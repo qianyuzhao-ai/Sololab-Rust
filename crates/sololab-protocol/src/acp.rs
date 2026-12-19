@@ -389,6 +389,8 @@ pub enum RequestPermissionOutcome {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RequestPermissionParams {
+    #[serde(default, rename = "_meta", skip_serializing_if = "Option::is_none")]
+    pub meta: Option<Value>,
     pub session_id: String,
     pub tool_call: Value,
     pub options: Vec<PermissionOption>,
@@ -528,7 +530,66 @@ pub struct ToolCallLocation {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct AutoReview {
+    pub approved: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decision: Option<AutoReviewDecision>,
+    #[serde(default)]
+    pub trigger: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AutoReviewDecision {
+    Approved,
+    Escalated,
+}
+
+impl AutoReview {
+    pub fn from_meta(meta: &Value) -> Option<Self> {
+        let review = meta.pointer("/antigravity/autoReview")?;
+        // agy 1.6.1 sends a decision and a structured trigger. An escalation
+        // asks the user to decide, even when the tool later completes.
+        let (decision, approved) = match review.get("decision") {
+            Some(value) => match serde_json::from_value(value.clone()).ok()? {
+                AutoReviewDecision::Approved => (Some(AutoReviewDecision::Approved), true),
+                AutoReviewDecision::Escalated => (Some(AutoReviewDecision::Escalated), false),
+            },
+            None => (None, review.get("approved")?.as_bool()?),
+        };
+        let trigger = &review["trigger"];
+        Some(Self {
+            approved,
+            decision,
+            trigger: trigger
+                .as_str()
+                .or_else(|| trigger["type"].as_str())
+                .map(str::to_owned),
+        })
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MessagePhase {
+    Commentary,
+    PartialAnswer,
+    FinalAnswer,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ToolCallSnapshot {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_delta: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_status: Option<TerminalExitStatus>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_review: Option<AutoReview>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub is_mcp: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_name: Option<String>,
     pub tool_call_id: String,
     #[serde(default)]
     pub title: Option<String>,

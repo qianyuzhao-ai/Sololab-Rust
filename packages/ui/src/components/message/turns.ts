@@ -1,5 +1,7 @@
 import type {
+  AgentProviderId,
   ToolCallSnapshot,
+  MessagePhase,
   PlanEntry,
   PromptAttachment,
   ElicitationQuestionRequest,
@@ -16,8 +18,8 @@ export type TimelineEntry =
       attachments?: (string | { name: string; imageUrl: string })[];
       createdAt: string;
       files?: PromptAttachment[];
-      plan?: PlanEntry[];
     }
+  | { id: string; kind: "plan"; entries: PlanEntry[] }
   | {
       id: string;
       kind: "thought";
@@ -29,6 +31,7 @@ export type TimelineEntry =
   | {
       id: string;
       kind: "assistant";
+      phase?: MessagePhase;
       messageId?: string | null;
       text: string;
       streaming: boolean;
@@ -94,8 +97,19 @@ export type MessageTurn = {
   failed: boolean;
 };
 
+// Codex sends an ordinary call_* text fallback immediately before its async form.
+// Keep it on replay when no interactive request follows, or if it adds any prose.
+function questionEcho(reply: TimelineEntry, next?: TimelineEntry) {
+  if (reply.kind !== "assistant" || !reply.messageId?.startsWith("call_") ||
+      next?.kind !== "question" || next.request.toolCallId) return false;
+  const [field, second] = next.request.fields;
+  if (!field || second || field.label !== next.request.message || !field.options?.length) return false;
+  const options = field.options.filter((item) => item.id !== "None of the above");
+  return reply.text.trim() === [field.label, ...options.map((item) => "- " + item.label)].join("\n");
+}
+
 // Only merge adjacent events. An approval, error or reply is an ordering boundary.
-export function groupTurns(entries: TimelineEntry[]) {
+export function groupTurns(entries: TimelineEntry[], awaiting?: ReadonlySet<string>, provider?: AgentProviderId) {
   const questionToolIds = new Set<string>();
   for (const entry of entries) {
     if (entry.kind === "question" && entry.request?.toolCallId) {
@@ -104,11 +118,14 @@ export function groupTurns(entries: TimelineEntry[]) {
   }
   const turns: MessageTurn[] = [];
   let turn: MessageTurn | undefined;
-  for (const entry of entries) {
+  for (const [index, entry] of entries.entries()) {
+    if (provider === "codex" && questionEcho(entry, entries[index + 1])) continue;
     if (
       entry.kind === "tool" &&
       entry.toolCall.toolCallId &&
-      questionToolIds.has(entry.toolCall.toolCallId)
+      // A server form can refer to a real MCP call with its own result.
+      ((!entry.toolCall.isMcp && questionToolIds.has(entry.toolCall.toolCallId)) ||
+        (entry.toolCall.status === "pending" && awaiting?.has(entry.toolCall.toolCallId)))
     ) {
       continue;
     }
@@ -123,7 +140,9 @@ export function groupTurns(entries: TimelineEntry[]) {
     }
     if (entry.kind === "assistant") {
       if (!entry.text.trim() && !entry.stopped) continue;
-      turn.answer = entry.id;
+      if (entry.phase !== "commentary" && entry.phase !== "partial_answer") {
+        turn.answer = entry.id;
+      }
     }
     if (entry.kind === "error") turn.failed = true;
     if (
@@ -143,7 +162,9 @@ export function groupTurns(entries: TimelineEntry[]) {
 }
 
 // Keep deliverables and unresolved decisions visible even after a reply arrives.
-export function splitTurn(turn: MessageTurn, unfinished = false) {
+type KeepReply = (entry: Extract<TimelineEntry, { kind: "assistant" }>) => boolean;
+
+export function splitTurn(turn: MessageTurn, unfinished = false, preserve?: KeepReply) {
   const process: Group[] = [];
   const answer = turn.groups.find(
     (group) =>
@@ -157,6 +178,8 @@ export function splitTurn(turn: MessageTurn, unfinished = false) {
     answer?.type !== "entry" ||
     answer.entry.kind !== "assistant" ||
     answer.entry.streaming ||
+    turn.groups.slice(turn.groups.indexOf(answer) + 1).some((g) =>
+      g.type === "activity" && g.steps.some((s) => s.kind === "tool")) ||
     answer.entry.stopped ||
     !answer.entry.text.trim()
   ) {
@@ -185,18 +208,18 @@ export function splitTurn(turn: MessageTurn, unfinished = false) {
     }
     const entry = group.entry;
     const historical =
-      (entry.kind === "assistant" && index < answerStart) ||
-      (entry.kind === "approval" && entry.decision);
+      (entry.kind === "assistant" && index < answerStart && !preserve?.(entry)) ||
+      (entry.kind === "approval" && entry.decision) || entry.kind === "plan";
     (historical ? process : visible).push(group);
   }
   return { visible, process };
 }
 
-type ProcessGroup = { type: "process"; id: string; parts: Group[] };
+type ProcessGroup = { type: "process"; folded: boolean; id: string; parts: Group[] };
 
 // Preserve boundaries such as media, notices and pending decisions in source order.
-export function timelineGroups(turn: MessageTurn, unfinished = false) {
-  const folded = new Set(splitTurn(turn, unfinished).process);
+export function timelineGroups(turn: MessageTurn, unfinished = false, preserve?: KeepReply) {
+  const folded = new Set(splitTurn(turn, unfinished, preserve).process);
   const agents = new Map<string, SubagentProgressInfo>();
   const result: (
     | ProcessGroup
@@ -226,6 +249,7 @@ export function timelineGroups(turn: MessageTurn, unfinished = false) {
     else
       result.push({
         type: "process",
+        folded: folded.has(group),
         id: part.type === "activity" ? part.id : part.entry.id,
         parts: [part],
       });

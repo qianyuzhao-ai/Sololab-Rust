@@ -155,6 +155,7 @@ mod tests {
                 .handle_permission_request(
                     "sess-1",
                     RequestPermissionParams {
+                        meta: Some(json!({"antigravity":{"autoReview":{"approved":false,"trigger":"outside"}}})),
                         session_id: "acp-1".into(),
                         tool_call: json!({
                             "toolCallId": "tc-1",
@@ -172,6 +173,9 @@ mod tests {
         let approval_id = match ev {
             WorkbenchEvent::PermissionRequested { request, .. } => {
                 assert_eq!(request.title, "Run cargo test");
+                let review = request.auto_review.unwrap();
+                assert!(!review.approved);
+                assert_eq!(review.trigger.as_deref(), Some("outside"));
                 request.approval_id
             }
             other => panic!("Expected PermissionRequested, got {other:?}"),
@@ -199,6 +203,7 @@ mod tests {
             .handle_permission_request(
                 "sess-1",
                 RequestPermissionParams {
+                    meta: None,
                     session_id: "acp-1".into(),
                     tool_call: json!({ "title": "Run cargo check", "kind": "execute" }),
                     options: options.clone(),
@@ -213,6 +218,44 @@ mod tests {
             }
         );
 
+        // The same wire kind also covers two calls that must not inherit
+        // remembered shell approval: a sandbox escalation and an MCP tool.
+        for (name, expected_kind) in [("run_command", "execute"), ("call_mcp_tool", "mcp")] {
+            let meta = (name == "run_command").then(|| {
+                json!({"antigravity":{"autoReview":{
+                    "decision":"escalated", "mode":"auto", "trigger":{"type":"default_fallback"}
+                }}})
+            });
+            let params = RequestPermissionParams {
+                session_id: "acp-1".into(),
+                meta,
+                tool_call: json!({"toolCallId":"tc-2", "name":name, "kind":"execute"}),
+                options: options.clone(),
+            };
+            let pending = broker.handle_permission_request("sess-1", params, &tx);
+            tokio::pin!(pending);
+            let request = loop {
+                tokio::select! {
+                    result = &mut pending => panic!("unexpected automatic decision: {result:?}"),
+                    ev = rx.recv() => if let WorkbenchEvent::PermissionRequested{request,..} = ev.unwrap() {
+                        break request;
+                    }
+                }
+            };
+            assert_eq!(request.kind.as_deref(), Some(expected_kind));
+            if name == "run_command" {
+                let review = request.auto_review.unwrap();
+                assert_eq!(
+                    review.decision,
+                    Some(sololab_protocol::AutoReviewDecision::Escalated)
+                );
+                assert!(!review.approved);
+                assert_eq!(review.trigger.as_deref(), Some("default_fallback"));
+            }
+            broker.resolve(&request.approval_id, RequestPermissionOutcome::Cancelled);
+            assert_eq!(pending.await.outcome, RequestPermissionOutcome::Cancelled);
+        }
+
         // 3. Request of a different kind (`edit`) suspends, and `cancel_session` resolves with `Cancelled`
         let broker_cancel = Arc::clone(&broker);
         let tx_cancel = tx.clone();
@@ -221,6 +264,7 @@ mod tests {
                 .handle_permission_request(
                     "sess-1",
                     RequestPermissionParams {
+                        meta: None,
                         session_id: "acp-1".into(),
                         tool_call: json!({ "title": "Edit Cargo.toml", "kind": "edit" }),
                         options,
@@ -556,6 +600,155 @@ mod tests {
     }
 
     #[test]
+    fn preserves_optional_timeline_metadata_without_inventing_decisions() {
+        let normalize = |update| {
+            let events = normalize_session_update("s1", &json!({"update": update}), None);
+            serde_json::to_value(&events[0]).unwrap()
+        };
+        let msg = normalize(json!({"sessionUpdate":"agent_message_chunk",
+            "_meta":{"codex":{"phase":"partial_answer"}}, "content":{"type":"text","text":"part"}}));
+        assert_eq!(msg["phase"], "partial_answer");
+        let tool =
+            |meta| normalize(json!({"sessionUpdate":"tool_call", "toolCallId":"t", "_meta":meta}));
+        assert_eq!(
+            tool(json!({"is_mcp_tool_call":true}))["toolCall"]["isMcp"],
+            true
+        );
+        let review =
+            json!({"decision":"escalated","mode":"auto","trigger":{"type":"default_fallback"}});
+        assert_eq!(
+            tool(json!({"antigravity":{"autoReview":review}}))["toolCall"]["autoReview"],
+            json!({"approved":false,"decision":"escalated","trigger":"default_fallback"})
+        );
+        assert!(
+            tool(json!({"antigravity":{"autoReview":{"decision":"unknown","approved":true}}}))
+                ["toolCall"]
+                .get("autoReview")
+                .is_none()
+        );
+        let review = json!({"approved":false,"trigger":"outside workspace"});
+        assert_eq!(
+            tool(json!({"antigravity":{"autoReview":review}}))["toolCall"]["autoReview"],
+            review
+        );
+        assert!(
+            tool(json!({"antigravity":{"autoReview":{"approved":"yes"}}}))["toolCall"]
+                .get("autoReview")
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn provider_tool_results_and_reviews_survive_sparse_updates() {
+        use sololab_protocol::AgentProviderId::{Agy, Codex};
+        let tool = |provider, update| {
+            let events = crate::session::normalize_provider_update(
+                Some(&provider),
+                "s",
+                &json!({"update":update}),
+                None,
+            );
+            serde_json::to_value(&events[0]).unwrap()["toolCall"].clone()
+        };
+        let mut end = json!({"sessionUpdate":"tool_call_update","toolCallId":"exec-1",
+            "rawOutput":{"result":{"content":[{"type":"text","text":"probe"}],"structuredContent":{"value":1}},"error":null}});
+        assert_eq!(tool(Codex, end.clone())["textOutput"], "probe");
+        assert!(tool(Agy, end.clone())["textOutput"].is_null());
+        end["content"] = json!([{"type":"content","content":{"type":"text","text":"canonical"}}]);
+        assert_eq!(tool(Codex, end)["textOutput"], "canonical");
+        let start = json!({"sessionUpdate":"tool_call","toolCallId":"call_1","kind":"execute","name":"call_mcp_tool"});
+        assert_eq!(tool(Agy, start.clone())["isMcp"], true);
+        assert!(tool(Codex, start)["isMcp"].is_null());
+        for (status, decision) in [
+            ("approved", json!(true)),
+            ("denied", json!(false)),
+            ("timedOut", Value::Null),
+        ] {
+            let review = json!({"sessionUpdate":"tool_call_update","toolCallId":"guardian_assessment:1",
+                "status":"completed","rawOutput":{"review":{"status":status}}});
+            assert_eq!(
+                tool(Codex, review.clone())["autoReview"]["approved"],
+                decision
+            );
+            assert!(tool(Agy, review)["autoReview"].is_null());
+        }
+    }
+
+    #[test]
+    fn pairs_only_explicit_codex_question_notes() {
+        let mut schema = json!({"properties":{
+            "question_0":{"type":"string","title":"选择","oneOf":[{"const":"猫","title":"猫"}]},
+            "question_0_note":{"type":"string","_meta":{"codex":{"role":"user_note","questionId":"question_0"}}}
+        }});
+        let fields = parse_elicitation_fields(&schema);
+        assert_eq!(fields.len(), 1);
+        assert_eq!(fields[0].other_key.as_deref(), Some("question_0_note"));
+        schema["properties"]["question_0_note"]["_meta"] = Value::Null;
+        assert_eq!(parse_elicitation_fields(&schema).len(), 2);
+    }
+
+    #[test]
+    fn session_provider_scopes_step_tools_and_terminal_extensions() {
+        use sololab_protocol::AgentProviderId::{Agy, Codex};
+        let normalize = |provider, update| {
+            crate::session::normalize_provider_update(
+                Some(&provider),
+                "s",
+                &json!({"update":update}),
+                None,
+            )
+        };
+        let steps = json!({"sessionUpdate":"tool_call", "toolCallId":"a", "name":"update_steps",
+            "rawInput":{"steps":[{"title":"check","status":"pending"}]}});
+        assert!(matches!(
+            normalize(Agy, steps.clone())[0],
+            WorkbenchEvent::PlanUpdated { .. }
+        ));
+        assert!(matches!(
+            normalize(Codex, steps)[0],
+            WorkbenchEvent::ToolCallUpdated { .. }
+        ));
+        let update = json!({"sessionUpdate":"tool_call_update","toolCallId":"t","_meta":{
+            "terminal_output_delta":{"data":"last line"}, "terminal_exit":{"exit_code":2}
+        }});
+        let event = serde_json::to_value(&normalize(Codex, update.clone())[0]).unwrap();
+        assert_eq!(event["toolCall"]["outputDelta"], "last line");
+        assert_eq!(event["toolCall"]["exitStatus"]["exitCode"], 2);
+        let event = serde_json::to_value(&normalize(Agy, update)[0]).unwrap();
+        assert!(event["toolCall"].get("outputDelta").is_none());
+    }
+
+    #[test]
+    fn agy_run_command_keeps_process_failure_separate_from_rpc_success() {
+        use sololab_protocol::AgentProviderId;
+        let mut payload = json!({"update":{
+            "sessionUpdate":"tool_call_update","toolCallId":"call_1","name":"run_command",
+            "kind":"execute","status":"completed","rawInput":{"CommandLine":"node test.mjs"},
+            "rawOutput":{"exit_code":1,"output":"failure"},
+            "content":[{"type":"content","content":{"type":"text","text":"failure"}}]
+        }});
+        let snapshot = |params: &Value| {
+            let events = crate::session::normalize_provider_update(
+                Some(&AgentProviderId::Agy),
+                "s",
+                params,
+                None,
+            );
+            serde_json::to_value(&events[0]).unwrap()["toolCall"].clone()
+        };
+        let failed = snapshot(&payload);
+        assert_eq!(failed["exitStatus"]["exitCode"], 1);
+        assert_eq!(failed["textOutput"], "failure");
+        payload["update"]["content"] = json!([]);
+        payload["update"]["rawOutput"] = json!({"exit_code":0,"output":"pass"});
+        let passed = snapshot(&payload);
+        assert_eq!(passed["exitStatus"]["exitCode"], 0);
+        assert_eq!(passed["textOutput"], "pass");
+        payload["update"]["name"] = json!("some_mcp_tool");
+        assert!(snapshot(&payload).get("exitStatus").is_none());
+    }
+
+    #[test]
     fn forwards_context_usage_and_optional_provider_details() {
         let normalize = |update| normalize_session_update("s1", &json!({"update": update}), None);
         let events = normalize(json!({
@@ -745,6 +938,17 @@ mod tests {
             "status": "pending"
         }));
         assert!(partial.is_empty());
+
+        let failed = normalize(json!({
+            "sessionUpdate":"tool_call_update", "toolCallId":"call_steps_3",
+            "name":"update_steps", "status":"failed", "rawOutput":"invalid step",
+            "rawInput":{"steps":[{"title":"Not applied","status":"done"}]}
+        }));
+        assert!(matches!(
+            failed.as_slice(),
+            [WorkbenchEvent::ToolCallUpdated { tool_call, .. }]
+                if tool_call.text_output.as_deref() == Some("invalid step")
+        ));
 
         // 4. `plan_update` and `plan_removed`
         let updated = normalize(json!({

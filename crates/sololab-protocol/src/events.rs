@@ -31,6 +31,8 @@ pub struct FileChangeRecord {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PendingPermissionRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_review: Option<crate::AutoReview>,
     pub approval_id: String,
     pub session_id: String,
     pub tool_call_id: Option<String>,
@@ -132,6 +134,8 @@ pub enum WorkbenchEvent {
     },
     #[serde(rename_all = "camelCase")]
     MessageDelta {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        phase: Option<crate::MessagePhase>,
         session_id: String,
         message_id: Option<String>,
         text: String,

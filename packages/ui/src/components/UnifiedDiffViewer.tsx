@@ -8,6 +8,7 @@ import { Button } from "../ui/button";
 
 export interface UnifiedDiffViewerProps {
   change: StreamChange;
+  defaultExpanded?: boolean;
   focusRequest?: number;
   onRollback?: (sessionId: string, changeId: string) => void;
 }
@@ -59,10 +60,11 @@ function parseUnifiedDiff(diff: string): DiffLineRow[] {
 
 export function UnifiedDiffViewer({
   change,
+  defaultExpanded = false,
   focusRequest,
   onRollback,
 }: UnifiedDiffViewerProps) {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(defaultExpanded);
   const trigger = useRef<HTMLButtonElement>(null);
   const contentId = useId();
   const { rollback } = change;

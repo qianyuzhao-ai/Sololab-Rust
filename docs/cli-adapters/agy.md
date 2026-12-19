@@ -1,5 +1,7 @@
 # Antigravity (`agy`) 流式输出适配规范
 
+面向桌面端交互设计，请先看 [agy 对话消息流与交互原型清单](agy-message-flow.md)，其中区分了协议能力、当前接入情况和原型建议。
+
 ## 1. 接入链路与协议基线
 
 - **启动方式**：`agy acp`（原生内置 `Antigravity ACP Server`，Go 实现，零外部桥接器依赖）
@@ -80,23 +82,31 @@
 ## 4. `agy` 专属扩展字段（`_meta.antigravity`）
 
 ### 4.1 自动安全审查元数据：`autoReview`
-在 `auto` 模式或 `accept-edits` 模式下，`agy acp` 会在 `tool_call` 通知以及 `session/request_permission` 请求的 `_meta.antigravity.autoReview` 中附带自动审查结论：
+[官方执行模式说明](https://antigravity.google/docs/cli/modes/)将沙盒内执行和沙盒外安全评估分开。1.6.1 实测中，普通命令、文件编辑和一次成功的沙盒外 node 测试均未返回审查元数据。不能从成功状态推断审查结论。
+
+本地回环地址在沙盒内连接失败。通过 `run_command` 正常申请沙盒外运行后，`tool_call_update` 的 pending 帧和 `session/request_permission` 的请求参数都带有以下元数据。
 
 ```json
 {
   "_meta": {
     "antigravity": {
       "autoReview": {
-        "approved": false,
-        "trigger": "..."
+        "decision": "escalated",
+        "mode": "auto",
+        "trigger": { "type": "default_fallback" }
       }
     }
   }
 }
 ```
-- **主对话区渲染价值**：
-  - 当 `approved: true`（出现在 `tool_call` 上）：工具卡片可展示轻量 `Auto-approved` 标记，让用户知晓该文件修改或沙盒内命令已由自动安全策略放行。
-  - 当 `approved: false` 并升级为 `session/request_permission` 时：内联权限审批卡片可高亮展示 `trigger`（升级触发原因，例如命令试图脱离沙盒目录或访问外部网络），帮助用户快速做出审批判断。
+
+- `escalated` 表示转人工确认。默认回退没有提供具体风险原因。沙盒外请求由 `rawInput.BypassSandbox` 单独标明。
+- 宿主兼容旧的布尔 approved 和字符串 trigger。前端保留 pending 时的审查信息，后续的运行、完成帧可不再携带该字段。未识别的 decision 不作为批准依据。
+- 普通命令的同类授权记忆不复用于转人工请求或 MCP 调用。MCP 的工具执行审批和工具内部的表单是两次独立交互。
+
+### MCP 服务主动提问
+
+使用同一 stdio 服务分别连接独立 ACP 客户端和 SoloLab。agy 在 MCP 初始化中声明了 form 和 url 能力，但 1.6.1 在 default 模式允许一次工具执行后以及 auto 模式下，均直接向 MCP 服务回复 cancel。没有向 ACP 客户端发出对应的 elicitation/create。内置 ask_question 的表单可以正常提交。详情见[对照实验](timeline.md#mcp-主动提问对照)。
 
 ### 4.2 单轮 Token 消耗明细：`turnUsage`
 在 `usage_update` 通知中，除顶层标准字段 `used` 与 `size` 外，`agy acp` 还会在 `_meta.antigravity.turnUsage` 中附带本轮推理的精细 Token 构成：

@@ -1,5 +1,9 @@
 import {
   Brain,
+  Users,
+  Plug,
+  Search,
+  ShieldCheck,
   CircleHelp,
   FileCode2,
   FileSearch,
@@ -12,12 +16,17 @@ import { CommitFiles } from "../../ai-elements/commit";
 import { FileEditJumpCard } from "../FileEditJumpCard";
 import { ExecutionRow } from "./ExecutionRow";
 import { TerminalStreamCard } from "../TerminalStreamCard";
-import { findChange, isEditKind, terminalForTool, type StreamChange, type TerminalLiveOutput } from "./results";
+import {
+  findChange,
+  isEditKind,
+  terminalForTool,
+  type StreamChange,
+  type TerminalLiveOutput,
+} from "./results";
 import {
   parseAskQuestionTool,
   stepAction,
   stepState,
-  summarizeThought,
   formatDuration,
   stateLabels,
   type ParsedAskQuestionItem,
@@ -25,12 +34,16 @@ import {
 import { TextActions } from "./TextActions";
 import { ImagePreview } from "./MessageImage";
 import { toolImages } from "./toolImages";
+import { activityRuns, commandInput, replacementInput, reviewReason, type TimelineAdapter } from "./adapters";
+import type { ReactNode } from "react";
 import type { ExecutionStep } from "./turns";
 
 type ActivityStep = Exclude<ExecutionStep, { kind: "subagent" }>;
 
 interface ActivityProps {
   steps: ExecutionStep[];
+  adapter: TimelineAdapter;
+  inlineDiff?: (id: string) => ReactNode;
   loadImage?: (path: string) => Promise<Blob>;
   stopped?: boolean;
   terminals?: Record<string, TerminalLiveOutput>;
@@ -90,18 +103,14 @@ function AskQuestionDetail({ items }: { items: ParsedAskQuestionItem[] }) {
             {items.length > 1 ? `${idx + 1}. ` : ""}
             {item.question}
             {item.multiSelect && (
-              <span className="ml-1.5 text-caption font-normal text-content-secondary">
-                多选
-              </span>
+              <span className="ml-1.5 text-caption font-normal text-content-secondary">多选</span>
             )}
           </p>
           {item.options.length > 0 && (
             <ul className="mt-1.5 flex flex-col gap-1 text-caption text-content-secondary">
               {item.options.map((opt, optIdx) => (
                 <li key={optIdx} className="flex items-start gap-1.5">
-                  <span className="shrink-0 tabular-nums text-content-tertiary">
-                    {optIdx + 1}.
-                  </span>
+                  <span className="shrink-0 tabular-nums text-content-tertiary">{optIdx + 1}.</span>
                   <span className="min-w-0 wrap-anywhere">
                     {opt.label}
                     {opt.recommended && (
@@ -128,11 +137,7 @@ function StepDetail({
   step: ActivityStep;
 }) {
   if (step.kind === "thought")
-    return (
-      <MessageResponse isAnimating={step.streaming}>
-        {step.text}
-      </MessageResponse>
-    );
+    return <MessageResponse isAnimating={step.streaming}>{step.text}</MessageResponse>;
   const tool = step.toolCall;
   const askedQuestions = parseAskQuestionTool(tool);
   if (askedQuestions) {
@@ -144,9 +149,7 @@ function StepDetail({
     );
   }
   const input =
-    typeof tool.rawInput === "string"
-      ? tool.rawInput
-      : JSON.stringify(tool.rawInput, null, 2);
+    typeof tool.rawInput === "string" ? tool.rawInput : JSON.stringify(tool.rawInput, null, 2);
   const files = [...new Set(tool.locations.map((location) => location.path))];
   return (
     <>
@@ -174,17 +177,42 @@ function StepDetail({
           </p>
         ))
       )}
+      {tool.autoReview?.trigger && <p className="wrap-anywhere">{reviewReason(tool.autoReview)}</p>}
       {input && <Output title="参数" text={input} />}
       {tool.textOutput && <Output title="结果" text={tool.textOutput} />}
     </>
   );
 }
 
-export function Activity({
-  steps,
-  stopped,
-  ...callbacks
-}: ActivityProps) {
+export function Activity(props: ActivityProps) {
+  const runs = activityRuns(props.steps, props.adapter);
+  return (
+    <div className="relative flex min-w-0 flex-col gap-1 before:absolute before:inset-y-4 before:left-2 before:border-l before:border-line-subtle">
+      {runs.map((run) => {
+        const searches = run.filter(
+          (s) => s.kind === "tool" && s.toolCall.kind === "search",
+        ).length;
+        const reads = run.length - searches;
+        const title = [searches && `搜索 ${searches} 次`, reads && `读取 ${reads} 次`]
+          .filter(Boolean)
+          .join("，");
+        return (
+          <div key={run[0].id} className="relative min-w-0">
+            {run.length === 1 ? (
+              <ActivityRows {...props} steps={run} />
+            ) : (
+              <ExecutionRow icon={<Search />} title={title}>
+                <ActivityRows {...props} steps={run} />
+              </ExecutionRow>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function ActivityRows({ steps, stopped, adapter, inlineDiff, ...callbacks }: ActivityProps) {
   return (
     <>
       {steps.map((step) => {
@@ -193,82 +221,101 @@ export function Activity({
         const active = state === "active" || state === "pending";
         const tool = step.kind === "tool" ? step.toolCall : undefined;
         const terminal = tool && terminalForTool(tool, callbacks.terminals);
-        if (tool && (tool.kind === "execute" || terminal)) {
+        const type = tool && adapter.classify(tool);
+        const review = tool && adapter.review(tool);
+        const command = tool && commandInput(tool.rawInput);
+        const askedQuestions = tool ? parseAskQuestionTool(tool) : null;
+        if (tool && !askedQuestions && (type === "command" || terminal)) {
           return (
             <TerminalStreamCard
               key={step.id}
               tool={tool}
+              commandInput={command}
+              review={review}
               terminal={terminal}
               stopped={active && stopped}
             />
           );
         }
         const images = tool ? toolImages(tool) : [];
-        const askedQuestions = tool ? parseAskQuestionTool(tool) : null;
-        const Icon = images.length
-          ? Image
-          : askedQuestions
-            ? CircleHelp
-            : stepIcon(step);
+        const icons = { review: ShieldCheck, web: Globe, mcp: Plug, subagent: Users };
+        const Icon = type && type !== "command" && type !== "tool"
+          ? icons[type]
+          : images.length ? Image : askedQuestions ? CircleHelp : stepIcon(step);
         const title =
           step.kind === "thought"
-            ? ["思考过程", summarizeThought(step.text)]
-                .filter(Boolean)
-                .join(" · ")
-            : askedQuestions
-              ? askedQuestions.length > 1
-                ? `向你提问（${askedQuestions.length} 题）`
-                : "向你提问"
-              : tool?.title || stepAction(step);
-        const detail =
-          active && stopped
-            ? "已停止"
-            : state === "failed" || state === "pending" || state === "cancelled"
-              ? stateLabels[state]
-              : step.kind === "thought" && step.durationSeconds != null
-                ? formatDuration(step.durationSeconds * 1000)
-                : tool?.locations.length === 1
-                  ? tool.locations[0].path.split("/").pop()
-                  : tool?.locations.length
-                    ? `${tool.locations.length} 个位置`
-                    : undefined;
-        const status = state === "failed"
-          ? "error"
-          : active && !stopped
-            ? state === "pending" ? "pending" : "running"
-            : undefined;
+            ? "思考摘要"
+            : type === "review"
+              ? "自动安全审查"
+              : askedQuestions
+                ? askedQuestions.length > 1
+                  ? `向你提问（${askedQuestions.length} 题）`
+                  : "向你提问"
+                : (tool && adapter.toolTitle(tool)) || stepAction(step);
+        let detail: string | undefined;
+        if (active && stopped) detail = "已停止";
+        else if (active || state === "failed" || state === "cancelled") detail = stateLabels[state];
+        else if (step.kind === "thought" && step.durationSeconds != null) {
+          detail = formatDuration(step.durationSeconds * 1000);
+        } else if (tool?.locations.length === 1) {
+          const name = tool.locations[0].path.split("/").pop();
+          if (name && !title.includes(name)) detail = name;
+        } else if (tool?.locations.length) detail = `${tool.locations.length} 个位置`;
+        const status =
+          state === "failed"
+            ? "error"
+            : active && !stopped
+              ? state === "pending"
+                ? "pending"
+                : "running"
+              : undefined;
         const hasDetail =
           !tool ||
           tool.locations.length ||
           images.length ||
           tool.rawInput != null ||
-          tool.textOutput;
+          tool.textOutput ||
+          tool.autoReview?.trigger;
+        const diff = tool?.fileChangeId && inlineDiff?.(tool.fileChangeId);
+        if (
+          diff &&
+          !tool?.textOutput &&
+          (!tool?.rawInput || replacementInput(tool.rawInput)) &&
+          !images.length &&
+          !review
+        ) {
+          return (
+            <div key={step.id} className="relative">
+              {diff}
+            </div>
+          );
+        }
         return (
-          <ExecutionRow
-            key={step.id}
-            icon={<Icon />}
-            title={title}
-            detail={detail}
-            status={status}
-          >
-            {hasDetail ? (
-              <>
-                <StepDetail step={step} changes={callbacks.changes} onJump={callbacks.onJump} />
-                {images.map((src, index) => (
-                  <ImagePreview
-                    key={index}
-                    src={src}
-                    alt={
-                      src.startsWith("data:")
-                        ? "工具输出的图片"
-                        : src.split("/").pop() || "图片"
-                    }
-                    loadImage={callbacks.loadImage}
-                  />
-                ))}
-              </>
-            ) : null}
-          </ExecutionRow>
+          <div key={step.id}>
+            <ExecutionRow
+              icon={<Icon />}
+              title={title}
+              detail={[review, detail].filter(Boolean).join(" · ")}
+              status={status}
+            >
+              {hasDetail ? (
+                <>
+                  <StepDetail step={step} changes={callbacks.changes} onJump={callbacks.onJump} />
+                  {images.map((src, index) => (
+                    <ImagePreview
+                      key={index}
+                      src={src}
+                      alt={
+                        src.startsWith("data:") ? "工具输出的图片" : src.split("/").pop() || "图片"
+                      }
+                      loadImage={callbacks.loadImage}
+                    />
+                  ))}
+                </>
+              ) : null}
+            </ExecutionRow>
+            {diff && <div className="ml-6">{diff}</div>}
+          </div>
         );
       })}
     </>

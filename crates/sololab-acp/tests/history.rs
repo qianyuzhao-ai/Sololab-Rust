@@ -198,3 +198,43 @@ async fn live_sessions_register_mcp_and_release_the_server_on_close() {
         assert!(weak.upgrade().is_none());
     }
 }
+
+#[tokio::test]
+async fn replay_keeps_agent_diff_without_registering_a_rollback_snapshot() {
+    let mut config = transport();
+    config.args[1] = r#"
+    IFS= read -r line
+    echo '{"jsonrpc":"2.0","id":1,"result":{}}'
+    IFS= read -r line
+    echo '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"tool_call","toolCallId":"edit","kind":"edit","status":"completed","content":[{"type":"diff","path":"list.mjs","oldText":"old","newText":"new"}]}}}'
+    echo '{"jsonrpc":"2.0","id":2,"result":{}}'
+    IFS= read -r line
+    "#.into();
+    let manager = AcpSessionManager::default();
+    let (summary, history) = manager
+        .load_session(
+            StartSessionRequest {
+                workbench_session_id: None,
+                provider: AgentProviderId::Codex,
+                transport: config,
+                workspace_root: "/tmp".into(),
+                auto_approve: false,
+            },
+            "s".into(),
+        )
+        .await
+        .unwrap();
+    let WorkbenchEvent::FileDiffRecorded { change, .. } = &history[0] else {
+        panic!("missing replay diff");
+    };
+    assert_eq!(
+        change.source,
+        sololab_protocol::FileChangeSource::AgentToolDiff
+    );
+    assert_eq!(change.additions, 1);
+    assert!(manager
+        .rollback_file_change(&summary.session_id, &change.id)
+        .await
+        .is_err());
+    manager.close_session(&summary.session_id).await;
+}

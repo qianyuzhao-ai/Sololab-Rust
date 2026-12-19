@@ -58,3 +58,13 @@ test("fallback delivers text when frames pause and disposal clears both callback
   dispose();
   assert.equal(scheduled.size, 0);
 });
+
+test("phase changes remain separate even without message IDs", t => {
+  const { push, output } = setup(t);
+  const events = ["commentary", "partial_answer", "final_answer"].map(phase => ({
+    ...delta, messageId: undefined, phase,
+  }));
+  events.push({ type: "turn_completed", sessionId: "s" });
+  events.forEach(push);
+  assert.deepEqual(output, events);
+});

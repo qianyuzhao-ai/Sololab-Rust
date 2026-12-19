@@ -65,6 +65,7 @@ test("only successful live executions in the foreground can request a probe", ()
   for (const event of [
     tool("ls", { title: open }), tool(open, { kind: "read" }),
     tool(open, { status: "failed" }), tool(open, { status: "pending" }),
+    tool(open, { exitStatus: { exitCode: 1 } }), tool(open, { exitStatus: { signal: "SIGINT" } }),
     tool(open, { terminalId: "term" }), { ...tool(open), sessionId: "b" },
     terminal(open, { exitCode: 1 }), terminal(open, { signal: "SIGTERM" }),
   ]) assert.equal(send(event).browserProbe, undefined);

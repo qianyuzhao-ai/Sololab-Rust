@@ -1,5 +1,5 @@
 import type { FileChangeRecord, TerminalExitStatus, ToolCallSnapshot } from "@sololab/shared-types";
-import type { MessageTurn, TimelineEntry } from "./turns";
+import type { MessageTurn, TimelineEntry, timelineGroups } from "./turns";
 
 export type StreamChange = FileChangeRecord & {
   turnId?: string;
@@ -91,6 +91,32 @@ export function groupResults(
     if (!linked.has(output.terminalId)) forTurn(output.turnId).outputs.push(output);
   }
   return results;
+}
+
+// Only move a snapshot out of the turn summary when its edit is visible
+// and unambiguous. A collapsed process must never hide the diff jump target.
+export function inlineChanges(
+  groups: ReturnType<typeof timelineGroups>,
+  changes: StreamChange[] = [],
+) {
+  const inline = new Map<string, StreamChange>();
+  if (!changes.length) return inline;
+  const byId = new Map(changes.map((change) => [change.id, change]));
+  for (const group of groups) {
+    if (group.type !== "process" || group.folded) continue;
+    for (const part of group.parts) {
+      if (part.type !== "activity") continue;
+      for (const step of part.steps) {
+        if (step.kind !== "tool") continue;
+        const tool = step.toolCall;
+        if (!isEditKind(tool.kind) || tool.status !== "completed" ||
+          !tool.fileChangeId || tool.locations.length !== 1 || tool.terminalId) continue;
+        const change = byId.get(tool.fileChangeId);
+        if (change) inline.set(change.id, change);
+      }
+    }
+  }
+  return inline;
 }
 
 function filePath(value: string) {
