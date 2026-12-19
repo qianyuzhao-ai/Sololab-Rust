@@ -1,0 +1,6 @@
+CREATE TABLE memories(id TEXT PRIMARY KEY, body TEXT NOT NULL);
+CREATE TABLE revisions(id TEXT NOT NULL, revision INTEGER NOT NULL, body TEXT NOT NULL, PRIMARY KEY(id,revision));
+CREATE TABLE suggestions(id TEXT PRIMARY KEY, body TEXT NOT NULL, author TEXT NOT NULL, forget INTEGER NOT NULL);
+CREATE TABLE preferences(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE requests(id TEXT PRIMARY KEY, fingerprint BLOB NOT NULL, result TEXT NOT NULL);
+PRAGMA user_version=1;

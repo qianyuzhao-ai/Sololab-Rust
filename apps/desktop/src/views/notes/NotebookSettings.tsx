@@ -2,12 +2,9 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ArrowUpRight, Keyboard } from "lucide-react";
 import { Button, Kbd, SegmentedControl, SettingRow, SettingsGroup, Switch } from "@sololab/ui";
 import { isTauriRuntime } from "../../bridge/tauriBridge";
-import { memoryModeHelp, MemoryModePicker, MemorySuggestions } from "./MemoryControls";
-import { pageName } from "./model";
 import type { NotesStore } from "./store";
 
 interface Props {
-  section: "notes" | "memory";
   store: NotesStore;
   captureKeys: string;
   onOpenNotebook: () => void;
@@ -20,7 +17,7 @@ const startPages = [
   ["today", "今日笔记"],
 ] as const;
 
-export function NotebookSettings({ section, store, captureKeys, onOpenNotebook, onOpenShortcuts }: Props) {
+export function NotebookSettings({ store, captureKeys, onOpenNotebook, onOpenShortcuts }: Props) {
   const index = useSyncExternalStore(store.subscribe, store.index);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -59,58 +56,6 @@ export function NotebookSettings({ section, store, captureKeys, onOpenNotebook, 
   );
   if (!index) return failure || <p role="status" className="text-content-secondary">正在读取笔记设置…</p>;
 
-  if (section === "memory") {
-    const root = index.pages.find(page => page.id === "memory");
-    const manual = index.memoryMode === "manual";
-    return (
-      <div className="space-y-5">
-        <SettingsGroup>
-          <SettingRow label="自动召回" htmlFor="memory-recall"
-            description="随消息向当前 Agent 提供最多 4 页相关记忆的摘录，优先使用记忆首页和带「常驻」标签的页面。">
-            <Switch id="memory-recall" checked={index.recallMemory} aria-busy={busy}
-              onChange={e => {
-                const value = e.currentTarget.checked;
-                void perform(() => store.setPreference({ key: "recallMemory", value }));
-              }} />
-          </SettingRow>
-          <SettingRow label="记忆写入模式" description={memoryModeHelp[index.memoryMode]}>
-            <MemoryModePicker value={index.memoryMode} busy={busy}
-              onChange={mode => void perform(() => store.setMemoryMode(mode))} />
-          </SettingRow>
-          <SettingRow label="自动提炼" htmlFor="memory-extract"
-            description={manual ? "手动模式下不提炼记忆。" : "回复完成后，在本机从「请记住」「我习惯」等表述中提取长期偏好，按写入模式处理。"}>
-            <Switch id="memory-extract" checked={!manual && index.extractMemory} disabled={manual} aria-busy={busy}
-              onChange={e => {
-                const value = e.currentTarget.checked;
-                void perform(() => store.setPreference({ key: "extractMemory", value }));
-              }} />
-          </SettingRow>
-        </SettingsGroup>
-        <SettingsGroup>
-          <SettingRow label="记忆页面"
-            description={`设置适用于「${root ? pageName(root) : "Agent 记忆"}」及其子页面。普通笔记不受影响。`}>
-            <Button variant="outline" size="sm" disabled={busy} onClick={() => void perform(async () => {
-              await store.open("memory");
-              onOpenNotebook();
-            })}>
-              打开记忆页 <ArrowUpRight aria-hidden="true" />
-            </Button>
-          </SettingRow>
-        </SettingsGroup>
-        {failure}
-        {!!index.suggestions.length && (
-          <section>
-            <h2 className="mb-3 font-medium">待确认的建议 · {index.suggestions.length}</h2>
-            <SettingsGroup>
-              <MemorySuggestions items={index.suggestions} busy={busy}
-                onReview={(id, accept) => void perform(() => store.reviewMemory(id, accept))} />
-            </SettingsGroup>
-          </section>
-        )}
-      </div>
-    );
-  }
-
   return (
     <div className="space-y-5">
       <SettingsGroup>
@@ -139,7 +84,7 @@ export function NotebookSettings({ section, store, captureKeys, onOpenNotebook, 
           </Button>
         </SettingRow>
         <SettingRow label="备份笔记库" description={isTauriRuntime()
-          ? "创建并校验 SQLite 副本，包含本地图片、版本历史和记忆设置。"
+          ? "创建并校验 SQLite 副本，包含本地图片、版本历史和笔记设置。"
           : "网页预览使用临时库，关闭开发服务器后笔记和备份都会清空。"}>
           <Button variant="outline" size="sm" disabled={busy} onClick={() => void perform(async () => {
             setBackup("");

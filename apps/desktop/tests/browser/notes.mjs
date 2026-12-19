@@ -323,7 +323,7 @@ export function notesTests({ open, workspace, checkAccessibility, engine }) {
     assert.equal(await groups.count(), 2);
     assert.deepEqual(
       await groups.nth(0).getByRole("option").evaluateAll(els => els.map(el => el.textContent?.trim())),
-      ["@浏览器sololab-browser", "@画布sololab-canvas", "@笔记sololab-notes"],
+      ["@浏览器sololab-browser", "@画布sololab-canvas", "@笔记sololab-notes", "@记忆sololab-memory"],
     );
     assert.match(await list.getByRole("option",{selected:true}).innerText(),/浏览器/);
     await checkAccessibility(page);
@@ -331,7 +331,7 @@ export function notesTests({ open, workspace, checkAccessibility, engine }) {
     assert.equal(await mcpRef.innerText(), "@浏览器");
     await type(" 并读@");
     await list.waitFor();
-    for (let step = 0; step < 3; step++) await press("ArrowDown");
+    for (let step = 0; step < 4; step++) await press("ArrowDown");
     assert.match(await list.getByRole("option",{selected:true}).innerText(),/当前页/);
     await press("Enter");
     const id = await ref.getAttribute("data-note-id");
@@ -396,7 +396,7 @@ export function notesTests({ open, workspace, checkAccessibility, engine }) {
     assert.equal(await page.evaluate(() => window.prompts[2].notes ?? null),null);
   });
 
-  test("note and memory settings retain focus, persist, and share the notebook controls", async t => {
+  test("note and memory settings retain focus, persist, and remain independent", async t => {
     const page = await open(t, "/");
     const { button, label, full, menu, press } = controls(page);
     const radio = name => page.getByRole("radio", { name, exact: true });
@@ -412,6 +412,10 @@ export function notesTests({ open, workspace, checkAccessibility, engine }) {
       return notesRequest({ kind: "index" });
     });
     const current = await readIndex();
+    const policy = await page.evaluate(async () => {
+      const { memoryRequest } = await import("/src/bridge/memory.ts");
+      return memoryRequest({ kind: "index" });
+    });
     try {
       await settings();
       await checkAccessibility(page);
@@ -453,14 +457,34 @@ export function notesTests({ open, workspace, checkAccessibility, engine }) {
       await radio("半自动").focus();
       await press("ArrowRight");
       await selected("自动");
-      await button("打开记忆页").click();
-      await page.waitForFunction(() => document.querySelector("h1 input")?.value === "Agent 记忆");
-      await menu("管理 Agent 记忆");
-      await selected("自动");
+      const currentNotes = await readIndex();
+      await button("添加记忆").click();
+      await label("标题").fill("写作偏好");
+      await label("记忆内容").fill("先给出结论");
+      await label("常驻").press("Space");
+      await checkAccessibility(page);
+      await button("保存").click();
+      await page.getByText("写作偏好", { exact: true }).waitFor();
+      await label("搜索记忆").fill("无匹配");
+      await page.getByText("没有匹配的记忆。").waitFor();
+      await label("搜索记忆").fill("结论");
+      await page.evaluate(() => {
+        document.documentElement.classList.add("dark");
+        document.documentElement.dataset.theme = "dark";
+      });
+      await checkAccessibility(page);
+      assert.deepEqual(await readIndex(), currentNotes);
+      await button("编辑").click();
+      await page.setViewportSize({ width: 830, height: 650 });
+      await label("记忆内容").fill("长内容".repeat(600));
+      const bounds = await button("保存").boundingBox();
+      assert.ok(bounds.y >= 0 && bounds.y + bounds.height <= 650);
+      await label("记忆内容").fill("先给出结论，再给示例");
+      await button("保存").click();
+      await page.getByText("先给出结论，再给示例").waitFor();
       await radio("自动").focus();
       await press("ArrowLeft");
       await selected("半自动");
-      await button("完成").click();
       await page.reload();
       await settings();
       await selected("今日笔记");
@@ -469,6 +493,12 @@ export function notesTests({ open, workspace, checkAccessibility, engine }) {
       await selected("半自动");
       assert.equal(await label("自动提炼").isChecked(), false);
       assert.equal(await label("自动召回").isChecked(), false);
+      await button("编辑").click();
+      await label("载入历史版本").selectOption("1");
+      assert.equal(await label("记忆内容").inputValue(), "先给出结论");
+      await button("删除记忆").click();
+      await button("确认删除").click();
+      await page.getByText(/还没有记忆/).waitFor();
       await button("返回应用").click();
       await full();
       await page.waitForFunction(() => /年 .*月 .*日/.test(document.querySelector("h1 input")?.value ?? ""));
@@ -478,10 +508,11 @@ export function notesTests({ open, workspace, checkAccessibility, engine }) {
         const { notesRequest } = await import("/src/bridge/notes.ts");
         await notesRequest({ kind: "setPreference", key: "startPage", value: startPage });
         await notesRequest({ kind: "setPreference", key: "showBacklinks", value: showBacklinks });
-        await notesRequest({ kind: "setPreference", key: "extractMemory", value: extractMemory });
-        await notesRequest({ kind: "setPreference", key: "recallMemory", value: recallMemory });
-        await notesRequest({ kind: "setMemoryMode", mode: memoryMode });
-      }, current);
+        const { memoryRequest } = await import("/src/bridge/memory.ts");
+        await memoryRequest({ kind: "setExtract", enabled: extractMemory });
+        await memoryRequest({ kind: "setRecall", enabled: recallMemory });
+        await memoryRequest({ kind: "setMode", mode: memoryMode });
+      }, { ...current, ...policy });
     }
   });
 }

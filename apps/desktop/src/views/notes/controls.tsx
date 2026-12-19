@@ -1,13 +1,13 @@
 import { Button, Tooltip, TooltipContent, TooltipTrigger } from "@sololab/ui";
-import { Brain, CalendarDays, FileText, type LucideIcon } from "lucide-react";
+import { CalendarDays, FileText, type LucideIcon } from "lucide-react";
 import type { NotePage } from "@sololab/shared-types";
 
-export type Panel = "new" | "tags" | "move" | "trash" | "history" | "memory" | "backup" | "conflict";
+export type Panel = "new" | "tags" | "move" | "trash" | "history" | "backup" | "conflict";
 export type ShowPanel = (kind: Panel, parentId?: string) => void;
 export type OpenPage = (id: string, blockId?: string) => void;
 
 export function PageIcon({ page }: { page: NotePage }) {
-  const Icon = page.day || page.id === "journal" ? CalendarDays : page.id === "memory" ? Brain : FileText;
+  const Icon = page.day || page.id === "journal" ? CalendarDays : FileText;
   return <Icon aria-hidden="true" />;
 }
 

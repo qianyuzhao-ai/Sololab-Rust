@@ -15,6 +15,8 @@
 
 点「在工作台打开」将同一页放到对话右侧。在消息里用 `@` 选中笔记，发送时会把该页的文本交给当前 Agent。支持 MCP 的会话还可以按需查找和编辑笔记。详见[使用和备份](docs/notes.md)与[笔记工具](docs/cli-adapters/notes-mcp.md)。
 
+在「设置 → 记忆」独立管理跨会话偏好、常驻内容、写入模式和待确认建议。详见[记忆存储与升级](docs/cli-adapters/memory-mcp.md)。
+
 `pnpm dev` 使用正式的本地 SQLite 笔记库。`pnpm dev:web` 的浏览器预览使用独立临时库，关闭开发服务器后清空。
 
 ## 本地会话

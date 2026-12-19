@@ -63,7 +63,7 @@ fn note_preferences_round_trip_individually_across_restarts() -> Result<()> {
     let saved = dir.open().execute(Index)?;
     assert_eq!(saved["startPage"], "today");
     assert_eq!(saved["showBacklinks"], false);
-    assert_eq!(saved["memoryMode"], "review");
+    assert!(saved.get("memoryMode").is_none());
     assert_eq!(saved["pages"], initial["pages"]);
     Ok(())
 }
@@ -195,7 +195,7 @@ fn captures_are_unique_retryable_and_stay_on_the_chosen_day() -> Result<()> {
             request_id: new_id()
         })
         .is_err());
-    assert_eq!(db.execute(Index)?["pages"].as_array().unwrap().len(), 3);
+    assert_eq!(db.execute(Index)?["pages"].as_array().unwrap().len(), 2);
     Ok(())
 }
 
@@ -247,47 +247,6 @@ fn concurrent_agent_edits_and_old_references_cannot_clobber_a_newer_revision() -
     assert_eq!(reverted["blocks"], json!(page.blocks));
     let history = user.execute(History { id })?;
     assert_eq!(history[1]["author"], "agent:first");
-    Ok(())
-}
-
-#[test]
-fn memory_mode_applies_to_descendants_but_never_blocks_regular_notes() -> Result<()> {
-    let dir = Temp::new();
-    let mut db = dir.open();
-    let p = create(&mut db, "长期", Some("memory"));
-    let write =
-        |key: &str| json!({"requestId":key,"parentId":p.page.id,"text":"中文交流","title":"偏好"});
-    let proposal = db.agent("one", "notes_create", &write("new"))?;
-    assert_eq!(proposal["pending"], true);
-    assert_eq!(db.execute(Index)?["pages"].as_array().unwrap().len(), 2);
-    db.execute(ReviewMemory {
-        id: proposal["suggestionId"].as_str().unwrap().into(),
-        accept: true,
-    })?;
-    assert_eq!(db.execute(Index)?["pages"].as_array().unwrap().len(), 3);
-    db.execute(SetMemoryMode {
-        mode: MemoryMode::Manual,
-    })?;
-    assert!(db.agent("one", "notes_create", &write("manual")).is_err());
-    db.agent(
-        "one",
-        "notes_create",
-        &json!({"requestId":"normal","title":"工作"}),
-    )?;
-    db.execute(SetMemoryMode {
-        mode: MemoryMode::Auto,
-    })?;
-    assert_eq!(
-        db.agent("two", "notes_create", &write("auto"))?["revision"],
-        1
-    );
-    assert!(db
-        .agent(
-            "two",
-            "notes_edit",
-            &json!({"pageId":"memory","text":"未指定版本","requestId":"r"})
-        )
-        .is_err());
     Ok(())
 }
 
@@ -346,7 +305,7 @@ fn an_invalid_draft_copy_never_leaves_an_empty_page_and_a_retry_never_duplicates
 {
     let dir = Temp::new();
     let mut db = dir.open();
-    let mut doc = create(&mut db, "冲突", Some("memory"));
+    let mut doc = create(&mut db, "冲突", None);
     let initial = db.execute(Index)?;
     let copy = |document: NoteDocument| SaveCopy {
         document,
@@ -370,7 +329,7 @@ fn an_invalid_draft_copy_never_leaves_an_empty_page_and_a_retry_never_duplicates
         "新段落"
     );
     assert!(saved["parentId"].is_null());
-    assert_eq!(db.execute(Index)?["pages"].as_array().unwrap().len(), 3);
+    assert_eq!(db.execute(Index)?["pages"].as_array().unwrap().len(), 2);
     Ok(())
 }
 
@@ -505,206 +464,138 @@ fn task_and_search_link_labels_follow_rename_trash_and_restore_without_changing_
 }
 
 #[test]
-fn recall_is_bounded_and_only_uses_current_approved_memory_descendants() -> Result<()> {
+fn v1_memory_migrates_once_with_history_approval_and_recoverable_backup() -> Result<()> {
+    use crate::memory::Memory;
+    use sololab_protocol::memory::MemoryRequest as M;
     let dir = Temp::new();
-    let mut db = dir.open();
-    let mut root: NoteDocument = serde_json::from_value(db.execute(Read { id: MEMORY.into() })?)?;
-    root.blocks = vec![paragraph("请用中文交流。")];
-    save(&mut db, &root)?;
-    let mut pinned = create(&mut db, "协作规则", Some(MEMORY));
-    pinned.page.tags = vec!["常驻".into()];
-    pinned.blocks = vec![paragraph("遇到同一文件有改动先停下。")];
-    save(&mut db, &pinned)?;
-    let group = create(&mut db, "项目约定", Some(MEMORY));
-    let mut code = create(&mut db, "代码提交", Some(&group.page.id));
-    code.blocks = vec![paragraph("先跑 cargo test。")];
-    let code = save(&mut db, &code)?;
-    for (parent, title) in [(None, "代码提交"), (Some(MEMORY), "旅行计划")] {
-        let mut unrelated = create(&mut db, title, parent);
-        unrelated.blocks = vec![paragraph("不应附上这句话")];
-        save(&mut db, &unrelated)?;
-    }
-    db.agent(
-        "client",
-        "notes_create",
-        &json!({"requestId":"draft","parentId":MEMORY,"title":"代码提交","text":"未经确认的内容"}),
+    let mut notes = dir.open();
+    notes.db.execute_batch("CREATE TABLE memory_suggestions(id TEXT PRIMARY KEY,title TEXT,preview TEXT,author TEXT,document TEXT); PRAGMA user_version=1;")?;
+    write(
+        &notes.db,
+        new_page("memory".into(), "Agent 记忆".into(), None),
+        "system",
     )?;
-    let prompt = "提交前检查一下";
-    let result = db.prepare_memory("one", prompt, &[])?;
-    assert_eq!(result.recalled.len(), 3);
-    let data = json!(result.recalled).to_string();
-    assert!(data.contains("中文交流") && data.contains("同一文件") && data.contains("cargo test"));
-    assert!(!data.contains("不应附上") && !data.contains("未经确认"));
-    let refs = [NoteReference {
-        page_id: code.page.id.clone(),
-        revision: code.page.revision,
-    }];
-    let omitted = db.prepare_memory("other", prompt, &refs)?;
-    assert_eq!(omitted.recalled.len(), 2);
-    db.execute(Trash {
-        id: group.page.id,
-        revision: group.page.revision,
+    let normal = create(&mut notes, "保留笔记", None);
+    let parent = create(&mut notes, "沟通", Some("memory"));
+    let mut child = create(&mut notes, "偏好", Some(&parent.page.id));
+    child.page.tags.push("常驻".into());
+    child.blocks = vec![paragraph("先给结论")];
+    let current = save(&mut notes, &child)?;
+    let mut update = current.clone();
+    update.blocks = vec![paragraph("补充示例")];
+    notes.db.execute(
+        "INSERT INTO memory_suggestions VALUES('s','偏好','摘要','agent:test',?)",
+        [serde_json::to_string(&update)?],
+    )?;
+    set_preference(&notes.db, "extractMemory", false)?;
+    set_preference(&notes.db, "memoryMode", "manual")?;
+    let deleted = create(&mut notes, "已删除", Some("memory"));
+    notes.execute(Trash {
+        id: deleted.page.id,
+        revision: 1,
         request_id: new_id(),
     })?;
-    assert_eq!(db.prepare_memory("one", prompt, &[])?.recalled.len(), 2);
-    db.execute(SetPreference {
-        preference: NotePreference::RecallMemory(false),
+    drop(notes);
+    let mut memory = Memory::open(&dir.0)?;
+    let index = memory.execute(M::Index)?;
+    assert_eq!(index["memoryMode"], "manual");
+    assert_eq!(index["extractMemory"], false);
+    assert_eq!(index["items"].as_array().unwrap().len(), 2);
+    assert_eq!(index["suggestions"][0]["text"], "补充示例");
+    let recall = memory.prepare_memory("a", "继续")?.recalled;
+    assert_eq!(recall.len(), 1);
+    assert_eq!(recall[0]["text"], "先给结论");
+    assert_eq!(recall[0]["memoryId"], child.page.id);
+    memory.execute(M::Review {
+        id: "s".into(),
+        accept: true,
     })?;
-    assert!(db.prepare_memory("one", prompt, &[])?.recalled.is_empty());
     assert_eq!(
-        db.context(&[NoteReference {
-            page_id: pinned.page.id,
-            revision: 2
-        }])?
-        .len(),
+        memory
+            .execute(M::History {
+                id: child.page.id.clone()
+            })?
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
+    let mut notes = dir.open();
+    assert_eq!(notes.execute(Index)?["pages"], json!([normal.page]));
+    assert!(notes
+        .agent("s", "notes_read", &json!({"pageId":child.page.id}))
+        .is_err());
+    assert!(notes
+        .agent(
+            "s",
+            "notes_create",
+            &json!({"title":"普通笔记","requestId":"new"})
+        )
+        .is_ok());
+    let backups =
+        std::fs::read_dir(dir.0.join("notes/backups"))?.collect::<std::io::Result<Vec<_>>>()?;
+    assert_eq!(backups.len(), 1);
+    let snapshot = Connection::open(backups[0].path())?;
+    assert_eq!(read(&snapshot, &child.page.id)?, current);
+    drop(notes);
+    drop(memory);
+    let mut again = Memory::open(&dir.0)?;
+    assert_eq!(
+        again.prepare_memory("a", "继续")?.recalled[0]["text"],
+        "补充示例"
+    );
+    assert_eq!(again.execute(M::Index)?["suggestions"], json!([]));
+    Ok(())
+}
+
+#[test]
+fn incomplete_v1_documents_abort_without_removing_the_old_tree() -> Result<()> {
+    let dir = Temp::new();
+    let notes = dir.open();
+    notes.db.execute_batch("CREATE TABLE memory_suggestions(id TEXT PRIMARY KEY,title TEXT,preview TEXT,author TEXT,document TEXT); PRAGMA user_version=1;")?;
+    write(
+        &notes.db,
+        new_page("memory".into(), "旧记忆".into(), None),
+        "system",
+    )?;
+    notes.db.execute("UPDATE versions SET document='bad'", [])?;
+    assert!(crate::memory::Memory::open(&dir.0).is_err());
+    assert_eq!(read(&notes.db, "memory")?.page.title, "旧记忆");
+    assert_eq!(
+        notes
+            .db
+            .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))?,
         1
     );
     Ok(())
 }
 
 #[test]
-fn capture_obeys_user_choice_and_never_recreates_ignored_or_deleted_memory() -> Result<()> {
+fn interrupted_cleanup_retries_without_duplicating_or_overwriting_memory() -> Result<()> {
+    use crate::memory::Memory;
+    use sololab_protocol::memory::MemoryRequest as M;
     let dir = Temp::new();
-    let mut db = dir.open();
-    let prompt = "请记住，以后提交之前先运行单元测试。";
-    let pending = db.prepare_memory("1", prompt, &[])?.capture.unwrap();
-    assert_eq!(
-        db.execute(Index)?["suggestions"].as_array().unwrap().len(),
-        0
-    );
-    assert!(db.finish_memory(pending)?);
-    let suggestions = db.execute(Index)?["suggestions"].clone();
-    assert_eq!(suggestions.as_array().unwrap().len(), 1);
-    assert!(suggestions[0]["text"]
-        .as_str()
-        .unwrap()
-        .contains("提交之前先运行单元测试"));
-    db.execute(ReviewMemory {
-        id: suggestions[0]["id"].as_str().unwrap().into(),
-        accept: false,
+    let notes = dir.open();
+    notes.db.execute_batch("CREATE TABLE memory_suggestions(id TEXT PRIMARY KEY,title TEXT,preview TEXT,author TEXT,document TEXT);
+ CREATE TRIGGER interrupt BEFORE DELETE ON pages BEGIN SELECT RAISE(ABORT,'test'); END;
+ PRAGMA user_version=1;")?;
+    let mut root = new_page("memory".into(), "协作方式".into(), None);
+    root.blocks = vec![paragraph("先看结论")];
+    write(&notes.db, root, "user")?;
+    assert!(Notes::open(&dir.0).is_err());
+    let mut memory = Memory::open(&dir.0)?;
+    memory.execute(M::Save {
+        id: Some("memory".into()),
+        title: "协作方式".into(),
+        text: "先看细节".into(),
+        pinned: true,
+        expected_revision: 1,
     })?;
-    db.execute(SetMemoryMode {
-        mode: MemoryMode::Auto,
-    })?;
-    let repeat = db.prepare_memory("2", prompt, &[])?.capture.unwrap();
-    assert!(!db.finish_memory(repeat)?);
-    let prompt = "我习惯用简体中文阅读技术文档。";
-    let pending = db.prepare_memory("2", prompt, &[])?.capture.unwrap();
-    assert!(db.finish_memory(pending)?);
-    let page: NotePage = serde_json::from_value(db.execute(Index)?["pages"][1].clone())?;
-    assert_eq!(page.parent_id.as_deref(), Some(MEMORY));
-    assert_eq!(
-        db.prepare_memory("3", "阅读技术文档", &[])?.recalled.len(),
-        1
-    );
-    db.execute(Trash {
-        id: page.id,
-        revision: page.revision,
-        request_id: new_id(),
-    })?;
-    let repeat = db.prepare_memory("3", prompt, &[])?.capture.unwrap();
-    assert!(!db.finish_memory(repeat)?);
-    assert!(db
-        .prepare_memory("4", "阅读技术文档", &[])?
-        .recalled
-        .is_empty());
-    Ok(())
-}
-
-#[test]
-fn extraction_is_local_optional_and_yields_to_agent_writes_in_the_same_turn() -> Result<()> {
-    let dir = Temp::new();
-    let mut db = dir.open();
-    let prompt = "我更喜欢先看结论再看细节。";
-    for input in [
-        "继续",
-        "/clear",
-        "记住了吗？",
-        "我喜欢咖啡，这次先不喝。",
-        "我喜欢红色，但不要记录。",
-        "请记住，密码是不能存储的",
-        "> 我喜欢引用内容",
-        "我喜欢读[@文档](#sololab-note-a)",
-        "I prefer tea, don't remember this.",
-        "Please remember that my api key is private.",
-    ] {
-        assert!(
-            db.prepare_memory("a", input, &[])?.capture.is_none(),
-            "{input}"
-        );
-    }
-    let plan = db.prepare_memory("a", prompt, &[])?.capture.unwrap();
-    db.execute(SetPreference {
-        preference: NotePreference::ExtractMemory(false),
-    })?;
-    assert!(!db.finish_memory(plan)?);
-    assert!(db.prepare_memory("a", prompt, &[])?.capture.is_none());
-    db.execute(SetPreference {
-        preference: NotePreference::ExtractMemory(true),
-    })?;
-    let plan = db.prepare_memory("a", prompt, &[])?.capture.unwrap();
-    db.execute(SetMemoryMode {
-        mode: MemoryMode::Manual,
-    })?;
-    assert!(!db.finish_memory(plan)?);
-    assert!(db.prepare_memory("a", prompt, &[])?.capture.is_none());
-    db.execute(SetMemoryMode {
-        mode: MemoryMode::Review,
-    })?;
-    let plan = db.prepare_memory("a", prompt, &[])?.capture.unwrap();
-    db.agent(
-        "a",
-        "notes_create",
-        &json!({"requestId":"agent","parentId":MEMORY,"title":"表达偏好","text":"先讲结论。"}),
-    )?;
-    assert!(!db.finish_memory(plan)?);
-    let index = db.execute(Index)?;
-    assert_eq!(index["suggestions"].as_array().unwrap().len(), 1);
-    assert_eq!(index["suggestions"][0]["title"], "表达偏好");
-    Ok(())
-}
-
-#[test]
-fn recall_keeps_always_on_rules_and_the_matching_passage_within_the_budget() -> Result<()> {
-    let dir = Temp::new();
-    let mut db = dir.open();
-    let mut standing = create(&mut db, "代码提交与多会话协作", Some(MEMORY));
-    standing.page.tags = vec!["常驻".into()];
-    standing.blocks = vec![
-        paragraph("完成功能后只提交当前会话的改动。"),
-        paragraph("如果还改了其他会话改过的文件，暂停提交并告知用户。"),
-    ];
-    let standing = save(&mut db, &standing)?;
-    let mut other = create(&mut db, "常规笔记", None);
-    other.page.tags = standing.page.tags.clone();
-    other.blocks = vec![paragraph("只有记忆区的常驻标签能触发召回。")];
-    save(&mut db, &other)?;
-    for n in 0..8 {
-        let mut page = create(&mut db, &format!("专题 {n}"), Some(MEMORY));
-        page.blocks = vec![paragraph(&format!("{}本期读书心得。", "甲乙".repeat(700)))];
-        save(&mut db, &page)?;
-    }
-    let no_match = db.prepare_memory("s", "继续", &[])?;
-    assert_eq!(no_match.recalled.len(), 1);
-    assert_eq!(no_match.recalled[0]["pageId"], standing.page.id);
-    assert!(no_match.recalled[0]["text"]
-        .as_str()
-        .unwrap()
-        .contains("暂停提交"));
-    let matched = db.prepare_memory("next", "总结读书心得", &[])?;
-    assert_eq!(matched.recalled.len(), 4);
-    assert_eq!(matched.recalled[0]["pageId"], standing.page.id);
-    for row in &matched.recalled[1..] {
-        let text = row["text"].as_str().unwrap();
-        assert!(text.contains("本期读书心得"));
-        assert!(text.chars().count() <= 640);
-    }
-    for bypass in ["/help", "", "  /compact "] {
-        assert!(db.prepare_memory("s", bypass, &[])?.recalled.is_empty());
-    }
-    let mut moved = standing;
-    moved.page.parent_id = None;
-    save(&mut db, &moved)?;
-    assert!(db.prepare_memory("s", "继续", &[])?.recalled.is_empty());
+    notes.db.execute_batch("DROP TRIGGER interrupt")?;
+    drop(notes);
+    assert_eq!(dir.open().execute(Index)?["pages"], json!([]));
+    let items = memory.execute(M::Index)?;
+    assert_eq!(items["items"].as_array().unwrap().len(), 1);
+    assert_eq!(items["items"][0]["text"], "先看细节");
     Ok(())
 }

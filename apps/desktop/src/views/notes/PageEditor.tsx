@@ -7,7 +7,7 @@ import { BlockNoteView } from "@blocknote/ariakit";
 import { ActionMenu, Badge, Button, Input, NavigationItem, type MenuEntry } from "@sololab/ui";
 import type { NoteBlock, NoteDocument } from "@sololab/shared-types";
 import {
-  ArrowUpRight, Brain, ChevronLeft, ChevronRight, Columns2, Ellipsis, FileText, History,
+  ArrowUpRight, ChevronLeft, ChevronRight, Columns2, Ellipsis, FileText, History,
   Link2, Maximize2, MoveRight, PanelLeft, Plus, Redo2, Star, Tags, Trash2, Undo2,
 } from "lucide-react";
 import { PageIcon, Tool, type OpenPage, type ShowPanel } from "./controls";
@@ -130,7 +130,7 @@ export function PageEditor(props: Props) {
       .flatMap(l => tree.byId.get(l.pageId) ?? [])
     : [];
   const addChild = () => panel("new", page.id);
-  const protectedPage = page.id === "journal" || page.id === "memory" || !!page.day;
+  const protectedPage = page.id === "journal" || !!page.day;
 
   useEffect(() => {
     const observer = new MutationObserver(() => setDark(document.documentElement.classList.contains("dark")));
@@ -183,7 +183,6 @@ export function PageEditor(props: Props) {
     { label: page.favorite ? "取消收藏" : "收藏", icon: Star, action: () => store.edit({ favorite: !page.favorite }) },
     { label: "版本历史", icon: History, action: () => panel("history") },
   ];
-  if (page.id === "memory") actions.push({ label: "管理 Agent 记忆", icon: Brain, action: () => panel("memory") });
   if (!protectedPage) actions.push(
     { label: "移动到…", icon: MoveRight, action: () => panel("move") },
     null, { label: "移入回收站", icon: Trash2, destructive: true, action: () => panel("trash") },

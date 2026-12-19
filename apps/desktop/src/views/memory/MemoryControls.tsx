@@ -1,4 +1,4 @@
-import type { MemoryMode, NotesIndex } from "@sololab/shared-types";
+import type { MemoryMode, MemoryIndex } from "@sololab/shared-types";
 import { Button, SegmentedControl } from "@sololab/ui";
 
 const memoryModes = [
@@ -8,9 +8,9 @@ const memoryModes = [
 ] as const;
 
 export const memoryModeHelp: Record<MemoryMode, string> = {
-  manual: "由你亲自记录，Agent 可以查阅记忆。",
+  manual: "只有你可以添加、修改和删除记忆。",
   review: "Agent 提出建议，由你确认后写入。",
-  auto: "允许 Agent 直接写入，之后可以从版本历史恢复。",
+  auto: "允许 Agent 直接新增、修改和删除记忆。删除会同时清除版本历史。",
 };
 
 export function MemoryModePicker({ value, onChange, busy }: {
@@ -23,17 +23,17 @@ export function MemoryModePicker({ value, onChange, busy }: {
 }
 
 export function MemorySuggestions({ items, onReview, busy }: {
-  items: NotesIndex["suggestions"];
+  items: MemoryIndex["suggestions"];
   onReview: (id: string, accept: boolean) => void;
   busy: boolean;
 }) {
   return items.map(s => (
     <section key={s.id} className="grid min-w-0 gap-2 py-3 wrap-anywhere">
-      <h3 className="text-ui font-medium">{s.title}</h3>
+      <h3 className="text-ui font-medium">{{ create: "新增", update: "更新", forget: "删除" }[s.action]} · {s.title}</h3>
       <p className="select-text text-body whitespace-pre-wrap">{s.text}</p>
       <div className="flex justify-end gap-2">
         <Button variant="ghost" size="sm" disabled={busy} onClick={() => onReview(s.id, false)}>忽略</Button>
-        <Button size="sm" disabled={busy} onClick={() => onReview(s.id, true)}>接受建议</Button>
+        <Button size="sm" disabled={busy} onClick={() => onReview(s.id, true)}>{s.action === "forget" ? "确认删除" : "接受建议"}</Button>
       </div>
     </section>
   ));

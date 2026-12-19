@@ -102,10 +102,7 @@ impl Notes {
                     })
                     .collect::<Result<Vec<_>>>()?;
                 let more = hits.len() > items.len();
-                Ok(
-                    json!({"pages":items,"more":more,"nextOffset":more.then(||start+50),
-                    "memoryPageId":MEMORY,"memoryMode":memory_mode(&tx)?}),
-                )
+                Ok(json!({"pages":items,"more":more,"nextOffset":more.then(||start+50)}))
             }
             "notes_read" => {
                 let tx = self.db.transaction()?;
@@ -154,7 +151,7 @@ impl Notes {
                 Ok(
                     json!({"pageId":id,"title":name(&doc.page),"path":path(&tx,&doc.page)?,
                     "tags":doc.page.tags,"revision":doc.page.revision,"children":children,"blocks":list,
-                    "nextOffset":(end<rows.len()).then_some(end),"memoryMode":memory_mode(&tx)?}),
+                    "nextOffset":(end<rows.len()).then_some(end)}),
                 )
             }
             "notes_create" | "notes_edit" => {
@@ -189,13 +186,9 @@ impl Notes {
                             .context("请先读取笔记并提供 expectedRevision")?,
                     )?
                 };
-                let preview = edit.apply(&mut doc)?;
-                let mode = if is_memory(&tx, &doc.page)? {
-                    memory_mode(&tx)?
-                } else {
-                    MemoryMode::Auto
-                };
-                let result = submit(&tx, doc, &author, mode, &preview)?;
+                edit.apply(&mut doc)?;
+                let saved = write(&tx, doc, &author)?;
+                let result = json!({"pageId":saved.page.id,"revision":saved.page.revision,"title":name(&saved.page)});
                 record(&tx, key, &result)?;
                 tx.commit()?;
                 Ok(result)
@@ -205,39 +198,9 @@ impl Notes {
     }
 }
 
-/// Explicit tool calls and on-device extraction share the same review and revision rules.
-pub(super) fn submit(
-    tx: &Connection,
-    doc: NoteDocument,
-    author: &str,
-    mode: MemoryMode,
-    preview: &str,
-) -> Result<Value> {
-    Ok(match mode {
-        MemoryMode::Manual => bail!("当前记忆模式为手动，请把建议交给用户自行记录"),
-        MemoryMode::Review => {
-            let id = new_id();
-            let path = path(tx, &doc.page)?.join(" / ");
-            let preview = format!("{path}\n{preview}");
-            let snapshot = serde_json::to_string(&doc)?;
-            ensure!(
-                snapshot.len() <= 8 * 1024 * 1024,
-                "记忆页面过大，请拆分内容"
-            );
-            tx.execute("INSERT INTO memory_suggestions(id,title,preview,author,document) VALUES(?,?,?,?,?)",
-                params![id,doc.page.title,preview,author,snapshot])?;
-            json!({"pending":true,"suggestionId":id,"message":"已提交建议，等待用户确认，尚未写入记忆"})
-        }
-        MemoryMode::Auto => {
-            let saved = write(tx, doc, author)?;
-            json!({"pageId":saved.page.id,"revision":saved.page.revision,"title":name(&saved.page)})
-        }
-    })
-}
-
 impl Edit {
     /// All changes are applied to a local document before a single revision is committed.
-    fn apply(self, doc: &mut NoteDocument) -> Result<String> {
+    fn apply(self, doc: &mut NoteDocument) -> Result<()> {
         ensure!(
             self.text.is_some()
                 || self.title.is_some()
@@ -261,17 +224,11 @@ impl Edit {
             );
         }
 
-        let mut preview = vec![];
         if let Some(title) = self.title {
             ensure!(
                 !title.trim().is_empty() && title.chars().count() <= 512,
                 "请提供有效标题"
             );
-            if doc.page.revision == 0 {
-                preview.push("新建子页面".into());
-            } else {
-                preview.push(format!("将「{}」改名为「{}」", name(&doc.page), title));
-            }
             doc.page.title = title;
         }
         if let Some(tags) = self.tags {
@@ -282,11 +239,6 @@ impl Edit {
                         .all(|t| !t.trim().is_empty() && t.chars().count() <= 128),
                 "标签无效"
             );
-            preview.push(if tags.is_empty() {
-                "移除全部标签".into()
-            } else {
-                format!("标签改为 #{}", tags.join(" #"))
-            });
             doc.page.tags = tags;
         }
         if let Some(id) = self.block_id {
@@ -298,11 +250,6 @@ impl Edit {
             if let Some(checked) = self.checked {
                 ensure!(b.kind == "checkListItem", "只能更改待办的完成状态");
                 b.props["checked"] = json!(checked);
-                preview.push(if checked {
-                    "勾选待办".into()
-                } else {
-                    "取消勾选待办".into()
-                });
             }
             if let Some(text) = self.text {
                 ensure!(
@@ -318,17 +265,7 @@ impl Edit {
                     ),
                     "该块无法使用纯文本替换"
                 );
-                preview.push(format!(
-                    "原文\n{}\n替换为\n{text}",
-                    inline(&b.content, &Default::default(), &mut Default::default())
-                ));
                 b.content = paragraph(&text).content;
-            } else {
-                preview.push(inline(
-                    &b.content,
-                    &Default::default(),
-                    &mut Default::default(),
-                ));
             }
         } else {
             let added = if let Some(items) = self.blocks {
@@ -350,13 +287,10 @@ impl Edit {
             if !added.is_empty() {
                 if doc.page.revision == 0 {
                     doc.blocks.clear();
-                } else {
-                    preview.push("在页尾追加".into());
                 }
-                preview.push(readable(&added, &Default::default(), 0));
                 doc.blocks.extend(added);
             }
         }
-        Ok(preview.join("\n"))
+        Ok(())
     }
 }

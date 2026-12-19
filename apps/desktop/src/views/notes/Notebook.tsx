@@ -95,7 +95,7 @@ export default function Notebook({ store, space, onCapture, onExpand, onWorkbenc
     {error ? <><CircleAlert />{dirty ? "未保存" : "操作失败"}</> :
       dirty ? "保存中…" : <><Check />{isTauriRuntime() ? "已保存" : "临时预览"}</>}
   </span>;
-  const recent = index?.pages.filter(p => p.id !== "memory" && p.id !== "journal")
+  const recent = index?.pages.filter(p => p.id !== "journal")
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 5) ?? [];
 
   return <div className="sl-notes" data-compact={!space} data-navigation={navOpen}>

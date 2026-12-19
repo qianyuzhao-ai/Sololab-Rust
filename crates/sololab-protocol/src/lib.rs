@@ -1,5 +1,6 @@
 pub mod acp;
 pub mod events;
+pub mod memory;
 pub mod notes;
 pub mod rpc;
 

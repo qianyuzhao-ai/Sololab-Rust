@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import type { NotePage, NotesIndex, NoteSearchHit } from "@sololab/shared-types";
 import { ActionMenu, Badge, Button, NavigationItem, SearchField } from "@sololab/ui";
 import {
-  Archive, ArrowLeft, Brain, CalendarDays, ChevronDown, ChevronRight,
+  Archive, ArrowLeft, CalendarDays, ChevronDown, ChevronRight,
   Ellipsis, ListTodo, Plus, SquarePen, Star, Trash2, X,
 } from "lucide-react";
 import { PageIcon, Tool, type OpenPage, type ShowPanel } from "./controls";
@@ -122,9 +122,6 @@ export function Navigation({
           <NavigationItem aria-current={active === "tasks" ? "page" : undefined} onClick={() => open("tasks")}>
             <ListTodo />任务中心<span className="grow" /><Badge>{index.tasks.filter(t => !t.checked).length}</Badge>
           </NavigationItem>
-          {!!index.suggestions.length && <NavigationItem onClick={() => panel("memory")}>
-            <Brain />记忆建议<span className="grow" /><Badge>{index.suggestions.length}</Badge>
-          </NavigationItem>}
         </div>
         {!!favorites.length && <><h3><Star />收藏</h3>{favorites.map(p => item(p))}</>}
         <h3 id="all-notes-pages">全部页面</h3>
@@ -136,7 +133,6 @@ export function Navigation({
     <footer className="library-footer">
       <Button variant="ghost" size="sm" onClick={() => open("trash")}><Trash2 />回收站</Button>
       <ActionMenu align="end" items={[
-        { label: "管理 Agent 记忆", icon: Brain, action: () => panel("memory") },
         { label: "备份笔记库", icon: Archive, action: () => panel("backup") },
       ]}>
         <Button aria-label="笔记库操作" variant="ghost" size="icon-sm"><Ellipsis /></Button>

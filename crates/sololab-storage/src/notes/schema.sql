@@ -42,13 +42,6 @@ CREATE TABLE requests (
   fingerprint BLOB NOT NULL,
   result TEXT NOT NULL
 );
-CREATE TABLE memory_suggestions (
-  id TEXT PRIMARY KEY,
-  title TEXT NOT NULL,
-  preview TEXT NOT NULL,
-  author TEXT NOT NULL,
-  document TEXT NOT NULL
-);
 CREATE TABLE preferences(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 -- Block properties only store a stable content ID. History and copied pages share the same bytes.
 CREATE TABLE images (
@@ -56,4 +49,4 @@ CREATE TABLE images (
   mime TEXT NOT NULL,
   data BLOB NOT NULL
 );
-PRAGMA user_version=1;
+PRAGMA user_version=2;

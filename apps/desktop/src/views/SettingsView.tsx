@@ -55,6 +55,7 @@ import { ScreenshotSettings } from "./ScreenshotSettings";
 import { UsageSettings } from "./usage/UsageSettings";
 import { AppearanceSettings, appearanceCopy } from "./AppearanceSettings";
 import { VoiceSettings } from "./VoiceSettings";
+import { MemorySettings } from "./memory/MemorySettings";
 import { NotebookSettings } from "./notes/NotebookSettings";
 import type { NotesStore } from "./notes/store";
 
@@ -388,10 +389,11 @@ export function SettingsContent({
 
             {tab === "shortcuts" ? (
               <ShortcutSettings runningSubmitMode={runningSubmitMode} />
-            ) : tab === "notes" || tab === "memory" ? (
+            ) : tab === "memory" ? (
+              <MemorySettings />
+            ) : tab === "notes" ? (
               <NotebookSettings
                 key={tab}
-                section={tab}
                 store={notes}
                 onOpenNotebook={onOpenNotebook}
                 captureKeys={formatKeys(binding("captureNote", shortcutKeys))}

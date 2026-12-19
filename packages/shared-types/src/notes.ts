@@ -49,12 +49,9 @@ export interface NoteVersion {
   updatedAt: string;
 }
 
-export type MemoryMode = "manual" | "review" | "auto";
 export type NotePreferences = {
   startPage: "last" | "home" | "today";
   showBacklinks: boolean;
-  recallMemory: boolean;
-  extractMemory: boolean;
 };
 export type NotePreference = {
   [K in keyof NotePreferences]: { key: K; value: NotePreferences[K] };
@@ -65,8 +62,6 @@ export interface NotesIndex extends NotePreferences {
   links: { pageId: string; targetId: string }[];
   tasks: NoteTask[];
   trash: NotePage[];
-  memoryMode: MemoryMode;
-  suggestions: { id: string; title: string; text: string }[];
 }
 
 export type NoteSearchHit = { pageId: string; blockId: string | null };
@@ -93,8 +88,6 @@ export interface NoteOperations {
   revert: [CurrentPage & { targetRevision: number }, NoteDocument];
   backup: [unknown, string];
   setPreference: [NotePreference, null];
-  setMemoryMode: [{ mode: MemoryMode }, null];
-  reviewMemory: [{ id: string; accept: boolean }, null];
 }
 
 export type NoteRequest = {

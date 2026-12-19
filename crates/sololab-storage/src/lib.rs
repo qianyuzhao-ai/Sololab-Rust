@@ -1,4 +1,6 @@
 pub mod canvas;
+mod local_db;
+pub mod memory;
 pub mod notes;
 pub mod store;
 pub use store::*;

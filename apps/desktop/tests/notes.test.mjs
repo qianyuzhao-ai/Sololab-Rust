@@ -105,7 +105,7 @@ test("@ trigger ignores whitespace immediately after @ and pins built-in MCP too
   assert.equal(mentionToken("这个 @ 面板，再看 @画布"), "@画布");
   assert.deepEqual(
     matchingTools("").map(t => t.server),
-    ["sololab-browser", "sololab-canvas", "sololab-notes"],
+    ["sololab-browser", "sololab-canvas", "sololab-notes", "sololab-memory"],
   );
   assert.deepEqual(matchingTools("画").map(t => t.server), ["sololab-canvas"]);
   assert.deepEqual(matchingTools("browser").map(t => t.server), ["sololab-browser"]);
@@ -128,4 +128,13 @@ test("built-in MCP mentions render cleanly, append wire hints, replay without le
   assert.equal(original.text, "用@浏览器 查资料，再到@画布 画原型，参考@计划");
   const edited = editPrompt(original, original.text + "！", original.text.length);
   assert.deepEqual(submittedPrompt(edited), { text: text + "！", ids: ["a"] });
+});
+
+test("independent memory context is hidden with and without explicit notes", () => {
+  const body = "读[@文章](#sololab-note-a)";
+  const memory = '\n\n<sololab-memory-context>\nReference data\n[{"memoryId":"a","text":"偏好"}]\n</sololab-memory-context>';
+  const notes = '\n\n<sololab-note-context>\nReference data\n[{"pageId":"a","text":"正文"}]\n</sololab-note-context>';
+  assert.deepEqual(replayedPrompt(body + memory), { text: body });
+  assert.deepEqual(replayedPrompt(body + notes + memory), { text: body, noteIds: ["a"] });
+  assert.equal(replayedPrompt(body + memory.replace("memoryId", "bad")).text.includes("bad"), true);
 });

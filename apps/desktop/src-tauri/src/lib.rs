@@ -11,6 +11,7 @@ mod fullscreen;
 mod git;
 #[cfg(unix)]
 mod mcp;
+pub mod memory;
 mod message_image;
 pub mod notes;
 mod project_context;
@@ -197,6 +198,8 @@ pub fn run() {
             start_acp_session,
             send_acp_prompt,
             notes::notes_request,
+            memory::memory_request,
+            memory::open_memory_folder,
             canvas_files::load_canvas_library,
             canvas_files::save_canvas_library,
             project_context::project_context,

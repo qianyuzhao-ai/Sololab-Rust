@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useState } from "react";
 import type { NoteDocument, NoteVersion } from "@sololab/shared-types";
 import {
   Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
@@ -8,7 +8,6 @@ import type { Panel } from "./controls";
 import { isTauriRuntime } from "../../bridge/tauriBridge";
 import { pageName, previewText, type PageTree } from "./model";
 import type { NotesStore } from "./store";
-import { memoryModeHelp, MemoryModePicker, MemorySuggestions } from "./MemoryControls";
 
 interface Props {
   store: NotesStore;
@@ -27,7 +26,6 @@ export function Panels({ store, tree, page, kind, parentId, close }: Props) {
   const [file, setFile] = useState("");
   const [versions, setVersions] = useState<NoteVersion[]>([]);
   const [selected, select] = useState<NoteDocument>();
-  const index = useSyncExternalStore(store.subscribe, store.index)!;
   const conflict = store.snapshot().conflict;
   const parent = parentId ? tree.byId.get(parentId) : null;
   const [title, description] = {
@@ -40,7 +38,6 @@ export function Panels({ store, tree, page, kind, parentId, close }: Props) {
       : "创建一份独立的 SQLite 副本，包含笔记、本地图片和历史版本。"],
     conflict: ["笔记有不同版本", "两边的改动无法自动合并。另存草稿会创建新页面，保留原页和当前草稿。"],
     history: ["版本历史", "恢复标题、标签和正文。恢复前的内容仍可在历史版本中查看。"],
-    memory: ["Agent 记忆", "此设置应用于「Agent 记忆」及其子页面。"],
   }[kind];
 
   useEffect(() => {
@@ -84,7 +81,7 @@ export function Panels({ store, tree, page, kind, parentId, close }: Props) {
     <DialogContent size={kind === "history" || kind === "conflict" ? "lg" : "default"}>
       <form className="grid min-w-0 gap-4 wrap-anywhere" onSubmit={e => {
         e.preventDefault();
-        if (!disabled && kind !== "memory" && kind !== "backup" && kind !== "conflict") void perform(save);
+        if (!disabled && kind !== "backup" && kind !== "conflict") void perform(save);
       }}>
         <DialogHeader><DialogTitle>{title}</DialogTitle><DialogDescription>{description}</DialogDescription></DialogHeader>
         {kind === "conflict" && conflict && page && <div className="grid min-w-0 grid-cols-2 gap-3">
@@ -120,18 +117,9 @@ export function Panels({ store, tree, page, kind, parentId, close }: Props) {
             <h3 className="mb-3 font-semibold">{pageName(selected)}</h3>{previewText(selected.blocks, tree)}
           </div>}
         </>}
-        {kind === "memory" && <>
-          <MemoryModePicker value={index.memoryMode} busy={busy}
-            onChange={mode => void perform(() => store.setMemoryMode(mode), false)} />
-          <p className="text-ui text-content-secondary">{memoryModeHelp[index.memoryMode]}</p>
-          {!!index.suggestions.length && <div className="max-h-64 divide-y divide-line-subtle overflow-y-auto border-t border-line-subtle">
-            <MemorySuggestions items={index.suggestions} busy={busy}
-              onReview={(id, accept) => void perform(() => store.reviewMemory(id, accept), false)} />
-          </div>}
-        </>}
         {error && <p role="alert" className="text-ui text-status-error">{error}</p>}
         <DialogFooter>
-          <Button variant="ghost" disabled={busy} onClick={close}>{kind === "memory" || file ? "完成" : "取消"}</Button>
+          <Button variant="ghost" disabled={busy} onClick={close}>{file ? "完成" : "取消"}</Button>
           {kind === "backup" && !file && <Button disabled={busy} onClick={() => void perform(async () => {
             setFile(await store.backup());
           }, false)}>创建备份</Button>}
@@ -139,7 +127,7 @@ export function Panels({ store, tree, page, kind, parentId, close }: Props) {
             <Button disabled={busy} variant="destructive" onClick={() => void perform(store.reload)}>放弃草稿并读取最新版本</Button>
             <Button disabled={busy} onClick={() => void perform(store.saveCopy)}>另存草稿</Button>
           </>}
-          {kind !== "backup" && kind !== "memory" && kind !== "conflict" && <Button type="submit" disabled={disabled}
+          {kind !== "backup" && kind !== "conflict" && <Button type="submit" disabled={disabled}
             variant={kind === "trash" ? "destructive" : "default"}>
             {{ new: "创建", move: "移动", tags: "保存", trash: "移入回收站", history: "恢复此版本" }[kind]}
           </Button>}

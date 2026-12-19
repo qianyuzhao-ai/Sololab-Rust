@@ -8,7 +8,7 @@ import {
 } from "react";
 import type { AvailableCommandInfo, NoteSuggestion } from "@sololab/shared-types";
 import type { PromptReferenceAction } from "../PromptComposer";
-import { Command, FileText, Globe, Maximize2, Minimize2, NotebookPen, Shapes } from "lucide-react";
+import { Brain, Command, FileText, Globe, Maximize2, Minimize2, NotebookPen, Shapes } from "lucide-react";
 import {
   matchingNotes,
   matchingTools,
@@ -361,6 +361,7 @@ export function PromptEditor({
     if (slash) return <Command aria-hidden="true" />;
     if (o.tool) {
       if (o.tool.server === "sololab-browser") return <Globe aria-hidden="true" />;
+      if (o.tool.server === "sololab-memory") return <Brain aria-hidden="true" />;
       if (o.tool.server === "sololab-canvas") return <Shapes aria-hidden="true" />;
       return <NotebookPen aria-hidden="true" />;
     }

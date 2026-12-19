@@ -1,7 +1,8 @@
 export type BuiltinMcpServer =
   | "sololab-browser"
   | "sololab-canvas"
-  | "sololab-notes";
+  | "sololab-notes"
+  | "sololab-memory";
 
 export interface BuiltinMcpTool {
   server: BuiltinMcpServer;
@@ -25,14 +26,19 @@ export const BUILTIN_MCP_TOOLS: readonly BuiltinMcpTool[] = [
     label: "笔记",
     keywords: ["笔记", "notes", "note", "sololab-notes", "mcp"],
   },
+  {
+    server: "sololab-memory",
+    label: "记忆",
+    keywords: ["记忆", "memory", "sololab-memory", "mcp"],
+  },
 ];
 
 // Note links are internal Markdown anchors. Reading a page additionally requires
 // an explicit ID from a composer atom (or the original submitted message).
 export const noteAnchor = /^#sololab-note-([a-zA-Z0-9_-]+)$/;
-export const mcpAnchor = /^#sololab-mcp-(sololab-(?:browser|canvas|notes))$/;
+export const mcpAnchor = /^#sololab-mcp-(sololab-(?:browser|canvas|notes|memory))$/;
 const noteLinks = /\[(@(?:\\.|[^\]\\])*)\]\(#sololab-note-([a-zA-Z0-9_-]+)\)/g;
-const mcpLinks = /\[(@(?:\\.|[^\]\\])*)\]\(#sololab-mcp-(sololab-(?:browser|canvas|notes))\)/g;
+const mcpLinks = /\[(@(?:\\.|[^\]\\])*)\]\(#sololab-mcp-(sololab-(?:browser|canvas|notes|memory))\)/g;
 const allLinks = /\[(@(?:\\.|[^\]\\])*)\]\(#sololab-(note|mcp)-([a-zA-Z0-9_-]+)\)/g;
 
 const MCP_HINT_START = "\n\n<sololab-mcp-hint>\n";
@@ -146,6 +152,15 @@ function stripMcpHint(text: string) {
 // The Rust host appends the context only on the ACP wire. The transcript may
 // arrive in multiple chunks, so remove the wrapper after assembling a message.
 export function replayedPrompt(text: string) {
+  const memory = text.lastIndexOf("\n\n<sololab-memory-context>\n");
+  if (memory >= 0 && text.trimEnd().endsWith("</sololab-memory-context>")) {
+    try {
+      const entries = JSON.parse(text.slice(memory).trim().split("\n").at(-2) ?? "");
+      if (Array.isArray(entries) && entries.every(e => typeof e.memoryId === "string" && typeof e.text === "string")) {
+        text = text.slice(0, memory);
+      }
+    } catch { /* Keep user-authored markup intact. */ }
+  }
   const start = text.lastIndexOf("\n\n<sololab-note-context>\n");
   if (start >= 0 && text.trimEnd().endsWith("</sololab-note-context>")) {
     try {

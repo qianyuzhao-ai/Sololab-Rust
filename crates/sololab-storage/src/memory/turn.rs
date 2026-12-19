@@ -1,18 +1,10 @@
-//! Optional, on-device memory for live turns. Read only the committed memory
-//! subtree. Never learn from history replay, tool output, attachments or a prompt
-//! that already contains expanded notes.
+//! Local extraction only considers the original user message.
 use super::*;
 use base64::prelude::{Engine as _, BASE64_URL_SAFE_NO_PAD};
 use std::collections::HashSet;
 
 const MAX_PAGES: usize = 4;
 const MAX_CHARS: usize = 640;
-const SUBTREE: &str = "WITH RECURSIVE memory(id) AS (
-    SELECT id FROM pages WHERE id='memory' AND trashed_by IS NULL
-    UNION ALL SELECT p.id FROM pages p JOIN memory m ON p.parent_id=m.id
-    WHERE p.trashed_by IS NULL
-)";
-
 #[derive(Default)]
 pub struct TurnMemory {
     pub recalled: Vec<Value>,
@@ -27,13 +19,8 @@ pub struct MemoryCapture {
     facts: Vec<String>,
 }
 
-impl Notes {
-    pub fn prepare_memory(
-        &mut self,
-        session: &str,
-        message: &str,
-        explicit: &[NoteReference],
-    ) -> Result<TurnMemory> {
+impl Memory {
+    pub fn prepare_memory(&mut self, session: &str, message: &str) -> Result<TurnMemory> {
         let message = message.trim();
         if message.is_empty() || message.starts_with('/') {
             return Ok(TurnMemory::default());
@@ -41,7 +28,7 @@ impl Notes {
         let tx = self.db.transaction()?;
         let mut result = TurnMemory::default();
         if preference(&tx, "recallMemory", true)? {
-            result.recalled = recall(&tx, message, explicit)?;
+            result.recalled = recall(&tx, message)?;
         }
         let mode = memory_mode(&tx)?;
         if mode != MemoryMode::Manual && preference(&tx, "extractMemory", true)? {
@@ -74,10 +61,9 @@ impl Notes {
         // A provider with MCP may have already written or proposed a better
         // summary during this very turn. Give that explicit operation priority.
         let handled: bool = tx.query_row(
-            &format!("{SUBTREE} SELECT EXISTS(SELECT 1 FROM requests
-                WHERE rowid>?1 AND substr(id,1,length(?2))=?2
-                AND (json_extract(result,'$.pending')=1 OR json_extract(result,'$.pageId') IN memory))"),
-            params![plan.last_request, format!("{}:", plan.author)], |r| r.get(0),
+            "SELECT EXISTS(SELECT 1 FROM requests WHERE rowid>?1 AND substr(id,1,length(?2))=?2)",
+            params![plan.last_request, format!("{}:", plan.author)],
+            |r| r.get(0),
         )?;
         if handled {
             return Ok(false);
@@ -94,15 +80,8 @@ impl Notes {
             }
             if !already_recorded(&tx, &normalized)? {
                 let title = clip(fact.trim_end_matches(['。', '.', '！', '!']), 26);
-                let mut page = new_page(new_id(), title, Some(MEMORY.to_owned()));
-                page.blocks = vec![paragraph(&fact)];
-                agent::submit(
-                    &tx,
-                    page,
-                    &plan.author,
-                    plan.mode,
-                    &format!("从对话中提炼\n{fact}"),
-                )?;
+                let entry = Entry::new(title, fact);
+                submit(&tx, &entry, &plan.author, plan.mode, false)?;
                 changed = true;
             }
             record(&tx, key, &Value::Null)?;
@@ -120,11 +99,7 @@ fn normalize(text: &str) -> String {
 }
 
 fn already_recorded(tx: &Connection, fact: &str) -> Result<bool> {
-    let mut stmt = tx.prepare(&format!(
-        "{SUBTREE}
-        SELECT plain FROM blocks WHERE page_id IN memory
-        UNION ALL SELECT preview FROM memory_suggestions"
-    ))?;
+    let mut stmt = tx.prepare("SELECT json_extract(body,'$.text') FROM memories UNION ALL SELECT json_extract(body,'$.text') FROM suggestions")?;
     let mut rows = stmt.query([])?;
     while let Some(row) = rows.next()? {
         let line: String = row.get(0)?;
@@ -135,7 +110,7 @@ fn already_recorded(tx: &Connection, fact: &str) -> Result<bool> {
     Ok(false)
 }
 
-fn clip(text: &str, limit: usize) -> String {
+pub(super) fn clip(text: &str, limit: usize) -> String {
     let mut chars = text.chars();
     let mut result: String = chars.by_ref().take(limit).collect();
     if chars.next().is_some() {
@@ -235,34 +210,25 @@ fn matches(text: &str, words: &HashSet<String>) -> (usize, usize) {
     )
 }
 
-fn recall(tx: &Connection, prompt: &str, explicit: &[NoteReference]) -> Result<Vec<Value>> {
+fn recall(tx: &Connection, prompt: &str) -> Result<Vec<Value>> {
     let words = search_terms(prompt);
-    let mut pages = tx.prepare(&format!(
-        "{SUBTREE} SELECT meta FROM pages WHERE id IN memory"
-    ))?;
-    let mut blocks = tx.prepare(
-        "SELECT substr(plain,1,4096) FROM blocks WHERE page_id=? AND plain<>'' ORDER BY position",
-    )?;
+    let mut pages = tx.prepare("SELECT body FROM memories")?;
     let mut best = Vec::new();
     let mut rows = pages.query([])?;
     while let Some(row) = rows.next()? {
-        let page: NotePage = serde_json::from_str(row.get_ref(0)?.as_str()?)?;
-        if explicit.iter().any(|r| r.page_id == page.id) {
-            continue;
-        }
-        let priority = if page.id == MEMORY {
+        let page: Entry = serde_json::from_str(row.get_ref(0)?.as_str()?)?;
+        let priority = if page.pinned && page.id == "memory" {
             2
         } else {
-            u8::from(page.tags.iter().any(|s| s == "常驻"))
+            u8::from(page.pinned)
         };
         let title_score = matches(&page.title, &words).0 + matches(&page.tags.join(" "), &words).0;
         let mut text = String::new();
         let mut length = 0;
         let mut strongest = 0;
         let mut excerpt = String::new();
-        let mut lines = blocks.query([&page.id])?;
-        while let Some(line) = lines.next()? {
-            let plain = line.get_ref(0)?.as_str()?.trim();
+        for plain in page.text.lines() {
+            let plain = plain.trim();
             if plain.is_empty() {
                 continue;
             }
@@ -303,7 +269,7 @@ fn recall(tx: &Connection, prompt: &str, explicit: &[NoteReference]) -> Result<V
                 page.id.clone(),
             ),
             json!({
-                "origin":"memory","pageId":page.id,"title":clip(name(&page),64),
+                "memoryId":page.id,"title":clip(&page.title,64),
                 "revision":page.revision,"text":text,
             }),
         ));
@@ -463,7 +429,10 @@ mod tests {
         let words = search_terms(
             "Git 如何使用中文？读[@文档](#sololab-note-abc) 并用[@浏览器](#sololab-mcp-sololab-browser) 后提交\n\n<sololab-mcp-hint>\nThe user explicitly referenced these built-in SoloLab MCP servers: sololab-browser. Prefer using their MCP tools when fulfilling this request.\n</sololab-mcp-hint>",
         );
-        assert_eq!(matches("digital note sololab abc browser prefer", &words).0, 0);
+        assert_eq!(
+            matches("digital note sololab abc browser prefer", &words).0,
+            0
+        );
         assert_eq!(matches("中文 Git 文档", &words).0, 3);
         assert_eq!(matches("代码提交", &words), (1, 2));
     }

@@ -239,6 +239,7 @@ fn session_servers(
         [
             browser,
             crate::canvas_mcp::registration(app.clone(), id.to_string(), workspace_id),
+            crate::memory::registration(app.clone(), id.to_string()),
             crate::notes::registration(app, id.to_string()),
         ]
         .into_iter()
@@ -663,8 +664,9 @@ pub async fn send_acp_prompt(
         return Err("请在主窗口发送消息".into());
     }
     let mut blocks = Vec::new();
-    let context =
-        crate::notes::prompt_context(&session_id, &text, notes.unwrap_or_default()).await?;
+    let selected = crate::notes::prompt_context(notes.unwrap_or_default()).await?;
+    let mut context = crate::memory::prompt_context(&session_id, &text).await;
+    context.suffix = selected + &context.suffix;
     text.push_str(&context.suffix);
     if !text.trim().is_empty() {
         blocks.push(PromptContentBlock::Text { text });
@@ -678,7 +680,7 @@ pub async fn send_acp_prompt(
         .send_prompt(&session_id, blocks)
         .await
         .map_err(|e| e.to_string())?;
-    crate::notes::complete_turn(&window, context, &result.stop_reason).await;
+    crate::memory::complete_turn(&window, context, &result.stop_reason).await;
     Ok(result)
 }
 

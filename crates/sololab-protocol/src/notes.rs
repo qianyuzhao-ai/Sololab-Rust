@@ -49,14 +49,6 @@ pub struct NoteReference {
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum MemoryMode {
-    Manual,
-    Review,
-    Auto,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub enum NoteStartPage {
     Last,
     Home,
@@ -69,8 +61,6 @@ pub enum NoteStartPage {
 pub enum NotePreference {
     StartPage(NoteStartPage),
     ShowBacklinks(bool),
-    RecallMemory(bool),
-    ExtractMemory(bool),
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -147,12 +137,5 @@ pub enum NoteRequest {
     SetPreference {
         #[serde(flatten)]
         preference: NotePreference,
-    },
-    SetMemoryMode {
-        mode: MemoryMode,
-    },
-    ReviewMemory {
-        id: String,
-        accept: bool,
     },
 }

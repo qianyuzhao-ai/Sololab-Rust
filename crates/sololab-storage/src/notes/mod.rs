@@ -3,19 +3,16 @@
 mod agent;
 mod document;
 mod images;
-mod memory;
-
-pub use memory::{MemoryCapture, TurnMemory};
-
+mod legacy;
 use self::document::*;
+use crate::local_db::*;
 use anyhow::{bail, ensure, Context, Result};
 use chrono::{NaiveDate, Utc};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior, MAIN_DB};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use sololab_protocol::notes::{
-    MemoryMode, NoteBlock, NoteDocument, NotePage, NotePreference, NoteReference, NoteRequest,
-    NoteStartPage,
+    NoteBlock, NoteDocument, NotePage, NotePreference, NoteReference, NoteRequest, NoteStartPage,
 };
 use std::{
     collections::HashMap,
@@ -28,7 +25,6 @@ pub struct Notes {
     directory: PathBuf,
 }
 
-const MEMORY: &str = "memory";
 const JOURNAL: &str = "journal";
 const CONFLICT: &str = "笔记已在其他位置更新，当前草稿已保留。请先查看最新版本。";
 
@@ -47,19 +43,18 @@ impl Notes {
             let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
             if version(&tx)? == 0 {
                 tx.execute_batch(include_str!("schema.sql"))?;
-                write(
-                    &tx,
-                    new_page(MEMORY.into(), "Agent 记忆".into(), None),
-                    "system",
-                )?;
             }
             tx.commit()?;
         }
         ensure!(
-            version(&db)? == 1,
+            version(&db)? <= 2,
             "笔记库版本较新，请使用更新的 SoloLab 打开"
         );
-        Ok(Self { db, directory })
+        let mut notes = Self { db, directory };
+        if version(&notes.db)? == 1 {
+            notes.migrate_legacy(root)?;
+        }
+        Ok(notes)
     }
 
     fn backup(&self) -> Result<String> {
@@ -169,7 +164,7 @@ impl Notes {
             Trash { id, revision, .. } => {
                 let doc = checked_page(&tx, &id, revision)?;
                 ensure!(
-                    id != MEMORY && id != JOURNAL && doc.page.day.is_none(),
+                    id != JOURNAL && doc.page.day.is_none(),
                     "保留的页面不能移入回收站"
                 );
                 tx.execute(
@@ -234,34 +229,10 @@ impl Notes {
                 doc.blocks = source.blocks;
                 json!(write(&tx, doc, "restore")?)
             }
-            SetMemoryMode { mode } => set_preference(&tx, "memoryMode", mode)?,
             SetPreference { preference } => match preference {
                 NotePreference::StartPage(page) => set_preference(&tx, "startPage", page)?,
                 NotePreference::ShowBacklinks(show) => set_preference(&tx, "showBacklinks", show)?,
-                NotePreference::RecallMemory(enabled) => {
-                    set_preference(&tx, "recallMemory", enabled)?
-                }
-                NotePreference::ExtractMemory(enabled) => {
-                    set_preference(&tx, "extractMemory", enabled)?
-                }
             },
-            ReviewMemory { id, accept } => {
-                if accept {
-                    let (raw, author): (String, String) = tx.query_row(
-                        "SELECT document,author FROM memory_suggestions WHERE id=?",
-                        [&id],
-                        |r| Ok((r.get(0)?, r.get(1)?)),
-                    )?;
-                    let doc: NoteDocument = serde_json::from_str(&raw)?;
-                    ensure!(
-                        is_memory(&tx, &doc.page)?,
-                        "目标已移出 Agent 记忆，请重新确认"
-                    );
-                    write(&tx, doc, &author)?;
-                }
-                tx.execute("DELETE FROM memory_suggestions WHERE id=?", [id])?;
-                Value::Null
-            }
         };
         if let Some(key) = key {
             // Only store the version pointer, never a second copy of the whole page.
@@ -296,45 +267,6 @@ impl Notes {
         }
         Ok(result)
     }
-}
-
-struct Receipt {
-    key: String,
-    fingerprint: Vec<u8>,
-}
-
-fn receipt(author: &str, key: &str, data: &impl serde::Serialize) -> Result<Receipt> {
-    ensure!(!key.trim().is_empty() && key.len() <= 128, "无效的请求 ID");
-    Ok(Receipt {
-        key: format!("{author}:{key}"),
-        fingerprint: Sha256::digest(serde_json::to_vec(data)?).to_vec(),
-    })
-}
-
-fn replay(tx: &Connection, key: &Receipt) -> Result<Option<Value>> {
-    let row = tx
-        .query_row(
-            "SELECT fingerprint,result FROM requests WHERE id=?",
-            [&key.key],
-            |r| Ok((r.get::<_, Vec<u8>>(0)?, r.get::<_, String>(1)?)),
-        )
-        .optional()?;
-    let Some((fingerprint, value)) = row else {
-        return Ok(None);
-    };
-    ensure!(
-        key.fingerprint == fingerprint,
-        "请求 ID 已用于不同的笔记操作"
-    );
-    Ok(Some(serde_json::from_str(&value)?))
-}
-
-fn record(tx: &Connection, key: Receipt, result: &Value) -> Result<()> {
-    tx.execute(
-        "INSERT INTO requests(id,fingerprint,result) VALUES (?,?,?)",
-        params![key.key, key.fingerprint, result.to_string()],
-    )?;
-    Ok(())
 }
 
 fn exists(tx: &Connection, id: &str) -> Result<bool> {
@@ -419,10 +351,6 @@ fn path(tx: &Connection, p: &NotePage) -> Result<Vec<String>> {
         .collect())
 }
 
-fn is_memory(tx: &Connection, p: &NotePage) -> Result<bool> {
-    Ok(p.id == MEMORY || ancestors(tx, p)?.iter().any(|a| a.id == MEMORY))
-}
-
 fn pages(tx: &Connection, trash: bool) -> Result<Vec<NotePage>> {
     let query = if trash {
         "SELECT meta FROM pages WHERE trashed_by=id ORDER BY rowid DESC"
@@ -441,30 +369,6 @@ fn titles(pages: &[NotePage]) -> HashMap<String, String> {
         .collect()
 }
 
-fn set_preference(tx: &Connection, key: &str, value: impl serde::Serialize) -> Result<Value> {
-    tx.execute(
-        "INSERT OR REPLACE INTO preferences(key,value) VALUES (?,?)",
-        params![key, serde_json::to_string(&value)?],
-    )?;
-    Ok(Value::Null)
-}
-
-fn preference<T: serde::de::DeserializeOwned>(tx: &Connection, key: &str, default: T) -> Result<T> {
-    let value = tx
-        .query_row("SELECT value FROM preferences WHERE key=?", [key], |r| {
-            r.get::<_, String>(0)
-        })
-        .optional()?;
-    Ok(match value {
-        Some(raw) => serde_json::from_str(&raw)?,
-        None => default,
-    })
-}
-
-fn memory_mode(tx: &Connection) -> Result<MemoryMode> {
-    preference(tx, "memoryMode", MemoryMode::Review)
-}
-
 fn index(tx: &Connection) -> Result<Value> {
     let links=tx.prepare("SELECT l.page_id,l.target FROM links l JOIN pages p ON l.page_id=p.id WHERE p.trashed_by IS NULL")?
         .query_map([],|r|Ok(json!({"pageId":r.get::<_,String>(0)?,"targetId":r.get::<_,String>(1)?})))?
@@ -474,16 +378,11 @@ fn index(tx: &Connection) -> Result<Value> {
         .query_map([],|r|Ok(json!({"pageId":r.get::<_,String>(0)?,"blockId":r.get::<_,String>(1)?,
           "text":r.get::<_,String>(2)?,"checked":r.get::<_,bool>(3)?,"completedAt":r.get::<_,Option<String>>(4)?})))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    let suggestions=tx.prepare("SELECT id,title,preview FROM memory_suggestions ORDER BY rowid")?
-        .query_map([],|r|Ok(json!({"id":r.get::<_,String>(0)?,"title":r.get::<_,String>(1)?,"text":r.get::<_,String>(2)?})))?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(
         json!({"pages":pages(tx,false)?,"trash":pages(tx,true)?,"links":links,"tasks":tasks,
-        "startPage":preference(tx, "startPage", NoteStartPage::Last)?,
-        "showBacklinks":preference(tx, "showBacklinks", true)?,
-        "recallMemory":preference(tx, "recallMemory", true)?,
-        "extractMemory":preference(tx, "extractMemory", true)?,
-        "memoryMode":memory_mode(tx)?,"suggestions":suggestions}),
+                "startPage":preference(tx, "startPage", NoteStartPage::Last)?,
+                "showBacklinks":preference(tx, "showBacklinks", true)?,
+        }),
     )
 }
 
@@ -512,7 +411,7 @@ fn write(tx: &Connection, mut doc: NoteDocument, author: &str) -> Result<NoteDoc
         p.title.len() <= 4096 && p.tags.len() <= 128 && p.tags.iter().all(|t| t.len() <= 512),
         "笔记标题或标签过长"
     );
-    if p.id == JOURNAL || p.id == MEMORY {
+    if p.id == JOURNAL {
         ensure!(p.parent_id.is_none(), "保留的顶层页面不能移动");
     }
     if p.day.is_some() {

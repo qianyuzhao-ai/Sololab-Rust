@@ -1,4 +1,4 @@
-import type { MemoryMode, NoteDocument, NotePage, NotePreference, NoteReference, NotesIndex, NoteTask } from "@sololab/shared-types";
+import type { NoteDocument, NotePage, NotePreference, NoteReference, NotesIndex, NoteTask } from "@sololab/shared-types";
 import { localDay, mergeDocument } from "./model";
 
 type Call = typeof import("../../bridge/notes").notesRequest;
@@ -193,7 +193,7 @@ export class NotesStore {
       if (index.startPage === "home") return this.show(undefined, { id: "home" });
       if (index.startPage === "today") return this.showToday();
       const last = localStorage.getItem(key);
-      const selected = index.pages.find(p => p.id === last) ?? index.pages.find(p => p.id !== "memory");
+      const selected = index.pages.find(p => p.id === last) ?? index.pages[0];
       if (selected) await this.show(await this.call({ kind: "read", id: selected.id }));
       else await this.show(undefined, { id: "home" });
     });
@@ -231,17 +231,6 @@ export class NotesStore {
   async setPreference(preference: NotePreference) {
     await this.call({ kind: "setPreference", ...preference });
     await this.refresh();
-  }
-
-  async setMemoryMode(mode: MemoryMode) {
-    await this.call({ kind: "setMemoryMode", mode });
-    await this.refresh();
-  }
-
-  async reviewMemory(id: string, accept: boolean) {
-    if (accept) await this.flush();
-    await this.call({ kind: "reviewMemory", id, accept });
-    await this.externalChange();
   }
 
   async backup() {
