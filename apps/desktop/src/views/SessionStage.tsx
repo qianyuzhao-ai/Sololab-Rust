@@ -1,4 +1,4 @@
-import logo from "../../src-tauri/icons/128x128@2x.png";
+import logo from "../../src-tauri/icons/cat.png";
 import { startVoice, supportsVoice } from "../bridge/voice";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { mentionOptions } from "./notes/model";

@@ -1,4 +1,4 @@
-import logo from "../../src-tauri/icons/icon.png";
+import logo from "../../src-tauri/icons/cat.png";
 
 export function Startup({ status }: { status: string }) {
   return (

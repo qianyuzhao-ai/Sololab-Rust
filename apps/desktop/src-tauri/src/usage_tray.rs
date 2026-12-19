@@ -144,11 +144,8 @@ pub fn setup(app: &App) -> tauri::Result<()> {
     WEBVIEW.set(Some(panel.clone()));
     unsafe { sololab_notch_install_peek(open_from_notch_peek) };
 
-    let Some(icon) = app.default_window_icon() else {
-        return Ok(());
-    };
     TrayIconBuilder::with_id("usage")
-        .icon(icon.clone())
+        .icon_templated(tauri::include_image!("icons/tray.png"))
         .tooltip("SoloLab · 用量")
         .show_menu_on_left_click(false)
         .on_tray_icon_event(move |tray, event| {

@@ -502,6 +502,42 @@ final class NotchPeekController {
     }
 }
 
+// Shared with scripts/generate-icons.swift. Coordinates are relative to the cord.
+enum SoloLabCat {
+    static let head: CGPath = {
+        let head = CGMutablePath()
+        head.move(to: CGPoint(x: -12, y: -24))
+        head.addQuadCurve(to: CGPoint(x: -11, y: -14), control: CGPoint(x: -13, y: -13))
+        head.addLine(to: CGPoint(x: -5, y: -17.5))
+        head.addQuadCurve(to: CGPoint(x: 5, y: -17.5), control: CGPoint(x: 0, y: -16))
+        head.addLine(to: CGPoint(x: 11, y: -14))
+        head.addQuadCurve(to: CGPoint(x: 12, y: -24), control: CGPoint(x: 13, y: -13))
+        head.addCurve(to: CGPoint(x: 0, y: -34), control1: CGPoint(x: 14, y: -31),
+                      control2: CGPoint(x: 8, y: -34))
+        head.addCurve(to: CGPoint(x: -12, y: -24), control1: CGPoint(x: -8, y: -34),
+                      control2: CGPoint(x: -14, y: -31))
+        head.closeSubpath()
+        return head
+    }()
+
+    static let eyes: CGPath = {
+        let eyes = CGMutablePath()
+        for x: CGFloat in [-5, 5] {
+            eyes.addRoundedRect(in: CGRect(x: x - 1.25, y: -27, width: 2.5, height: 4.5),
+                                cornerWidth: 1.25, cornerHeight: 1.25)
+        }
+        return eyes
+    }()
+
+    static let smile: CGPath = {
+        let smile = CGMutablePath()
+        smile.move(to: CGPoint(x: -2.5, y: -28))
+        smile.addQuadCurve(to: CGPoint(x: 0, y: -28), control: CGPoint(x: -1.25, y: -30))
+        smile.addQuadCurve(to: CGPoint(x: 2.5, y: -28), control: CGPoint(x: 1.25, y: -30))
+        return smile
+    }()
+}
+
 // Local origin is the cord's attachment point. Rotate the whole charm around
 // it so the cord stays taut as the cat settles.
 private final class NotchCharm: CALayer {
@@ -535,28 +571,9 @@ private final class NotchCharm: CALayer {
         detail(CGPath(ellipseIn: CGRect(x: -2.5, y: -18, width: 5, height: 5), transform: nil),
                fill: ink, stroke: edge)
 
-        let head = CGMutablePath()
-        head.move(to: CGPoint(x: -12, y: -24))
-        head.addQuadCurve(to: CGPoint(x: -11, y: -14), control: CGPoint(x: -13, y: -13))
-        head.addLine(to: CGPoint(x: -5, y: -17.5))
-        head.addQuadCurve(to: CGPoint(x: 5, y: -17.5), control: CGPoint(x: 0, y: -16))
-        head.addLine(to: CGPoint(x: 11, y: -14))
-        head.addQuadCurve(to: CGPoint(x: 12, y: -24), control: CGPoint(x: 13, y: -13))
-        head.addCurve(to: CGPoint(x: 0, y: -34), control1: CGPoint(x: 14, y: -31),
-                      control2: CGPoint(x: 8, y: -34))
-        head.addCurve(to: CGPoint(x: -12, y: -24), control1: CGPoint(x: -8, y: -34),
-                      control2: CGPoint(x: -14, y: -31))
-        head.closeSubpath()
-        detail(head, fill: ink, stroke: edge, width: 0.8)
-        for x: CGFloat in [-5, 5] {
-            detail(CGPath(roundedRect: CGRect(x: x - 1.25, y: -27, width: 2.5, height: 4.5),
-                          cornerWidth: 1.25, cornerHeight: 1.25, transform: nil), fill: light)
-        }
-        let smile = CGMutablePath()
-        smile.move(to: CGPoint(x: -2.5, y: -28))
-        smile.addQuadCurve(to: CGPoint(x: 0, y: -28), control: CGPoint(x: -1.25, y: -30))
-        smile.addQuadCurve(to: CGPoint(x: 2.5, y: -28), control: CGPoint(x: 1.25, y: -30))
-        detail(smile, stroke: light)
+        detail(SoloLabCat.head, fill: ink, stroke: edge, width: 0.8)
+        detail(SoloLabCat.eyes, fill: light)
+        detail(SoloLabCat.smile, stroke: light)
     }
 
     override init(layer: Any) { super.init(layer: layer) }
