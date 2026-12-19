@@ -205,7 +205,19 @@ private final class Voice: NSObject {
     private var pendingDelivery: (id: String, text: String)?
     private var showHud = false
     private var configuring = false
-    private let hud = VoiceHud()
+    private lazy var hud: VoiceHud = VoiceHud(
+        onStop: { [weak self] in self?.stream?.stop() },
+        onCancel: { [weak self] in
+            guard let self else { return }
+            if self.stream != nil {
+                self.finish("cancel", "")
+            } else {
+                // Transcription has finished and the editor is acknowledging delivery.
+                self.pendingDelivery = nil
+                self.hud.hide()
+            }
+        }
+    )
 
     var isActive: Bool { stream != nil || hud.isVisible }
 
@@ -366,7 +378,7 @@ private final class Voice: NSObject {
             }
         case .external:
             if let app, insertIntoFocusedField(text, app: app) {
-                hud.hide()
+                hud.show(.result(text: text, delivery: .inserted))
             } else {
                 promptCopyFallback(text)
             }
@@ -383,7 +395,7 @@ private final class Voice: NSObject {
         guard let pending = pendingDelivery, pending.id == id else { return }
         pendingDelivery = nil
         if inserted {
-            if stream == nil { hud.hide() }
+            hud.show(.result(text: pending.text, delivery: .inserted))
         } else {
             promptCopyFallback(pending.text)
         }
@@ -395,7 +407,7 @@ private final class Voice: NSObject {
             hud.hide()
             return
         }
-        hud.show(.result(text: trimmed, copied: copyTranscript(trimmed)))
+        hud.show(.result(text: trimmed, delivery: copyTranscript(trimmed) ? .copied : .manual))
     }
 
     func finish(_ phase: String, _ text: String) {

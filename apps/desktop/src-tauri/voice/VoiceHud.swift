@@ -9,12 +9,16 @@ import QuartzCore
 @_silgen_name("sololab_hide_usage_panel")
 private func sololabHideUsagePanel()
 
+enum TranscriptDelivery: Equatable {
+    case inserted, copied, manual
+}
+
 enum VoiceHudState: Equatable {
     case hidden
     case waking
     case recording(text: String, toggleHint: String, cancelHint: String)
     case transcribing
-    case result(text: String, copied: Bool)
+    case result(text: String, delivery: TranscriptDelivery)
     case error(message: String)
     case warning(message: String)
 }
@@ -65,7 +69,7 @@ private func makeRadialGlowImage(r: CGFloat, g: CGFloat, b: CGFloat, alpha: CGFl
     return ctx.makeImage()
 }
 
-private func makeGlassDomeImage(size: Int = 128) -> CGImage? {
+private func makeGlassDomeImage(size: Int = 384) -> CGImage? {
     let colorSpace = CGColorSpaceCreateDeviceRGB()
     guard let ctx = CGContext(
         data: nil,
@@ -78,44 +82,44 @@ private func makeGlassDomeImage(size: Int = 128) -> CGImage? {
     ) else { return nil }
 
     let s = CGFloat(size)
-    // Subtle upper specular dome crescent
-    ctx.saveGState()
-    let domeRect = CGRect(x: s * 0.14, y: s * 0.56, width: s * 0.72, height: s * 0.38)
-    ctx.addEllipse(in: domeRect)
-    ctx.clip()
-    let domeColors: [CGColor] = [
-        CGColor(colorSpace: colorSpace, components: [1, 1, 1, 0.64])!,
-        CGColor(colorSpace: colorSpace, components: [1, 1, 1, 0.14])!,
-        CGColor(colorSpace: colorSpace, components: [1, 1, 1, 0.0])!,
-    ]
-    if let g = CGGradient(colorsSpace: colorSpace, colors: domeColors as CFArray, locations: [0, 0.52, 1]) {
-        ctx.drawLinearGradient(
-            g,
-            start: CGPoint(x: s * 0.5, y: domeRect.maxY),
-            end: CGPoint(x: s * 0.5, y: domeRect.minY),
-            options: []
-        )
+    // Bake the edge refraction and reflected light once, independently of
+    // the moving color underneath. Coordinates are normalized to the sphere.
+    ctx.scaleBy(x: s, y: s)
+    let center = CGPoint(x: 0.5, y: 0.5)
+    func light(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ a: CGFloat) -> CGColor {
+        CGColor(colorSpace: colorSpace, components: [r, g, b, a])!
     }
-    ctx.restoreGState()
-
-    // Crisp subtle bottom internal bounce
-    ctx.saveGState()
-    let causticRect = CGRect(x: s * 0.20, y: s * 0.05, width: s * 0.60, height: s * 0.18)
-    ctx.addEllipse(in: causticRect)
-    ctx.clip()
-    let causticColors: [CGColor] = [
-        CGColor(colorSpace: colorSpace, components: [0.68, 0.86, 1.0, 0.32])!,
-        CGColor(colorSpace: colorSpace, components: [0.68, 0.86, 1.0, 0.0])!,
-    ]
-    if let g = CGGradient(colorsSpace: colorSpace, colors: causticColors as CFArray, locations: [0, 1]) {
-        ctx.drawLinearGradient(
-            g,
-            start: CGPoint(x: s * 0.5, y: causticRect.minY),
-            end: CGPoint(x: s * 0.5, y: causticRect.maxY),
-            options: []
-        )
+    let clear = light(1, 1, 1, 0)
+    let edge = [clear, light(0, 0, 0.07, 0.30), light(0.56, 0.76, 1, 0.14),
+                light(0.20, 0.30, 0.46, 0.06), light(0.83, 0.92, 1, 0.62)]
+    if let gradient = CGGradient(colorsSpace: colorSpace, colors: edge as CFArray,
+                                 locations: [0, 0.62, 0.89, 0.96, 1]) {
+        ctx.drawRadialGradient(gradient, startCenter: center, startRadius: 0,
+                               endCenter: center, endRadius: 0.5, options: [])
     }
-    ctx.restoreGState()
+    func reflection(_ from: CGPoint, _ to: CGPoint, _ color: CGColor) {
+        ctx.saveGState()
+        ctx.clip()
+        if let gradient = CGGradient(colorsSpace: colorSpace, colors: [color, clear] as CFArray, locations: [0, 1]) {
+            ctx.drawLinearGradient(gradient, start: from, end: to, options: .drawsBeforeStartLocation)
+        }
+        ctx.restoreGState()
+    }
+    ctx.move(to: CGPoint(x: 0.06, y: 0.60))
+    ctx.addCurve(to: CGPoint(x: 0.91, y: 0.69), control1: CGPoint(x: 0.14, y: 1.05),
+                 control2: CGPoint(x: 0.72, y: 1.10))
+    ctx.addQuadCurve(to: CGPoint(x: 0.06, y: 0.60), control: CGPoint(x: 0.45, y: 0.38))
+    reflection(CGPoint(x: 0.30, y: 0.96), CGPoint(x: 0.39, y: 0.71), light(0.93, 0.97, 1, 0.81))
+    ctx.addEllipse(in: CGRect(x: 0.035, y: 0.035, width: 0.93, height: 0.93))
+    reflection(CGPoint(x: 0.62, y: 0.035), CGPoint(x: 0.56, y: 0.24), light(0.54, 0.79, 1, 0.56))
+    ctx.setLineCap(.round)
+    for (angle, length, thickness, opacity) in [(1.95, 0.41, 0.012, 0.85), (2.43, 0.06, 0.014, 0.76),
+                                                 (4.67, 0.58, 0.008, 0.60)] {
+        ctx.setLineWidth(thickness)
+        ctx.setStrokeColor(light(0.94, 0.98, 1, opacity))
+        ctx.addArc(center: center, radius: 0.466, startAngle: angle, endAngle: angle + length, clockwise: false)
+        ctx.strokePath()
+    }
 
     return ctx.makeImage()
 }
@@ -196,7 +200,7 @@ private final class SiriOrbView: NSView {
 
         rimLayer.fillColor = NSColor.clear.cgColor
         rimLayer.strokeColor = NSColor.white.withAlphaComponent(0.38).cgColor
-        rimLayer.lineWidth = 1.0
+        rimLayer.lineWidth = 0.75
         sphereLayer.addSublayer(rimLayer)
 
         orbitPrimaryArc.fillColor = NSColor.clear.cgColor
@@ -300,8 +304,7 @@ private final class SiriOrbView: NSView {
             ]
             setBlobSprites([spriteMint, spriteCyan, spriteMint, spriteMint], opacities: [0.78, 0.34, 0.45, 0.22])
             orbitLayer.isHidden = true
-            glyphLayer.isHidden = false
-            updateGlyphPath(size: min(bounds.width, bounds.height))
+            glyphLayer.isHidden = true
         case .error:
             baseGradient.colors = [
                 NSColor(calibratedRed: 0.29, green: 0.07, blue: 0.12, alpha: 0.96).cgColor,
@@ -336,12 +339,7 @@ private final class SiriOrbView: NSView {
         guard s > 0 else { return }
         glyphLayer.frame = sphereLayer.bounds
         let p = CGMutablePath()
-        if mood == .copied {
-            glyphLayer.lineWidth = max(2.0, s * 0.08)
-            p.move(to: CGPoint(x: s * 0.30, y: s * 0.50))
-            p.addLine(to: CGPoint(x: s * 0.44, y: s * 0.36))
-            p.addLine(to: CGPoint(x: s * 0.72, y: s * 0.64))
-        } else if mood == .error {
+        if mood == .error {
             glyphLayer.lineWidth = max(2.0, s * 0.082)
             p.move(to: CGPoint(x: s * 0.5, y: s * 0.69))
             p.addLine(to: CGPoint(x: s * 0.5, y: s * 0.44))
@@ -403,11 +401,11 @@ private final class SiriOrbView: NSView {
             let sine = sin(breathPhase)
             switch mood {
             case .waking:
-                breathScale = 0.99 + sine * 0.05
+                breathScale = 0.98 + sine * 0.02
             case .listening:
-                breathScale = 0.995 + sine * 0.095 + smoothLevel * 0.08
+                breathScale = 0.98 + sine * 0.024 + smoothLevel * 0.04
             case .speaking:
-                breathScale = 1.01 + sine * 0.15 + smoothLevel * 0.14
+                breathScale = 0.98 + sine * 0.032 + smoothLevel * 0.06
             case .transcribing, .copied, .error, .warning:
                 breathScale = 1.0
             }
@@ -509,72 +507,87 @@ private final class SiriOrbView: NSView {
 
 // MARK: - Downward-Extending Notch Voice HUD Controller
 
-private final class RecordingHint: NSView {
-    private let key = NSTextField(labelWithString: "")
-    private let action = NSTextField(labelWithString: "")
+private final class VoiceButton: NSButton {
+    private let primary: Bool
 
-    init(action title: String, primary: Bool) {
+    init(primary: Bool) {
+        self.primary = primary
         super.init(frame: .zero)
-        key.font = .systemFont(ofSize: SoloLabTheme.fontMeta, weight: .medium)
-        key.alignment = .center
-        key.wantsLayer = true
-        key.layer?.cornerRadius = 5
-        key.layer?.backgroundColor = NSColor.white.withAlphaComponent(primary ? 0.16 : 0.08).cgColor
-        action.stringValue = title
-        action.font = .systemFont(ofSize: SoloLabTheme.fontCaption, weight: .medium)
-        key.textColor = primary ? SoloLabTheme.dark.textPrimary : SoloLabTheme.dark.textSecondary
-        action.textColor = key.textColor
-        addSubview(key)
-        addSubview(action)
+        isBordered = false
+        setButtonType(.momentaryChange)
+        refusesFirstResponder = true
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
-    func update(_ shortcut: String) {
-        isHidden = shortcut.isEmpty
-        key.stringValue = shortcut
-        key.sizeToFit()
-        key.frame.size.width += 10
-        action.sizeToFit()
-        action.frame.origin.x = key.frame.maxX + 6
-        key.frame.origin.y = round((20 - key.frame.height) / 2)
-        action.frame.origin.y = round((20 - action.frame.height) / 2)
-        frame.size = NSSize(width: isHidden ? 0 : action.frame.maxX, height: 20)
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    func configure(_ label: String, shortcut: String = "") {
+        title = label
+        let color = primary ? SoloLabTheme.dark.onAction : SoloLabTheme.dark.textPrimary
+        let text = NSMutableAttributedString(string: label, attributes: [
+            .font: NSFont.systemFont(ofSize: SoloLabTheme.fontUI, weight: .semibold),
+            .foregroundColor: color
+        ])
+        if !shortcut.isEmpty {
+            text.append(NSAttributedString(string: "  " + shortcut, attributes: [
+                .font: NSFont.systemFont(ofSize: SoloLabTheme.fontMeta, weight: .medium),
+                .foregroundColor: color.withAlphaComponent(0.75)
+            ]))
+        }
+        attributedTitle = text
+        setAccessibilityLabel(shortcut.isEmpty ? label : "\(label)，\(shortcut)")
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 16, yRadius: 16)
+        let color = primary ? SoloLabTheme.dark.action : NSColor.white
+        let opacity: CGFloat = primary ? (isHighlighted ? 0.72 : 0.97) : (isHighlighted ? 0.24 : 0.13)
+        NSGradient(starting: color.withAlphaComponent(opacity),
+                   ending: color.withAlphaComponent(opacity * 0.68))?.draw(in: shape, angle: 90)
+        NSColor.white.withAlphaComponent(primary ? 0.46 : 0.20).setStroke()
+        shape.lineWidth = 0.75
+        shape.stroke()
+        let label = attributedTitle
+        let size = label.size()
+        let scale = min(1, (bounds.width - 12) / max(size.width, 1))
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current?.cgContext.translateBy(x: bounds.midX, y: bounds.midY)
+        NSGraphicsContext.current?.cgContext.scaleBy(x: scale, y: scale)
+        label.draw(at: NSPoint(x: round(-size.width / 2), y: round(-size.height / 2)))
+        NSGraphicsContext.restoreGraphicsState()
     }
 }
 
 final class VoiceHud {
     private let panel: NSPanel
     private let surface: NotchSurfaceView
-    private let contentLayer = NSView()
-    private let orbView = SiriOrbView(frame: NSRect(x: 0, y: 0, width: 30, height: 30))
-    private let primaryLabel = NSTextField(labelWithString: "")
-    private let statusPill = NSView()
-    private let statusPillLabel = NSTextField(labelWithString: "已复制到剪贴板")
+    private let content = NSView()
+    private let orb = SiriOrbView(frame: .zero)
+    private let heading = NSTextField(labelWithString: "")
     private let timerLabel = NSTextField(labelWithString: "00:00")
-    private let finishHint = RecordingHint(action: "结束并转写", primary: true)
-    private let cancelHint = RecordingHint(action: "取消录音", primary: false)
-    private let repeatLabel = NSTextField(labelWithString: "再按")
-    private let copyButton = NSButton(title: "复制", target: nil, action: nil)
-    private let closeButton = NSButton(title: "×", target: nil, action: nil)
+    private let scroll = NSScrollView()
+    private let transcript = NSTextView()
+    private let primary = VoiceButton(primary: true)
+    private let exit = VoiceButton(primary: false)
+    private let pasteboard: NSPasteboard
+    private let onStop: () -> Void
+    private let onCancel: () -> Void
 
     private var state: VoiceHudState = .hidden
-    private var copiedText: String = ""
-    private var currentTopBand: CGFloat = NotchMetrics.defaultTopBand
     private var recordingStart: CFAbsoluteTime?
     private var clockTimer: Timer?
     private var hideWork: DispatchWorkItem?
 
     var isVisible: Bool { state != .hidden }
 
-    init() {
-        let initialRect = NSRect(x: 0, y: 0, width: 276, height: 84)
-        panel = NSPanel(
-            contentRect: initialRect,
-            styleMask: [.borderless, .nonactivatingPanel],
-            backing: .buffered,
-            defer: false
-        )
+    init(onStop: @escaping () -> Void, onCancel: @escaping () -> Void, pasteboard: NSPasteboard = .general) {
+        self.pasteboard = pasteboard
+        self.onStop = onStop
+        self.onCancel = onCancel
+        let initial = NSRect(x: 0, y: 0, width: 460, height: 206)
+        panel = NSPanel(contentRect: initial, styleMask: [.borderless, .nonactivatingPanel],
+                        backing: .buffered, defer: false)
         panel.level = NotchMetrics.windowLevel()
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
         panel.isOpaque = false
@@ -582,166 +595,125 @@ final class VoiceHud {
         panel.hasShadow = false
         panel.animationBehavior = .none
         panel.hidesOnDeactivate = false
-        panel.ignoresMouseEvents = true
-
-        surface = NotchSurfaceView(frame: NSRect(origin: .zero, size: initialRect.size))
-        surface.earWidth = NotchMetrics.earWidth
-        surface.bottomRadius = NotchMetrics.bottomRadius
+        panel.becomesKeyOnlyIfNeeded = true
+        panel.appearance = NSAppearance(named: .darkAqua)
+        surface = NotchSurfaceView(frame: initial)
         panel.contentView = surface
+        content.wantsLayer = true
+        surface.addSubview(content)
+        content.addSubview(orb)
 
-        setupViews()
-    }
-
-    private func setupViews() {
-        contentLayer.wantsLayer = true
-        contentLayer.layer?.masksToBounds = false
-        surface.addSubview(contentLayer)
-
-        contentLayer.addSubview(orbView)
-
-        primaryLabel.font = .systemFont(ofSize: SoloLabTheme.fontUI, weight: .medium)
-        primaryLabel.textColor = SoloLabTheme.dark.textPrimary
-        primaryLabel.lineBreakMode = .byTruncatingHead
-        primaryLabel.maximumNumberOfLines = 1
-        primaryLabel.usesSingleLineMode = true
-        contentLayer.addSubview(primaryLabel)
-
-        statusPill.wantsLayer = true
-        statusPill.layer?.cornerRadius = 9
-        statusPill.layer?.backgroundColor = SoloLabTheme.dark.statusSuccess.withAlphaComponent(0.18).cgColor
-        statusPillLabel.font = .systemFont(ofSize: 10.5, weight: .semibold)
-        statusPillLabel.textColor = SoloLabTheme.dark.statusSuccess
-        statusPillLabel.alignment = .center
-        statusPill.addSubview(statusPillLabel)
-        statusPill.isHidden = true
-        contentLayer.addSubview(statusPill)
-
-        timerLabel.font = .monospacedDigitSystemFont(ofSize: SoloLabTheme.fontCaption, weight: .regular)
+        heading.font = .systemFont(ofSize: SoloLabTheme.fontUI, weight: .semibold)
+        heading.textColor = SoloLabTheme.dark.textPrimary
+        timerLabel.font = .monospacedDigitSystemFont(ofSize: SoloLabTheme.fontCaption, weight: .medium)
         timerLabel.textColor = SoloLabTheme.dark.textSecondary
         timerLabel.alignment = .right
-        contentLayer.addSubview(timerLabel)
+        content.addSubview(heading)
+        content.addSubview(timerLabel)
 
-        repeatLabel.font = .systemFont(ofSize: SoloLabTheme.fontCaption, weight: .medium)
-        repeatLabel.textColor = SoloLabTheme.dark.textPrimary
-        repeatLabel.sizeToFit()
-        contentLayer.addSubview(repeatLabel)
-        contentLayer.addSubview(finishHint)
-        contentLayer.addSubview(cancelHint)
+        scroll.drawsBackground = false
+        scroll.hasVerticalScroller = true
+        scroll.verticalScroller?.controlSize = .small
+        scroll.scrollerStyle = .overlay
+        scroll.autohidesScrollers = true
+        transcript.drawsBackground = false
+        transcript.isEditable = false
+        transcript.isSelectable = false
+        transcript.isVerticallyResizable = true
+        transcript.textContainer?.lineFragmentPadding = 0
+        transcript.textContainer?.widthTracksTextView = true
+        transcript.font = .systemFont(ofSize: SoloLabTheme.fontBody)
+        let style = NSMutableParagraphStyle()
+        style.lineSpacing = 3
+        transcript.defaultParagraphStyle = style
+        scroll.documentView = transcript
+        content.addSubview(scroll)
 
-        copyButton.isBordered = false
-        copyButton.wantsLayer = true
-        copyButton.layer?.cornerRadius = 7
-        copyButton.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.14).cgColor
-        copyButton.font = .systemFont(ofSize: 11.5, weight: .medium)
-        copyButton.contentTintColor = .white
-        copyButton.target = self
-        copyButton.action = #selector(handleCopyClicked)
-        copyButton.isHidden = true
-        contentLayer.addSubview(copyButton)
-
-        closeButton.isBordered = false
-        closeButton.wantsLayer = true
-        closeButton.layer?.cornerRadius = 7
-        closeButton.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.08).cgColor
-        closeButton.font = .systemFont(ofSize: 13, weight: .medium)
-        closeButton.contentTintColor = NSColor.white.withAlphaComponent(0.76)
-        closeButton.target = self
-        closeButton.action = #selector(handleCloseClicked)
-        closeButton.isHidden = true
-        contentLayer.addSubview(closeButton)
+        primary.target = self
+        primary.action = #selector(performPrimary)
+        exit.target = self
+        exit.action = #selector(performExit)
+        content.addSubview(primary)
+        content.addSubview(exit)
     }
 
-    @objc private func handleCopyClicked() {
-        guard !copiedText.isEmpty else { return }
-        guard copyTranscript(copiedText) else {
-            statusPillLabel.stringValue = "复制失败"
-            return
+    @objc private func performPrimary() {
+        switch state {
+        case .recording:
+            onStop()
+        case .result(let text, _):
+            if copyTranscript(text, to: pasteboard) {
+                heading.stringValue = "已复制到剪贴板"
+                primary.configure("已复制")
+                orb.setMood(.copied)
+                scheduleAutoHide(after: 2.2)
+            } else {
+                hideWork?.cancel()
+                heading.stringValue = "复制失败，请重试"
+            }
+        default: break
         }
-        orbView.setMood(.copied)
-        statusPillLabel.stringValue = "已复制 ✓"
-        copyButton.title = "已复制"
-        scheduleAutoHide(after: 2.2)
     }
 
-    @objc private func handleCloseClicked() {
-        hide()
+    @objc private func performExit() {
+        switch state {
+        case .waking, .recording, .transcribing: onCancel()
+        default: hide()
+        }
     }
 
-    func setLevel(_ level: Float) {
-        orbView.setLevel(level)
-    }
+    func setLevel(_ level: Float) { orb.setLevel(level) }
 
     func show(_ next: VoiceHudState, brief: Bool = false) {
         hideWork?.cancel()
-        hideWork = nil
-
-        if next == .hidden {
-            hide()
+        guard next != .hidden else { hide(); return }
+        if case .recording(_, let toggle, let cancel) = state,
+           case .recording(let text, toggle, cancel) = next {
+            // Partial transcripts should not interrupt an in-progress button press.
+            state = next
+            updateRecording(text: text, shortcut: toggle)
             return
         }
-
-        // Strict mutual exclusion: Usage info is never shown during voice input.
-        sololabHideUsagePanel()
-        NotchPeekController.shared.setVoiceVisible(true)
-
-        let wasHidden = (state == .hidden)
-        state = next
-
-        switch next {
-        case .recording:
-            if recordingStart == nil {
-                recordingStart = CFAbsoluteTimeGetCurrent()
-                updateTimerText()
-                startClock()
-            }
-        case .waking:
-            recordingStart = nil
-            stopClock()
-        case .transcribing, .result, .error, .warning, .hidden:
-            stopClock()
+        let opening = !isVisible
+        if opening {
+            sololabHideUsagePanel()
+            NotchPeekController.shared.setVoiceVisible(true)
         }
-
-        let screen = NotchMetrics.activeScreen()
-        currentTopBand = NotchMetrics.topBand(for: screen)
-        surface.updateMaterial()
-        applyContent(for: next)
-
-        let targetSize = measureSize(for: next)
-        let targetFrame = NotchMetrics.anchoredFrame(size: targetSize, on: screen)
-        let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-
-        if wasHidden {
-            panel.setFrame(targetFrame, display: false)
-            let bounds = NSRect(origin: .zero, size: targetFrame.size)
-            layoutSubviews(for: next, in: bounds)
+        let screen = opening ? NotchMetrics.activeScreen() : panel.screen
+        let band = NotchMetrics.topBand(for: screen)
+        // Reserve space for custom shortcuts without moving either action
+        // as partial transcripts arrive.
+        let size = NSSize(width: 460, height: band + 174)
+        let frame = NotchMetrics.anchoredFrame(size: size, on: screen)
+        if panel.frame != frame {
+            panel.setFrame(frame, display: false)
+        }
+        if opening { surface.updateMaterial() }
+        updateContent(next, width: frame.width)
+        state = next
+        if opening {
             let width = NotchMetrics.hardwareNotchWidth(for: screen) + 2 * NotchMetrics.earWidth
-            let start = NSRect(x: bounds.midX - width / 2, y: bounds.maxY - currentTopBand,
-                               width: width, height: currentTopBand)
+            let start = NSRect(x: (frame.width - width) / 2, y: frame.height - band, width: width, height: band)
             surface.reveal(from: NotchMetrics.notchPath(in: start, bottomRadius: 12))
             panel.orderFrontRegardless()
-            orbView.startAnimating(on: screen)
-        } else {
-            let duration: TimeInterval = reduced ? 0 : 0.22
-            NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = duration
-                ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
-                panel.animator().setFrame(targetFrame, display: true)
-            }
-            layoutSubviews(for: next, in: NSRect(origin: .zero, size: targetSize))
-            orbView.startAnimating(on: screen)
+            orb.startAnimating(on: screen)
         }
-
-        if case .result(_, true) = next {
-            scheduleAutoHide(after: 6.5)
+        if case .result(_, let delivery) = next, delivery != .manual {
+            scheduleAutoHide(after: 12)
         } else if brief {
-            scheduleAutoHide(after: 4.0)
+            scheduleAutoHide(after: 4)
         }
     }
 
     private func scheduleAutoHide(after seconds: TimeInterval) {
         hideWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
-            self?.hide()
+            guard let self else { return }
+            if self.panel.frame.contains(NSEvent.mouseLocation) {
+                self.scheduleAutoHide(after: 2)
+            } else {
+                self.hide()
+            }
         }
         hideWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
@@ -749,29 +721,18 @@ final class VoiceHud {
 
     func hide() {
         hideWork?.cancel()
-        hideWork = nil
         stopClock()
-        recordingStart = nil
-        copiedText = ""
         state = .hidden
-        panel.ignoresMouseEvents = true
-        orbView.stopAnimating()
+        transcript.string = ""
+        orb.stopAnimating()
         panel.orderOut(nil)
         NotchPeekController.shared.setVoiceVisible(false)
-    }
-
-    private func startClock() {
-        guard clockTimer == nil else { return }
-        let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
-            self?.updateTimerText()
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        clockTimer = timer
     }
 
     private func stopClock() {
         clockTimer?.invalidate()
         clockTimer = nil
+        recordingStart = nil
     }
 
     private func updateTimerText() {
@@ -780,199 +741,101 @@ final class VoiceHud {
         timerLabel.stringValue = String(format: "%02d:%02d", elapsed / 60, elapsed % 60)
     }
 
-    private func applyContent(for state: VoiceHudState) {
-        let theme = SoloLabTheme.dark
-        panel.ignoresMouseEvents = true
-        surface.rimTintColor = nil
-        primaryLabel.textColor = theme.textPrimary
-        primaryLabel.toolTip = nil
-        statusPill.isHidden = true
-        copyButton.isHidden = true
-        closeButton.isHidden = true
-        timerLabel.isHidden = true
-        repeatLabel.isHidden = true
-        finishHint.isHidden = true
-        cancelHint.isHidden = true
+    private func updateContent(_ next: VoiceHudState, width: CGFloat) {
+        var body = ""
+        var followEnd = false
+        primary.isHidden = true
+        exit.configure("退出")
+        exit.toolTip = "关闭面板"
+        if case .recording = next {
+            if recordingStart == nil {
+                recordingStart = CFAbsoluteTimeGetCurrent()
+                updateTimerText()
+                let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in self?.updateTimerText() }
+                RunLoop.main.add(timer, forMode: .common)
+                clockTimer = timer
+            }
+        } else {
+            stopClock()
+        }
+        timerLabel.isHidden = recordingStart == nil
 
-        switch state {
+        switch next {
         case .waking:
-            orbView.setMood(.waking)
-            primaryLabel.stringValue = "唤醒麦克风…"
-            primaryLabel.lineBreakMode = .byTruncatingTail
-            primaryLabel.isHidden = false
-
-        case .recording(let text, let toggle, let cancel):
-            orbView.setMood(text.isEmpty ? .listening : .speaking)
-            primaryLabel.stringValue = text.isEmpty ? "正在聆听" : singleLineText(text)
-            primaryLabel.lineBreakMode = .byTruncatingHead
-            primaryLabel.isHidden = false
-            timerLabel.isHidden = false
-            repeatLabel.isHidden = false
-            finishHint.update(toggle)
-            cancelHint.update(cancel)
-
+            heading.stringValue = "正在准备"
+            body = "正在唤醒麦克风…"
+            orb.setMood(.waking)
+        case .recording(_, let toggle, let cancel):
+            heading.stringValue = "正在聆听"
+            primary.isHidden = false
+            primary.configure("结束录制", shortcut: toggle)
+            exit.configure("退出", shortcut: cancel)
+            exit.toolTip = "取消录音，不保留转写内容"
         case .transcribing:
-            orbView.setMood(.transcribing)
-            primaryLabel.stringValue = "正在转写…"
-            primaryLabel.lineBreakMode = .byTruncatingTail
-            primaryLabel.isHidden = false
-
-        case .result(let text, let copied):
-            copiedText = text
-            panel.ignoresMouseEvents = false
-            orbView.setMood(copied ? .copied : .warning)
-            surface.rimTintColor = copied ? theme.statusSuccess.withAlphaComponent(0.45) : nil
-            primaryLabel.stringValue = singleLineText(text)
-            primaryLabel.lineBreakMode = .byTruncatingTail
-            primaryLabel.toolTip = text
-            primaryLabel.isHidden = false
-            statusPillLabel.stringValue = copied ? "已入剪贴板" : "请手动复制"
-            statusPill.isHidden = false
-            copyButton.title = "复制"
-            copyButton.isHidden = false
-            closeButton.isHidden = false
-
+            heading.stringValue = "正在转写"
+            if case .recording(let partial, _, _) = state, !partial.isEmpty {
+                body = partial
+            } else {
+                body = "正在整理录音…"
+            }
+            orb.setMood(.transcribing)
+            followEnd = true
+        case .result(let text, let delivery):
+            heading.stringValue = delivery == .inserted ? "已填入输入框" :
+                (delivery == .copied ? "已复制到剪贴板" : "转写完成，请手动复制")
+            body = text
+            orb.setMood(.copied)
+            primary.isHidden = false
+            primary.configure("复制")
         case .error(let message):
-            orbView.setMood(.error)
-            surface.rimTintColor = theme.statusError.withAlphaComponent(0.50)
-            primaryLabel.textColor = theme.statusError
-            primaryLabel.stringValue = message
-            primaryLabel.lineBreakMode = .byTruncatingTail
-            primaryLabel.isHidden = false
-
+            heading.stringValue = "听写失败"
+            body = message
+            orb.setMood(.error)
         case .warning(let message):
-            orbView.setMood(.warning)
-            surface.rimTintColor = theme.statusWarning.withAlphaComponent(0.50)
-            primaryLabel.textColor = theme.statusWarning
-            primaryLabel.stringValue = message
-            primaryLabel.lineBreakMode = .byTruncatingTail
-            primaryLabel.isHidden = false
-
-        case .hidden:
-            break
-        }
-    }
-
-    private func singleLineText(_ text: String) -> String {
-        text.replacingOccurrences(of: "\r\n", with: " ")
-            .replacingOccurrences(of: "\n", with: " ")
-            .replacingOccurrences(of: "\r", with: " ")
-    }
-
-    private func measureTextWidth(_ text: String, font: NSFont) -> CGFloat {
-        ceil((text as NSString).size(withAttributes: [.font: font]).width) + 6
-    }
-
-    private func measureSize(for state: VoiceHudState) -> NSSize {
-        let ears = NotchMetrics.earWidth * 2
-        let font = primaryLabel.font ?? .systemFont(ofSize: SoloLabTheme.fontUI, weight: .medium)
-        let bayHeight: CGFloat = 54
-
-        switch state {
-        case .waking:
-            return NSSize(width: 248 + ears, height: currentTopBand + bayHeight)
-
-        case .recording:
-            // Reserve both shortcuts even when a partial transcript gets long.
-            let gap: CGFloat = cancelHint.isHidden ? 0 : 18
-            let controls = repeatLabel.frame.width + 4 + finishHint.frame.width + gap + cancelHint.frame.width
-            let bodyW = 18 + 30 + 12 + controls + 18
-            return NSSize(width: ceil(bodyW) + ears, height: currentTopBand + 70)
-
-        case .transcribing:
-            let textW = measureTextWidth("正在转写…", font: font)
-            let bodyW = max(256, 20 + 30 + 12 + textW + 24)
-            return NSSize(width: bodyW + ears, height: currentTopBand + bayHeight)
-
-        case .result(let text, _):
-            let textW = measureTextWidth(singleLineText(text), font: font)
-            let bodyW = max(412, min(548, 20 + 28 + 12 + textW + 14 + 66 + 8 + 48 + 6 + 24 + 18))
-            return NSSize(width: bodyW + ears, height: currentTopBand + 58)
-
-        case .error(let msg), .warning(let msg):
-            let textW = min(440, measureTextWidth(msg, font: font))
-            let bodyW = max(296, 20 + 30 + 12 + textW + 24)
-            return NSSize(width: bodyW + ears, height: currentTopBand + bayHeight)
-
-        case .hidden:
-            return NSSize(width: 248 + ears, height: currentTopBand + bayHeight)
-        }
-    }
-
-    private func layoutSubviews(for state: VoiceHudState, in bounds: NSRect) {
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-
-        surface.frame = bounds
-        contentLayer.frame = bounds
-
-        let ear = NotchMetrics.earWidth
-        let bayLeft = ear + 18
-        let bayRight = bounds.width - ear - 18
-        let bayHeight = bounds.height - currentTopBand
-        let bayMidY = round(bayHeight / 2)
-
-        switch state {
-        case .waking, .transcribing:
-            let orbS: CGFloat = 30
-            let textW = measureTextWidth(primaryLabel.stringValue, font: primaryLabel.font!)
-            let groupW = orbS + 11 + textW
-            let startX = round((bounds.width - groupW) / 2)
-            orbView.frame = NSRect(x: startX, y: bayMidY - orbS / 2, width: orbS, height: orbS)
-            primaryLabel.frame = NSRect(x: orbView.frame.maxX + 11, y: bayMidY - 10, width: textW, height: 20)
-
-        case .recording:
-            orbView.frame = NSRect(x: bayLeft, y: bayMidY - 15, width: 30, height: 30)
-            let textX = orbView.frame.maxX + 12
-            let rowY = bayMidY + 12
-            timerLabel.frame = NSRect(x: bayRight - 42, y: rowY - 8, width: 42, height: 16)
-            primaryLabel.frame = NSRect(x: textX, y: rowY - 10,
-                                        width: timerLabel.frame.minX - textX - 10, height: 20)
-
-            let hintY = bayMidY - 11
-            repeatLabel.frame.origin = NSPoint(x: textX, y: round(hintY - repeatLabel.frame.height / 2))
-            finishHint.frame.origin = NSPoint(x: repeatLabel.frame.maxX + 4, y: hintY - 10)
-            cancelHint.frame.origin = NSPoint(x: bayRight - cancelHint.frame.width, y: hintY - 10)
-
-        case .result:
-            let orbS: CGFloat = 28
-            orbView.frame = NSRect(x: bayLeft, y: bayMidY - orbS / 2, width: orbS, height: orbS)
-
-            let closeW: CGFloat = 24
-            let btnH: CGFloat = 24
-            closeButton.frame = NSRect(x: bayRight - closeW, y: bayMidY - btnH / 2, width: closeW, height: btnH)
-
-            let copyW: CGFloat = 46
-            copyButton.frame = NSRect(x: closeButton.frame.minX - 6 - copyW, y: bayMidY - btnH / 2, width: copyW, height: btnH)
-
-            let pillW: CGFloat = 66
-            let pillH: CGFloat = 18
-            statusPill.frame = NSRect(x: copyButton.frame.minX - 8 - pillW, y: bayMidY - pillH / 2, width: pillW, height: pillH)
-            statusPillLabel.frame = NSRect(x: 0, y: 2, width: pillW, height: 14)
-
-            let textX = orbView.frame.maxX + 11
-            primaryLabel.frame = NSRect(
-                x: textX,
-                y: bayMidY - 10,
-                width: max(60, statusPill.frame.minX - textX - 10),
-                height: 20
-            )
-
-        case .error, .warning:
-            let orbS: CGFloat = 28
-            orbView.frame = NSRect(x: bayLeft, y: bayMidY - orbS / 2, width: orbS, height: orbS)
-            let textX = orbView.frame.maxX + 11
-            primaryLabel.frame = NSRect(
-                x: textX,
-                y: bayMidY - 10,
-                width: max(40, bayRight - textX),
-                height: 20
-            )
-
-        case .hidden:
-            break
+            heading.stringValue = "听写提示"
+            body = message
+            orb.setMood(.warning)
+        case .hidden: return
         }
 
-        CATransaction.commit()
+        let left = NotchMetrics.earWidth + 22
+        let right = width - left
+        let column = min(248, width - 2 * left - 118)
+        let x = right - column
+        let diameter = min(126, x - left - 20)
+        orb.frame = NSRect(x: left + (x - left - diameter - 12) / 2, y: (174 - diameter) / 2,
+                           width: diameter, height: diameter)
+        heading.frame = NSRect(x: x, y: 131, width: column - 50, height: 20)
+        timerLabel.frame = NSRect(x: right - 48, y: 132, width: 48, height: 18)
+        scroll.frame = NSRect(x: x, y: 64, width: column, height: 60)
+        if case .recording(let text, let toggle, _) = next {
+            updateRecording(text: text, shortcut: toggle)
+        } else {
+            displayText(body, followEnd: followEnd)
+        }
+
+        let gap: CGFloat = 10
+        let available = column - gap
+        let primaryWidth = ceil(primary.attributedTitle.size().width) + 20
+        let exitWidth = ceil(exit.attributedTitle.size().width) + 20
+        let preferred = min(available - exitWidth, round(available * 0.58))
+        let buttonWidth = primary.isHidden ? 0 : min(available * 0.65, max(primaryWidth, preferred))
+        primary.frame = NSRect(x: x, y: 20, width: buttonWidth, height: 33)
+        exit.frame = NSRect(x: primary.isHidden ? x : x + buttonWidth + gap, y: 20,
+                            width: primary.isHidden ? column : available - buttonWidth, height: 33)
+    }
+
+    private func updateRecording(text: String, shortcut: String) {
+        orb.setMood(text.isEmpty ? .listening : .speaking)
+        let body = text.isEmpty ? "再按 \(shortcut) 结束录制并转写。" : text
+        displayText(body, followEnd: !text.isEmpty, muted: text.isEmpty)
+    }
+
+    private func displayText(_ body: String, followEnd: Bool, muted: Bool = false) {
+        transcript.frame.size = scroll.contentSize
+        transcript.string = body
+        transcript.textColor = muted ? SoloLabTheme.dark.textSecondary : SoloLabTheme.dark.textPrimary
+        transcript.sizeToFit()
+        transcript.scrollRangeToVisible(NSRange(location: followEnd ? body.utf16.count : 0, length: 0))
     }
 }
