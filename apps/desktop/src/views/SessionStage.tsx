@@ -4,6 +4,10 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { mentionOptions } from "./notes/model";
 import type { NotesStore } from "./notes/store";
 import { isTauriRuntime, readMessageImage } from "../bridge/tauriBridge";
+import {
+  pickDesktopAttachments,
+  readDesktopAttachments,
+} from "../bridge/attachments";
 import { ProjectSummary } from "./ProjectSummary";
 import { useComposer } from "./useComposer";
 import {
@@ -411,6 +415,8 @@ export function SessionStage({
             ) : (
               <PromptComposer
                 dictate={supportsVoice ? startVoice : undefined}
+                pickAttachments={isTauriRuntime() ? pickDesktopAttachments : undefined}
+                readAttachments={isTauriRuntime() ? readDesktopAttachments : undefined}
                 key={composer.id}
                 draft={composer.draft}
                 onDraft={(draft) => composer.patch({ draft })}

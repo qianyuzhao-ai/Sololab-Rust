@@ -35,6 +35,15 @@ export * from "./components/PromptComposer";
 export { conversationColumn } from "./components/conversationLayout";
 export { visiblePrompt, replayedPrompt, wirePrompt } from "./components/prompt/noteLinks";
 export { buildModelMenu } from "./components/prompt/modelMenu";
+export {
+  MAX_INLINE_IMAGE_BYTES,
+  MAX_INLINE_TEXT_BYTES,
+  createPathReferenceAttachment,
+  isOversizedAttachment,
+  readAttachment,
+  type OversizedAttachmentContext,
+  type ReadAttachmentOptions,
+} from "./components/prompt/attachments";
 export * from "./components/ConversationStream";
 export * from "./components/MarkdownContent";
 export * from "./components/FileEditJumpCard";

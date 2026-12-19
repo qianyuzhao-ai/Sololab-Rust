@@ -21,12 +21,14 @@ pub struct DesktopHostState {
     pub session_manager: Arc<AcpSessionManager>,
     pub store: Mutex<LocalStore>,
     pub(crate) images: crate::message_image::SessionImages,
+    pub(crate) attachments: Arc<crate::attachments::AttachmentRegistry>,
 }
 
 impl Default for DesktopHostState {
     fn default() -> Self {
         Self {
             images: Default::default(),
+            attachments: Arc::new(Default::default()),
             session_manager: Arc::new(AcpSessionManager::new(build_acp_child_env())),
             store: Mutex::new(LocalStore::load_or_default(LocalStore::default_data_dir())),
         }

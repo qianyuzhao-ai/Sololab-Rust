@@ -188,10 +188,56 @@ test("text attachments retain source formatting and reject binary input", async 
   );
 });
 
+test("oversized files and images fall back to path references while keeping attachment display metadata", async () => {
+  const bigCsv = new File([new Uint8Array(600 * 1024)], "sales.csv", {
+    type: "text/csv",
+  });
+  await assert.rejects(readAttachment(bigCsv), /512 KB/);
+
+  const csvAttachment = await readAttachment(bigCsv, {
+    resolveOversizedPath: async ({ isImage }) => {
+      assert.equal(isImage, false);
+      return "/Users/demo/Downloads/sales.csv";
+    },
+  });
+  assert.equal(csvAttachment.name, "sales.csv");
+  assert.equal(csvAttachment.size, 600 * 1024);
+  assert.equal(csvAttachment.path, "/Users/demo/Downloads/sales.csv");
+  assert.equal(csvAttachment.previewImageUrl, undefined);
+  assert.equal(csvAttachment.content.type, "text");
+  assert.match(
+    csvAttachment.content.text,
+    /\/Users\/demo\/Downloads\/sales\.csv/,
+  );
+
+  const bigPng = new File([new Uint8Array(5 * 1024 * 1024)], "hero.png", {
+    type: "image/png",
+  });
+  await assert.rejects(readAttachment(bigPng), /4 MB/);
+
+  const imgAttachment = await readAttachment(bigPng, {
+    resolveOversizedPath: async ({ isImage }) => {
+      assert.equal(isImage, true);
+      return "/Users/demo/Desktop/hero.png";
+    },
+    createImagePreviewUrl: () => "blob:mock-hero-preview",
+  });
+  assert.equal(imgAttachment.name, "hero.png");
+  assert.equal(imgAttachment.size, 5 * 1024 * 1024);
+  assert.equal(imgAttachment.path, "/Users/demo/Desktop/hero.png");
+  assert.equal(imgAttachment.previewImageUrl, "blob:mock-hero-preview");
+  assert.equal(imgAttachment.content.type, "text");
+  assert.match(imgAttachment.content.text, /\/Users\/demo\/Desktop\/hero\.png/);
+});
+
 test("attachment metadata formats code/doc labels, byte sizes and lightbox dimensions", () => {
   assert.equal(isCodeFilename("tokens.css"), true);
   assert.equal(isCodeFilename("notes.md"), false);
   assert.equal(formatFileAttachmentMeta("tokens.css", 14 * 1024), "CSS · 14 KB");
+  assert.equal(
+    formatFileAttachmentMeta("archive.zip", 1.5 * 1024 * 1024 * 1024),
+    "ZIP · 1.5 GB",
+  );
   assert.equal(formatFileAttachmentMeta("README"), "FILE");
   assert.equal(
     formatImageLightboxMeta({ width: 1440, height: 900 }, 420 * 1024),

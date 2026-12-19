@@ -38,5 +38,5 @@ nix = { version = "0.28", features = ["signal"] }
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6"
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["NSAppearance", "NSResponder", "NSWindow", "NSPanel", "NSColor", "NSSavePanel", "NSScreen", "NSStatusItem", "NSStatusBarButton", "NSButton", "NSControl", "NSView", "NSEvent"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["NSUserDefaults", "NSNotification", "NSOperation", "NSString", "block2"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["NSAppearance", "NSResponder", "NSWindow", "NSPanel", "NSColor", "NSOpenPanel", "NSSavePanel", "NSPasteboard", "NSScreen", "NSStatusItem", "NSStatusBarButton", "NSButton", "NSControl", "NSView", "NSEvent"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["NSArray", "NSUserDefaults", "NSNotification", "NSOperation", "NSString", "NSURL", "block2"] }

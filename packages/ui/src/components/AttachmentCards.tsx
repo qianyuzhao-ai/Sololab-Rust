@@ -187,6 +187,7 @@ export function ImageLightbox({ item, onClose }: ImageLightboxProps) {
 export interface ImageAttachmentTileProps {
   src: string;
   name: string;
+  title?: string;
   onPreview?: () => void;
   onRemove?: () => void;
   onError?: () => void;
@@ -196,6 +197,7 @@ export interface ImageAttachmentTileProps {
 export function ImageAttachmentTile({
   src,
   name,
+  title,
   onPreview,
   onRemove,
   onError,
@@ -207,7 +209,7 @@ export function ImageAttachmentTile({
         size="preview"
         variant="outline"
         type="button"
-        title={name}
+        title={title ?? name}
         aria-label={`放大预览 ${name}`}
         onClick={onPreview}
       >
@@ -249,6 +251,7 @@ export function ImageAttachmentTile({
 
 export interface FileAttachmentCardProps {
   name: string;
+  title?: string;
   sizeBytes?: number;
   onRemove?: () => void;
   className?: string;
@@ -256,6 +259,7 @@ export interface FileAttachmentCardProps {
 
 export function FileAttachmentCard({
   name,
+  title,
   sizeBytes,
   onRemove,
   className,
@@ -265,7 +269,7 @@ export function FileAttachmentCard({
 
   return (
     <div
-      title={name}
+      title={title ?? name}
       className={cn(
         "group/file relative flex h-14 max-w-55 shrink-0 items-center gap-2.5 rounded-card border border-line bg-surface-raised pr-3.5 pl-2.5",
         className,

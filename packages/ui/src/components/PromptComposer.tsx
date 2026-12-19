@@ -58,9 +58,18 @@ export interface PromptReferenceAction {
   select: () => void;
 }
 
+export type AttachmentSource = "picker" | "drop" | "paste";
+
 export interface PromptComposerProps {
   referenceActions?: PromptReferenceAction[];
   dictate?: Dictate;
+  pickAttachments?: (
+    maxCount: number,
+  ) => Promise<{ attachments: PromptAttachment[]; issues?: string[] } | null>;
+  readAttachments?: (
+    files: File[],
+    source: AttachmentSource,
+  ) => Promise<PromiseSettledResult<PromptAttachment>[]>;
   disabled?: boolean;
   running?: boolean;
   placeholder?: string;
@@ -188,31 +197,71 @@ export function PromptComposer(props: PromptComposerProps) {
       interruptSend(draft);
     }
   }
-  async function attach(batch: File[]) {
-    if (!batch.length || busy) return;
-    if (files.length + batch.length > 8) {
-      report("每条消息最多 8 个附件");
+  const MAX_ATTACHMENTS = 8;
+
+  function mergeAttachments(
+    incoming: PromptAttachment[],
+    initialIssues: string[] = [],
+  ) {
+    const next = [...latest.current.files];
+    const issues = [...initialIssues];
+    for (const attachment of incoming) {
+      if (next.length >= MAX_ATTACHMENTS) {
+        issues.push(`每条消息最多 ${MAX_ATTACHMENTS} 个附件`);
+        break;
+      }
+      if (next.some((f) => f.name === attachment.name)) {
+        issues.push("已有同名附件 " + attachment.name);
+        continue;
+      }
+      next.push(attachment);
+    }
+    onDraft({ ...latest.current, files: next });
+    report(issues.join(" · "));
+  }
+
+  async function pickFromHost() {
+    if (!props.pickAttachments || busy) return;
+    const remaining = MAX_ATTACHMENTS - latest.current.files.length;
+    if (remaining <= 0) {
+      report(`每条消息最多 ${MAX_ATTACHMENTS} 个附件`);
       return;
     }
     loading(true);
     report("");
-    const results = await Promise.allSettled(batch.map(readAttachment));
+    try {
+      const picked = await props.pickAttachments(remaining);
+      if (!mounted.current || !picked) return;
+      mergeAttachments(picked.attachments, picked.issues ?? []);
+    } catch (err) {
+      if (mounted.current) report(String(err));
+    } finally {
+      if (mounted.current) loading(false);
+    }
+  }
+
+  async function attach(batch: File[], source: AttachmentSource = "picker") {
+    if (!batch.length || busy) return;
+    if (latest.current.files.length + batch.length > MAX_ATTACHMENTS) {
+      report(`每条消息最多 ${MAX_ATTACHMENTS} 个附件`);
+      return;
+    }
+    loading(true);
+    report("");
+    const results = props.readAttachments
+      ? await props.readAttachments(batch, source)
+      : await Promise.allSettled(batch.map((file) => readAttachment(file)));
     if (!mounted.current) return;
-    const next = [...latest.current.files];
+    const accepted: PromptAttachment[] = [];
     const issues: string[] = [];
     for (const result of results) {
       if (result.status === "rejected") {
         issues.push(String(result.reason));
         continue;
       }
-      if (next.some((f) => f.name === result.value.name)) {
-        issues.push("已有同名附件 " + result.value.name);
-        continue;
-      }
-      next.push(result.value);
+      accepted.push(result.value);
     }
-    onDraft({ ...latest.current, files: next });
-    report(issues.join(" · "));
+    mergeAttachments(accepted, issues);
     loading(false);
   }
   function setText(value: string, noteIds?: string[]) {
@@ -256,7 +305,7 @@ export function PromptComposer(props: PromptComposerProps) {
       onDrop={(e) => {
         e.preventDefault();
         dragging(false);
-        void attach(Array.from(e.dataTransfer.files));
+        void attach(Array.from(e.dataTransfer.files), "drop");
       }}
     >
       {props.notice}
@@ -475,7 +524,7 @@ export function PromptComposer(props: PromptComposerProps) {
               hidden
               multiple
               onChange={(e) => {
-                void attach(Array.from(e.currentTarget.files ?? []));
+                void attach(Array.from(e.currentTarget.files ?? []), "picker");
                 e.currentTarget.value = "";
               }}
             />
@@ -490,7 +539,7 @@ export function PromptComposer(props: PromptComposerProps) {
               onQueryNotes={props.onQueryNotes}
               submit={submit}
               submitAlternate={submitAlternate}
-              attach={attach}
+              attach={(batch) => void attach(batch, "paste")}
               placeholder={
                 props.placeholder ??
                 (running
@@ -509,7 +558,13 @@ export function PromptComposer(props: PromptComposerProps) {
                 aria-label="添加附件"
                 title="添加附件"
                 disabled={busy}
-                onClick={() => picker.current?.click()}
+                onClick={() => {
+                  if (props.pickAttachments) {
+                    void pickFromHost();
+                  } else {
+                    picker.current?.click();
+                  }
+                }}
               >
                 <Paperclip aria-hidden="true" />
               </Button>

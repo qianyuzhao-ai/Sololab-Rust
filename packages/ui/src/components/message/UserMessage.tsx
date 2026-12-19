@@ -29,17 +29,19 @@ import type { TimelineEntry } from "./turns";
 function UserMessageImageTile({
   src,
   name,
+  title,
   sizeBytes,
   loadImage,
   onPreview,
 }: {
   src: string;
   name: string;
+  title?: string;
   sizeBytes?: number;
   loadImage?: (path: string) => Promise<Blob>;
   onPreview: (item: ImageLightboxItem) => void;
 }) {
-  const inline = src.startsWith("data:image/");
+  const inline = src.startsWith("data:image/") || src.startsWith("blob:");
   const path = resolveLocalImagePath(src);
   const result = useLocalImage(path, loadImage);
   const url = inline ? src : result?.url;
@@ -73,6 +75,7 @@ function UserMessageImageTile({
     <ImageAttachmentTile
       src={url}
       name={name}
+      title={title}
       onPreview={() => onPreview({ src: url, name, sizeBytes })}
       onError={() => setFailed(url)}
     />
@@ -160,6 +163,10 @@ export function UserMessage({
     return undefined;
   }
 
+  function findAttachmentPath(name: string): string | undefined {
+    return entry.files?.find((file) => file.name === name)?.path;
+  }
+
   return (
     <>
       <MessageRow align="end">
@@ -175,6 +182,7 @@ export function UserMessage({
                   key={`img-${index}-${image.name}`}
                   src={image.imageUrl}
                   name={image.name}
+                  title={findAttachmentPath(image.name)}
                   sizeBytes={findAttachmentSize(image.name, image.imageUrl)}
                   loadImage={loadImage}
                   onPreview={setLightbox}
@@ -184,6 +192,7 @@ export function UserMessage({
                 <FileAttachmentCard
                   key={`file-${index}-${filename}`}
                   name={filename}
+                  title={findAttachmentPath(filename)}
                   sizeBytes={findAttachmentSize(filename)}
                 />
               ))}

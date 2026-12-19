@@ -22,6 +22,8 @@ export type ThemePreference = "system" | "light" | "dark";
 export type PromptAttachment = {
   name: string;
   size?: number;
+  path?: string;
+  previewImageUrl?: string;
   content:
     | { type: "text"; text: string }
     | { type: "image"; data: string; mimeType: string };

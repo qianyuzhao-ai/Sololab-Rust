@@ -1,3 +1,4 @@
+mod attachments;
 mod browser;
 #[cfg(unix)]
 pub use browser::automation::run_stdio as run_browser_stdio;
@@ -45,6 +46,9 @@ pub fn run() {
     let session_mgr_for_exit = Arc::clone(&host_state.session_manager);
 
     let context = tauri::generate_context!();
+    let dev_url = tauri::is_dev()
+        .then(|| context.config().build.dev_url.clone())
+        .flatten();
     #[cfg(target_os = "macos")]
     let context = {
         use tauri::utils::{config::WindowEffectsConfig, WindowEffect, WindowEffectState};
@@ -71,6 +75,7 @@ pub fn run() {
     };
 
     builder
+        .plugin(navigation_guard_plugin(dev_url))
         .manage(host_state)
         .manage(usage::Cache::default())
         .manage(terminal::Terminals::default())
@@ -180,6 +185,10 @@ pub fn run() {
             install_acp_adapter,
             launch_cli_login_in_terminal,
             pick_workspace_directory,
+            attachments::pick_attachment_files,
+            attachments::resolve_pasteboard_file_paths,
+            attachments::stage_oversized_attachment,
+            attachments::read_attachment_image,
             list_workspaces,
             message_image::read_message_image,
             add_workspace,
@@ -235,4 +244,106 @@ pub fn run() {
                 });
             }
         });
+}
+
+fn allow_webview_navigation(url: &tauri::Url, dev_url: Option<&tauri::Url>) -> bool {
+    match url.scheme() {
+        "tauri" => url.host_str() == Some("localhost"),
+        "about" => matches!(url.path(), "blank" | "srcdoc"),
+        "http" | "https" => {
+            if url.host_str() == Some("tauri.localhost") {
+                return true;
+            }
+            dev_url.is_some_and(|allowed| allowed.origin() == url.origin())
+        }
+        _ => false,
+    }
+}
+
+fn navigation_guard_plugin<R: tauri::Runtime>(
+    dev_url: Option<tauri::Url>,
+) -> tauri::plugin::TauriPlugin<R> {
+    tauri::plugin::Builder::new("sololab-navigation-guard")
+        .on_navigation(move |webview, url| {
+            let allowed = allow_webview_navigation(url, dev_url.as_ref());
+            if !allowed {
+                tracing::debug!(
+                    webview = webview.label(),
+                    %url,
+                    "Blocked external webview navigation"
+                );
+            }
+            allowed
+        })
+        .build()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::allow_webview_navigation;
+
+    fn parse(raw: &str) -> tauri::Url {
+        tauri::Url::parse(raw).expect("valid url")
+    }
+
+    #[test]
+    fn allows_app_origins_and_embedded_iframes() {
+        let dev = parse("http://localhost:1420");
+        assert!(allow_webview_navigation(&parse("tauri://localhost/"), None));
+        assert!(allow_webview_navigation(
+            &parse("tauri://localhost/index.html#usage"),
+            None
+        ));
+        assert!(allow_webview_navigation(
+            &parse("https://tauri.localhost/index.html"),
+            None
+        ));
+        assert!(allow_webview_navigation(&parse("about:blank"), None));
+        assert!(allow_webview_navigation(&parse("about:srcdoc"), None));
+        assert!(allow_webview_navigation(
+            &parse("about:srcdoc#step-2"),
+            None
+        ));
+        assert!(allow_webview_navigation(
+            &parse("http://localhost:1420/"),
+            Some(&dev)
+        ));
+        assert!(allow_webview_navigation(
+            &parse("http://localhost:1420/index.html#usage"),
+            Some(&dev)
+        ));
+    }
+
+    #[test]
+    fn blocks_dropped_files_and_external_urls() {
+        let dev = parse("http://localhost:1420");
+        assert!(!allow_webview_navigation(
+            &parse("file:///Users/demo/Desktop/photo.png"),
+            Some(&dev)
+        ));
+        assert!(!allow_webview_navigation(
+            &parse("file:///Users/demo/Movies/clip.mp4"),
+            None
+        ));
+        assert!(!allow_webview_navigation(
+            &parse("https://example.com/image.png"),
+            Some(&dev)
+        ));
+        assert!(!allow_webview_navigation(
+            &parse("http://localhost:1420/"),
+            None
+        ));
+        assert!(!allow_webview_navigation(
+            &parse("http://localhost:3000/"),
+            Some(&dev)
+        ));
+        assert!(!allow_webview_navigation(
+            &parse("data:image/png;base64,AAAA"),
+            Some(&dev)
+        ));
+        assert!(!allow_webview_navigation(
+            &parse("blob:http://localhost:1420/1234"),
+            Some(&dev)
+        ));
+    }
 }

@@ -60,8 +60,12 @@ export function formatBytes(bytes: number): string {
     const kb = bytes / 1024;
     return `${kb < 10 ? kb.toFixed(1).replace(/\.0$/, "") : Math.round(kb)} KB`;
   }
-  const mb = bytes / (1024 * 1024);
-  return `${mb.toFixed(1).replace(/\.0$/, "")} MB`;
+  if (bytes < 1024 * 1024 * 1024) {
+    const mb = bytes / (1024 * 1024);
+    return `${mb.toFixed(1).replace(/\.0$/, "")} MB`;
+  }
+  const gb = bytes / (1024 * 1024 * 1024);
+  return `${gb.toFixed(2).replace(/\.?0+$/, "")} GB`;
 }
 
 export function estimateBase64Bytes(base64: string): number {

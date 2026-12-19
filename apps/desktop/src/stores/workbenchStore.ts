@@ -1867,13 +1867,18 @@ export function useWorkbenchController(bridge: HostBridge) {
       sessionId?: string,
       notes?: NoteReference[],
     ) => {
-      const attachments = files.map(({ name, content }) =>
+      const attachments = files.map(({ name, content, previewImageUrl }) =>
         content.type === "image"
           ? {
               name,
               imageUrl: `data:${content.mimeType};base64,${content.data}`,
             }
-          : name,
+          : previewImageUrl
+            ? {
+                name,
+                imageUrl: previewImageUrl,
+              }
+            : name,
       );
       const text = rawText.trim();
       if (!text && !files.length) return false;
