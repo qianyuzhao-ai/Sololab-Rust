@@ -155,6 +155,34 @@ export function streamTests({ open, workspace, checkAccessibility, focused }) {
     assert.equal(await editor.textContent(), "听写结果");
   });
 
+  test("inline Mermaid follows the pointer and reserves ordinary wheel input for the conversation", async (t) => {
+    const page = await chat(t);
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await send(page, user("画图"), { type: "message_delta", text: "正文\n\n".repeat(40) + "```mermaid\ngraph TD\n A --> B\n```" },
+      { type: "turn_completed", stopReason: "end_turn" });
+    const diagram = page.locator('[data-streamdown="mermaid"] [role="application"]');
+    await diagram.hover();
+    assert.equal(await diagram.evaluate(el => getComputedStyle(el).transitionDuration), "0s");
+    const viewport = page.locator(".sl-conversation-scroll");
+    const before = await viewport.evaluate(el => el.scrollTop);
+    const transform = await diagram.evaluate(el => el.style.transform);
+    await page.mouse.wheel(0, -60);
+    await page.waitForFunction(top => document.querySelector(".sl-conversation-scroll").scrollTop < top, before);
+    assert.equal(await diagram.evaluate(el => el.style.transform), transform);
+
+    await diagram.dispatchEvent("wheel", { ctrlKey: true, deltaY: -10, cancelable: true, bubbles: true });
+    await page.waitForFunction(initial =>
+      document.querySelector('[data-streamdown="mermaid"] [role="application"]').style.transform !== initial, transform);
+
+    const { x, y, width, height } = await diagram.boundingBox();
+    await page.mouse.move(x + width / 2, y + height / 2);
+    await page.mouse.down();
+    await page.mouse.move(x + width / 2 + 40, y + height / 2, { steps: 5 });
+    await page.mouse.up();
+    await page.waitForFunction(el => new DOMMatrix(getComputedStyle(el).transform).m41 === 40,
+      await diagram.elementHandle());
+  });
+
   test("streaming reflow keeps the reply in view until the reader scrolls up", async (t) => {
     const page = await chat(t);
     await page.emulateMedia({ reducedMotion: "no-preference", colorScheme: "dark" });

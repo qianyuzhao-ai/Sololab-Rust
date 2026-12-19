@@ -39,7 +39,26 @@ function ConversationShadow({
   watchKey,
   running,
 }: Pick<ConversationStreamProps, "watchKey" | "running">) {
-  const { scrollRef, contentRef, scrollToBottom, state } = useStickToBottomContext();
+  const { scrollRef, contentRef, scrollToBottom, stopScroll, state } = useStickToBottomContext();
+
+  useEffect(() => {
+    const viewport = scrollRef.current;
+    if (!viewport) return;
+    const handleWheel = (event: WheelEvent) => {
+      // Streamdown treats every wheel event as zoom. Reserve Ctrl+wheel
+      // (including trackpad pinch) for zoom and keep native scrolling.
+      if (event.ctrlKey || !(event.target instanceof Element)) return;
+      if (!event.target.closest('[data-streamdown="mermaid"]')) return;
+      event.stopPropagation();
+      // Capture also bypasses use-stick-to-bottom's upward wheel handler.
+      if (event.deltaY < 0 && state.isAtBottom && !state.animation?.ignoreEscapes &&
+          viewport.scrollHeight > viewport.clientHeight) {
+        stopScroll();
+      }
+    };
+    viewport.addEventListener("wheel", handleWheel, { capture: true, passive: true });
+    return () => viewport.removeEventListener("wheel", handleWheel, true);
+  }, [scrollRef, state, stopScroll]);
 
   // Place restored history before first paint, even without a user turn.
   useLayoutEffect(() => {

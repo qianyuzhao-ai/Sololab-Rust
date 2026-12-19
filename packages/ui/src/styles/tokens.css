@@ -185,6 +185,10 @@
   padding: 0;
   overflow: hidden;
 }
+/* Streamdown updates the transform on every pointer move, including in fullscreen. */
+[data-streamdown="mermaid"] [role="application"] {
+  transition: none;
+}
 [data-message-body] [data-streamdown="code-block-header"] {
   height: 40px;
   padding-inline: 14px;
