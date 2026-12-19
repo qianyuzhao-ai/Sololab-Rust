@@ -59,6 +59,24 @@ export function streamTests({ open, workspace, checkAccessibility, focused }) {
     return page;
   }
 
+  test("history images stay mounted when tool events update the next reply", async (t) => {
+    const page = await chat(t);
+    const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    await send(page, user("展示截图"), change("first", "acp_fs_write"),
+      { type: "message_delta", text: `![历史截图](${png})` },
+      { type: "turn_completed", stopReason: "end_turn" });
+    await send(page, user("继续检查"), { type: "message_delta", text: "正在检查" });
+    await page.getByText("正在检查", { exact: true }).waitFor();
+    const image = page.locator('img[alt="历史截图"]');
+    const original = await image.elementHandle();
+    await send(page, {
+      type: "tool_call_updated",
+      toolCall: { toolCallId: "lookup", title: "检查文件", kind: "execute", status: "in_progress", locations: [] },
+    });
+    await page.getByText("检查文件", { exact: true }).waitFor();
+    assert.ok(await image.evaluate((node, previous) => node === previous, original));
+  });
+
   for (const provider of ["codex", "agy"]) {
     test(`${provider} updates one timeline plan and preserves delivered text after completion`, async (t) => {
       const page = await chat(t, { provider });

@@ -1,7 +1,7 @@
 import { useMemo, useEffect, useState } from "react";
 import { RefreshCwIcon } from "lucide-react";
 import { defaultComponents, type Components } from "streamdown";
-import { MessageImage, messageRemarkPlugins } from "./message/MessageImage";
+import { useMessageImageComponents, messageRemarkPlugins } from "./message/MessageImage";
 import { TextActions } from "./message/TextActions";
 import { findChange, type StreamChange } from "./message/results";
 import {
@@ -86,9 +86,10 @@ export function MarkdownContent({
     [text],
   );
 
+  const imageComponents = useMessageImageComponents(loadImage);
   const components = useMemo<Components>(
     () => ({
-      img: (props) => <MessageImage {...props} loadImage={loadImage} />,
+      ...imageComponents,
       a: ({ href, children, onClick, ...rest }) => {
         const rawHref = typeof href === "string" ? href : "";
         const DefaultAnchor = defaultComponents.a;
@@ -127,7 +128,7 @@ export function MarkdownContent({
         );
       },
     }),
-    [changes, onJump, loadImage, onOpenUrl],
+    [changes, onJump, imageComponents, onOpenUrl],
   );
 
   return (

@@ -16,7 +16,7 @@ import {
   estimateBase64Bytes,
 } from "../attachmentMeta";
 import {
-  MessageImage,
+  useMessageImageComponents,
   messageRemarkPlugins,
   resolveLocalImagePath,
   useLocalImage,
@@ -88,6 +88,7 @@ export function UserMessage({
   onResend?: (text: string, files: PromptAttachment[]) => Promise<boolean>;
   disabled?: boolean;
 }) {
+  const imageComponents = useMessageImageComponents(loadImage);
   const files = entry.attachments?.filter((item) => typeof item === "string");
   const images = entry.attachments?.filter((item) => typeof item !== "string");
   const hasAttachments = Boolean(images?.length || files?.length);
@@ -178,11 +179,7 @@ export function UserMessage({
                 <MessageResponse
                   isAnimating={false}
                   remarkPlugins={messageRemarkPlugins}
-                  components={{
-                    img: (props) => (
-                      <MessageImage {...props} loadImage={loadImage} />
-                    ),
-                  }}
+                  components={imageComponents}
                 >
                   {entry.text}
                 </MessageResponse>

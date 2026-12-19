@@ -1,4 +1,4 @@
-import { useEffect, useState, type ComponentProps } from "react";
+import { useEffect, useMemo, useState, type ComponentProps } from "react";
 import { defaultComponents, defaultRemarkPlugins } from "streamdown";
 
 type ImageProps = ComponentProps<typeof defaultComponents.img> & {
@@ -42,7 +42,20 @@ function localPath(src: string) {
   }
 }
 
-export function MessageImage({ loadImage, ...props }: ImageProps) {
+// Changing the Markdown renderer type unmounts loaded images and briefly
+// collapses history while their object URLs are recreated.
+export function useMessageImageComponents(loadImage: ImageProps["loadImage"]) {
+  return useMemo(
+    () => ({
+      img: (props: ComponentProps<typeof defaultComponents.img>) => (
+        <MessageImage {...props} loadImage={loadImage} />
+      ),
+    }),
+    [loadImage],
+  );
+}
+
+function MessageImage({ loadImage, ...props }: ImageProps) {
   const src = typeof props.src === "string" ? props.src : "";
   const inline = src.startsWith(inlinePrefix)
     ? src.slice(inlinePrefix.length)
