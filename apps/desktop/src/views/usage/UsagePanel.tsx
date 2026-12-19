@@ -143,10 +143,11 @@ function ProviderDetail({
             <section className="notch-model" key={group}>
               <h3 title={group}>{groupName(group)}</h3>
               {limits.filter((l) => l.group === group).map((l) => (
-                <div className="notch-model-limit" key={l.minutes} title={reset(l, now)}>
+                <div className="notch-model-limit" key={l.minutes}>
                   <span>{period(l.minutes)}</span>
                   <strong style={{ color: tone(l.remaining) }}>{percent(l.remaining)}</strong>
                   <Meter limit={l} />
+                  <small>{reset(l, now)}</small>
                 </div>
               ))}
             </section>

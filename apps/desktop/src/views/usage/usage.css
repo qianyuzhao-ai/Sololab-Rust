@@ -310,7 +310,7 @@ html.usage-window,
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px 24px;
   border-top: var(--notch-hairline) solid var(--color-line-subtle);
-  padding-top: 12px;
+  padding-top: var(--spacing-step-4);
 }
 
 .notch-model:only-child {
@@ -328,14 +328,22 @@ html.usage-window,
 .notch-model-limit {
   display: grid;
   grid-template-columns: 1fr auto;
-  row-gap: 5px;
-  margin-top: 10px;
+  row-gap: var(--spacing-step-2);
+  margin-top: var(--spacing-step-4);
   font-size: var(--text-caption);
+  line-height: var(--text-caption--line-height);
   color: var(--color-content-secondary);
 }
 
-.notch-model-limit .quota-track {
+.notch-model-limit .quota-track,
+.notch-model-limit small {
   grid-column: 1 / -1;
+}
+
+.notch-model-limit small {
+  font-size: var(--text-meta);
+  line-height: var(--text-meta--line-height);
+  color: var(--color-content-tertiary);
 }
 
 @media (max-width: 700px) {
