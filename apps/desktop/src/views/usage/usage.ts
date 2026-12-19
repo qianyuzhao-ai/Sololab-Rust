@@ -138,7 +138,7 @@ export function preloadUsage() {
   void Promise.allSettled(providers.map((provider) => readUsage(provider)));
 }
 
-export function useUsage(tray = false) {
+export function useUsage(tray = false, onOpen?: () => void) {
   const [data, set] = useState<Snapshots>(() => cachedSnapshots);
   const [pending, setPending] = useState<Provider[]>([]);
   const [failed, setFailed] = useState<Provider[]>([]);
@@ -169,12 +169,16 @@ export function useUsage(tray = false) {
     [tray],
   );
   useEffect(() => {
+    onOpen?.();
     if (!isTauriRuntime()) return;
     const update = () => {
       time(Date.now() / 1000);
       void load();
     };
-    const off = tray ? listen("usage-open", update) : null;
+    const off = tray ? listen("usage-open", () => {
+      onOpen?.();
+      update();
+    }) : null;
     // Show cached snapshots immediately and revalidate against the shared CLI cache.
     update();
     const timer = setInterval(() => {
@@ -184,7 +188,7 @@ export function useUsage(tray = false) {
       clearInterval(timer);
       void off?.then((f) => f());
     };
-  }, [load, tray]);
+  }, [load, tray, onOpen]);
   const rows = providers.flatMap((provider) =>
     (data[provider]?.rows ?? []).map((r) => ({ ...r, provider })),
   );

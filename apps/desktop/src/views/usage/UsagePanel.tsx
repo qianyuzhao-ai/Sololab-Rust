@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Button, CliBrandLogo, matchesKey } from "@sololab/ui";
 import type {
@@ -282,7 +282,10 @@ function TokenActivity({
 }
 
 export function UsagePanel() {
-  const { data, rows, pending, refresh, warnings, now } = useUsage(true);
+  const panel = useRef<HTMLElement>(null);
+  // Start keyboard navigation before the tabs, even when AppKit restores a button.
+  const focusPanel = useCallback(() => panel.current?.focus({ preventScroll: true }), []);
+  const { data, rows, pending, refresh, warnings, now } = useUsage(true, focusPanel);
   const { agyPlan } = useAgyPlanPreference();
   const [tab, select] = useState<Tab>("all");
   const s = tab === "all" ? undefined : data[tab];
@@ -300,7 +303,7 @@ export function UsagePanel() {
   }, []);
 
   return (
-    <main className="usage-panel" aria-label="SoloLab 用量面板">
+    <main ref={panel} tabIndex={-1} className="usage-panel" aria-label="SoloLab 用量面板">
       {/* Top bezel bar: left tabs & right actions clear the centered hardware notch */}
       <header className="notch-top-bar">
         <nav className="notch-tabs" aria-label="服务切换">
