@@ -56,8 +56,9 @@ export function VoiceSettings() {
         </SettingRow>
       </SettingsGroup>
       <p className="leading-5 text-content-secondary">
-        SoloLab 运行时，在输入框按 {formatKeys(binding("dictate"))} 开始听写，再按一次写入文字，{formatKeys(binding("cancelVoice"))} 取消。
-        聊天框内无需辅助功能权限。首次跨应用使用时，请按系统提示授权后再按快捷键。
+        在任何位置按 {formatKeys(binding("dictate"))} 开始听写，再按一次结束，按 {formatKeys(binding("cancelVoice"))} 取消。
+        转写完成后，文字会填入当前输入框。没有输入框或无法写入时，文字会自动复制到剪贴板，并在屏幕顶部显示。
+        跨应用直接写入需要辅助功能权限，录音和转写无需此权限。
         若更新后授权失效，请在「系统与 App 保护覆盖」（旧版为「辅助功能」）中移除旧条目并重新添加当前 SoloLab。
       </p>
       <p className="text-caption leading-5 text-content-secondary">

@@ -60,6 +60,37 @@ export function streamTests({ open, workspace, checkAccessibility, focused }) {
     return page;
   }
 
+  test("dictation uses the current editable focus and reports when clipboard fallback is needed", async (t) => {
+    const page = await chat(t);
+    const editor = page.getByRole("textbox", { name: "输入消息" });
+    await editor.focus();
+    const insert = () => page.evaluate(async () => {
+      const { insertTranscript } = await import("/src/bridge/voiceInsertion.ts");
+      return insertTranscript("听写结果");
+    });
+    assert.equal(await insert(), true);
+    assert.equal(await editor.textContent(), "听写结果");
+    await page.evaluate(() => {
+      const form = document.createElement("div");
+      form.innerHTML = '<input type="password"><textarea readonly></textarea><input type="text" value="前中后">';
+      document.body.append(form);
+      form.firstChild.focus();
+    });
+    assert.equal(await insert(), false);
+    await page.evaluate(() => document.activeElement.nextSibling.focus());
+    assert.equal(await insert(), false);
+    await page.evaluate(() => {
+      const input = document.activeElement.nextSibling;
+      input.focus();
+      input.setSelectionRange(1, 2);
+    });
+    assert.equal(await insert(), true);
+    assert.equal(await page.evaluate(() => document.activeElement.value), "前听写结果后");
+    await page.evaluate(() => document.activeElement.blur());
+    assert.equal(await insert(), false);
+    assert.equal(await editor.textContent(), "听写结果");
+  });
+
   test("streaming reflow keeps the reply in view until the reader scrolls up", async (t) => {
     const page = await chat(t);
     await page.emulateMedia({ reducedMotion: "no-preference", colorScheme: "dark" });

@@ -219,7 +219,7 @@ export function PromptComposer(props: PromptComposerProps) {
     onDraft({ ...draft, text: value, noteIds });
   }
   function insert(value: string) {
-    editor.current
+    return editor.current
       ?.chain()
       .focus()
       .insertContent({ type: "text", text: value })
@@ -230,7 +230,9 @@ export function PromptComposer(props: PromptComposerProps) {
     if (!el) return;
     const onInsert = (event: Event) => {
       const value = (event as CustomEvent<string>).detail;
-      if (typeof value === "string" && value) insert(value);
+      if (typeof value === "string" && value && editor.current?.isEditable && insert(value)) {
+        event.preventDefault();
+      }
     };
     el.addEventListener("sololab:dictate-insert", onInsert);
     return () => el.removeEventListener("sololab:dictate-insert", onInsert);

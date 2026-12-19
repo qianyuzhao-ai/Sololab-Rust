@@ -13,9 +13,9 @@ enum VoiceHudState: Equatable {
     case hidden
     case waking
     case listening(cancelHint: String)
-    case preview(text: String)
+    case preview(text: String, cancelHint: String)
     case transcribing
-    case copied(text: String)
+    case result(text: String, copied: Bool)
     case error(message: String)
     case warning(message: String)
 }
@@ -546,7 +546,8 @@ final class VoiceHud {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
         panel.isOpaque = false
         panel.backgroundColor = .clear
-        panel.hasShadow = true
+        panel.hasShadow = false
+        panel.animationBehavior = .none
         panel.hidesOnDeactivate = false
         panel.ignoresMouseEvents = true
 
@@ -627,8 +628,11 @@ final class VoiceHud {
 
     @objc private func handleCopyClicked() {
         guard !copiedText.isEmpty else { return }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(copiedText, forType: .string)
+        guard copyTranscript(copiedText) else {
+            statusPillLabel.stringValue = "复制失败"
+            return
+        }
+        orbView.setMood(.copied)
         statusPillLabel.stringValue = "已复制 ✓"
         copyButton.title = "已复制"
         scheduleAutoHide(after: 2.2)
@@ -668,7 +672,7 @@ final class VoiceHud {
         case .waking:
             recordingStart = nil
             stopClock()
-        case .transcribing, .copied, .error, .warning, .hidden:
+        case .transcribing, .result, .error, .warning, .hidden:
             stopClock()
         }
 
@@ -682,25 +686,15 @@ final class VoiceHud {
         let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
 
         if wasHidden {
-            let startHeight = currentTopBand + 6
-            let startFrame = NotchMetrics.anchoredFrame(
-                size: NSSize(width: targetSize.width, height: startHeight),
-                on: screen
-            )
-            panel.setFrame(reduced ? targetFrame : startFrame, display: false)
-            layoutSubviews(for: next, in: NSRect(origin: .zero, size: targetSize))
-            panel.alphaValue = reduced ? 1 : 0.01
+            panel.setFrame(targetFrame, display: false)
+            let bounds = NSRect(origin: .zero, size: targetFrame.size)
+            layoutSubviews(for: next, in: bounds)
+            let width = NotchMetrics.hardwareNotchWidth(for: screen) + 2 * NotchMetrics.earWidth
+            let start = NSRect(x: bounds.midX - width / 2, y: bounds.maxY - currentTopBand,
+                               width: width, height: currentTopBand)
+            surface.reveal(from: NotchMetrics.notchPath(in: start, bottomRadius: 12))
             panel.orderFrontRegardless()
             orbView.startAnimating(on: screen)
-
-            if !reduced {
-                NSAnimationContext.runAnimationGroup { ctx in
-                    ctx.duration = 0.24
-                    ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
-                    panel.animator().alphaValue = 1
-                    panel.animator().setFrame(targetFrame, display: true)
-                }
-            }
         } else {
             let duration: TimeInterval = reduced ? 0 : 0.22
             NSAnimationContext.runAnimationGroup { ctx in
@@ -712,7 +706,7 @@ final class VoiceHud {
             orbView.startAnimating(on: screen)
         }
 
-        if case .copied = next {
+        if case .result(_, true) = next {
             scheduleAutoHide(after: 6.5)
         } else if brief {
             scheduleAutoHide(after: 4.0)
@@ -792,15 +786,15 @@ final class VoiceHud {
             escChip.isHidden = !showEsc
             escLabel.stringValue = hint
 
-        case .preview(let text):
+        case .preview(let text, let hint):
             orbView.setMood(.speaking)
             primaryLabel.stringValue = singleLineText(text)
             primaryLabel.lineBreakMode = .byTruncatingHead
             primaryLabel.isHidden = false
             timerLabel.isHidden = false
             dividerView.isHidden = false
-            escChip.isHidden = false
-            escLabel.stringValue = "Esc"
+            escChip.isHidden = hint.isEmpty
+            escLabel.stringValue = hint
 
         case .transcribing:
             orbView.setMood(.transcribing)
@@ -808,16 +802,16 @@ final class VoiceHud {
             primaryLabel.lineBreakMode = .byTruncatingTail
             primaryLabel.isHidden = false
 
-        case .copied(let text):
+        case .result(let text, let copied):
             copiedText = text
             panel.ignoresMouseEvents = false
-            orbView.setMood(.copied)
-            surface.rimTintColor = theme.statusSuccess.withAlphaComponent(0.45)
+            orbView.setMood(copied ? .copied : .warning)
+            surface.rimTintColor = copied ? theme.statusSuccess.withAlphaComponent(0.45) : nil
             primaryLabel.stringValue = singleLineText(text)
             primaryLabel.lineBreakMode = .byTruncatingTail
             primaryLabel.toolTip = text
             primaryLabel.isHidden = false
-            statusPillLabel.stringValue = "已入剪贴板"
+            statusPillLabel.stringValue = copied ? "已入剪贴板" : "请手动复制"
             statusPill.isHidden = false
             copyButton.title = "复制"
             copyButton.isHidden = false
@@ -866,12 +860,13 @@ final class VoiceHud {
         case .listening(let hint):
             let textW = measureTextWidth("正在聆听", font: font)
             let escW: CGFloat = hint.isEmpty ? 0 : (10 + max(34, measureTextWidth(hint, font: escLabel.font!) + 12))
-            let bodyW = max(320, 20 + 30 + 12 + textW + 18 + 1 + 10 + 38 + escW + 20)
+            let bodyW = max(264, 20 + 30 + 12 + textW + 18 + 1 + 10 + 38 + escW + 20)
             return NSSize(width: bodyW + ears, height: currentTopBand + bayHeight)
 
-        case .preview(let text):
+        case .preview(let text, let hint):
             let textW = measureTextWidth(singleLineText(text), font: font)
-            let bodyW = max(360, min(504, 20 + 30 + 12 + textW + 16 + 1 + 10 + 38 + 10 + 34 + 20))
+            let escW: CGFloat = hint.isEmpty ? 0 : (10 + max(34, measureTextWidth(hint, font: escLabel.font!) + 12))
+            let bodyW = max(360, min(504, 20 + 30 + 12 + textW + 16 + 1 + 10 + 38 + escW + 20))
             return NSSize(width: bodyW + ears, height: currentTopBand + bayHeight)
 
         case .transcribing:
@@ -879,7 +874,7 @@ final class VoiceHud {
             let bodyW = max(256, 20 + 30 + 12 + textW + 24)
             return NSSize(width: bodyW + ears, height: currentTopBand + bayHeight)
 
-        case .copied(let text):
+        case .result(let text, _):
             let textW = measureTextWidth(singleLineText(text), font: font)
             let bodyW = max(412, min(548, 20 + 28 + 12 + textW + 14 + 66 + 8 + 48 + 6 + 24 + 18))
             return NSSize(width: bodyW + ears, height: currentTopBand + 58)
@@ -916,7 +911,7 @@ final class VoiceHud {
             orbView.frame = NSRect(x: startX, y: bayMidY - orbS / 2, width: orbS, height: orbS)
             primaryLabel.frame = NSRect(x: orbView.frame.maxX + 11, y: bayMidY - 10, width: textW, height: 20)
 
-        case .listening(let hint):
+        case .listening(let hint), .preview(_, let hint):
             let orbS: CGFloat = 30
             orbView.frame = NSRect(x: bayLeft, y: bayMidY - orbS / 2, width: orbS, height: orbS)
 
@@ -943,28 +938,7 @@ final class VoiceHud {
                 height: 20
             )
 
-        case .preview:
-            let orbS: CGFloat = 30
-            orbView.frame = NSRect(x: bayLeft, y: bayMidY - orbS / 2, width: orbS, height: orbS)
-
-            let escW: CGFloat = 34
-            let chipH: CGFloat = 20
-            escChip.frame = NSRect(x: bayRight - escW, y: bayMidY - chipH / 2, width: escW, height: chipH)
-            escLabel.frame = NSRect(x: 0, y: 2.5, width: escW, height: 15)
-
-            let timerW: CGFloat = 38
-            timerLabel.frame = NSRect(x: escChip.frame.minX - 8 - timerW, y: bayMidY - 8, width: timerW, height: 16)
-            dividerView.frame = NSRect(x: timerLabel.frame.minX - 10, y: bayMidY - 7, width: 1, height: 14)
-
-            let textX = orbView.frame.maxX + 12
-            primaryLabel.frame = NSRect(
-                x: textX,
-                y: bayMidY - 10,
-                width: max(60, dividerView.frame.minX - textX - 10),
-                height: 20
-            )
-
-        case .copied:
+        case .result:
             let orbS: CGFloat = 28
             orbView.frame = NSRect(x: bayLeft, y: bayMidY - orbS / 2, width: orbS, height: orbS)
 
