@@ -18,6 +18,17 @@ func sololabHideUsagePanelStub() {}
         hud.show(.recording(text: "", toggleHint: "⌃ ⌥ D", cancelHint: "Esc"))
         let panel = app.windows.first { $0.contentView is NotchSurfaceView && $0.isVisible }!
         let frame = panel.frame
+        let mask = panel.contentView!.layer!.mask as! CAShapeLayer
+        let reveal = mask.animation(forKey: "reveal") as? CAKeyframeAnimation
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            precondition(reveal == nil)
+        } else {
+            let frames = (reveal!.values as! [CGPath]).map(\.boundingBoxOfPath)
+            let end = frames.last!
+            precondition(end.width == 460 && end.maxY == frame.height)
+            precondition(frames.contains { $0.height > end.height && $0.width > end.width })
+            precondition(frames.allSatisfy { $0.minY >= 0 && $0.minX >= 0 })
+        }
         let views = panel.contentView!.subviews.flatMap(\.subviews)
         let orb = views.compactMap { $0 as? VoiceOrbView }.first!
         let sphere = orb.layer!.sublayers!.first!

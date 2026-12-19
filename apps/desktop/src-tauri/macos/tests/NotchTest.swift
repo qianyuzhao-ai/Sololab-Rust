@@ -39,11 +39,21 @@ import AppKit
         sololabNotchSetUsageVisible(true)
         let surface = panel.contentView!
         let mask = surface.layer!.mask as! CAShapeLayer
-        let reveal = mask.animation(forKey: "reveal") as? CABasicAnimation
+        let reveal = mask.animation(forKey: "reveal") as? CAKeyframeAnimation
         if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             precondition(reveal == nil)
         } else {
-            let start = (reveal!.fromValue as! CGPath).boundingBoxOfPath
+            let frames = (reveal!.values as! [CGPath]).map(\.boundingBoxOfPath)
+            let start = frames.first!
+            let peak = frames.map(\.height).max()!
+            precondition(peak > size.height + 5 && peak <= surface.bounds.height)
+            precondition(frames.map(\.width).max()! > size.width)
+            for frame in frames {
+                precondition(abs(frame.midX - surface.bounds.midX) < 0.01)
+                precondition(abs(frame.maxY - surface.bounds.maxY) < 0.01)
+                precondition(frame.minX >= 0 && frame.minY >= 0)
+            }
+            precondition(frames.last! == mask.path!.boundingBoxOfPath)
             precondition(start.width <= peek.frame.width && start.height <= peek.frame.height)
             precondition(abs(start.midX - surface.bounds.midX) <= 0.5)
             precondition(start.maxY == surface.bounds.maxY)
@@ -51,6 +61,14 @@ import AppKit
         let end = mask.path!.boundingBoxOfPath
         precondition(abs(end.width - size.width) < 0.01 && abs(end.height - size.height) < 0.01)
         precondition(end.maxY == surface.bounds.maxY)
+        precondition(content.frame.size == size)
+        precondition(abs(content.frame.minX - end.minX) < 0.01)
+        precondition(abs(content.frame.minY - end.minY) < 0.01)
+        precondition(panel.convertToScreen(content.frame) == NotchMetrics.anchoredFrame(size: size, on: screen))
+        sololabNotchSetUsageVisible(false)
+        panel.setFrame(NotchMetrics.anchoredFrame(size: size, on: screen), display: false)
+        sololabNotchSetUsageVisible(true)
+        precondition(panel.convertToScreen(content.frame) == NotchMetrics.anchoredFrame(size: size, on: screen))
         print("Notch position and reveal passed")
     }
 }

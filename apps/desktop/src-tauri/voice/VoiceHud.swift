@@ -512,15 +512,13 @@ final class VoiceHud {
         // as partial transcripts arrive.
         let size = NSSize(width: 460, height: band + 174)
         let frame = NotchMetrics.anchoredFrame(size: size, on: screen)
-        if panel.frame != frame {
-            panel.setFrame(frame, display: false)
-        }
+        surface.place(in: frame)
         if opening { surface.updateMaterial() }
         updateContent(next, width: frame.width)
         state = next
         if opening {
             let width = NotchMetrics.hardwareNotchWidth(for: screen) + 2 * NotchMetrics.earWidth
-            let start = NSRect(x: (frame.width - width) / 2, y: frame.height - band, width: width, height: band)
+            let start = NSRect(x: surface.bounds.midX - width / 2, y: surface.bounds.maxY - band, width: width, height: band)
             surface.reveal(from: NotchMetrics.notchPath(in: start, bottomRadius: 12))
             panel.orderFrontRegardless()
         }

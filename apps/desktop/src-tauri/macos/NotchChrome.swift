@@ -203,29 +203,87 @@ final class NotchSurfaceView: NSView {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    // Reveal the final layout without resizing the window or scaling text.
+    // Give the silhouette room to overshoot without stretching the web view
+    // or changing hit targets. The top edge stays flush with the display.
+    private var padding = CGSize.zero
+
+    func place(in frame: NSRect) {
+        guard let window else { return }
+        let extra = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            ? CGSize.zero : CGSize(width: 14, height: 12)
+        let outer = NSRect(x: frame.minX - extra.width, y: frame.minY - extra.height,
+                           width: frame.width + 2 * extra.width, height: frame.height + extra.height)
+        guard padding != extra || window.frame != outer else { return }
+        padding = extra
+        window.setFrame(outer, display: false)
+        needsLayout = true
+        layoutSubtreeIfNeeded()
+    }
+
+    private var bodyRect: CGRect {
+        CGRect(x: padding.width, y: padding.height,
+               width: bounds.width - 2 * padding.width, height: bounds.height - padding.height)
+    }
+
+    private func rimPath(in rect: CGRect, radius: CGFloat) -> CGPath {
+        let inset = CGRect(x: rect.minX + 0.5, y: rect.minY + 0.5,
+                           width: rect.width - 1, height: rect.height - 0.5)
+        return NotchMetrics.notchPath(in: inset, ear: earWidth, bottomRadius: max(0, radius - 0.5))
+    }
+
     func reveal(from start: CGPath) {
         layoutSubtreeIfNeeded()
         surfaceMask.removeAnimation(forKey: "reveal")
+        rimLayer.removeAnimation(forKey: "reveal")
         let content = subviews.first { $0 !== visual }?.layer
         content?.removeAnimation(forKey: "contentFade")
-        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+              let finalMask = surfaceMask.path, let finalRim = rimLayer.path else { return }
 
-        let reveal = CABasicAnimation(keyPath: "path")
-        reveal.fromValue = start
-        reveal.toValue = surfaceMask.path
-        reveal.duration = SoloLabTheme.paneDuration
-        reveal.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1, 0.36, 1)
-        surfaceMask.add(reveal, forKey: "reveal")
+        // Analytic underdamped step response. Width leads depth slightly;
+        // sample both on one timeline so the rim follows the mask exactly.
+        let duration = 0.44
+        let steps = Int(ceil(duration * 120))
+        let origin = start.boundingBoxOfPath
+        let end = bodyRect
+        var paths = [start]
+        var rims = [rimPath(in: origin, radius: 12)]
+        for i in 1..<steps {
+            let t = duration * Double(i) / Double(steps)
+            let x = Self.spring(t, frequency: 26, damping: 0.72)
+            let y = Self.spring(t, frequency: 23, damping: 0.68)
+            let width = origin.width + (end.width - origin.width) * x
+            let height = origin.height + (end.height - origin.height) * y
+            let rect = CGRect(x: end.midX - width / 2, y: end.maxY - height,
+                              width: width, height: height)
+            let radius = 12 + (bottomRadius - 12) * y
+            paths.append(NotchMetrics.notchPath(in: rect, ear: earWidth, bottomRadius: radius))
+            rims.append(rimPath(in: rect, radius: radius))
+        }
+        paths.append(finalMask)
+        rims.append(finalRim)
+        for (layer, frames) in [(surfaceMask, paths), (rimLayer, rims)] {
+            let reveal = CAKeyframeAnimation(keyPath: "path")
+            reveal.values = frames
+            reveal.duration = duration
+            reveal.timingFunction = CAMediaTimingFunction(name: .linear)
+            layer.add(reveal, forKey: "reveal")
+        }
 
         let fade = CABasicAnimation(keyPath: "opacity")
         fade.fromValue = 0
         fade.toValue = 1
-        fade.beginTime = CACurrentMediaTime() + SoloLabTheme.paneDuration - SoloLabTheme.discloseDuration
+        fade.beginTime = CACurrentMediaTime() + 0.075
         fade.fillMode = .backwards
         fade.duration = SoloLabTheme.discloseDuration
         fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
         content?.add(fade, forKey: "contentFade")
+    }
+
+    private static func spring(_ t: Double, frequency: Double, damping: Double) -> CGFloat {
+        let decay = damping * frequency
+        let omega = frequency * sqrt(1 - damping * damping)
+        return 1 - exp(-decay * t) * (cos(omega * t) + decay / omega * sin(omega * t))
     }
 
     func updateMaterial() {
@@ -256,7 +314,7 @@ final class NotchSurfaceView: NSView {
         visual.frame = b
         gradientLayer.frame = b
 
-        let path = NotchMetrics.notchPath(in: b, ear: earWidth, bottomRadius: bottomRadius)
+        let path = NotchMetrics.notchPath(in: bodyRect, ear: earWidth, bottomRadius: bottomRadius)
         if lastMaskSize != b.size || lastBottomRadius != bottomRadius {
             visual.maskImage = NotchMetrics.maskImage(size: b.size, ear: earWidth, bottomRadius: bottomRadius)
             lastMaskSize = b.size
@@ -266,7 +324,7 @@ final class NotchSurfaceView: NSView {
         surfaceMask.frame = b
         surfaceMask.path = path
         for subview in subviews where subview !== visual {
-            subview.frame = b
+            subview.frame = bodyRect
             subview.wantsLayer = true
         }
 
@@ -275,8 +333,7 @@ final class NotchSurfaceView: NSView {
         layer?.addSublayer(rimLayer)
         rimLayer.frame = b
         rimMask.frame = b
-        let insetRect = CGRect(x: b.minX + 0.5, y: b.minY + 0.5, width: b.width - 1.0, height: b.height - 0.5)
-        rimLayer.path = NotchMetrics.notchPath(in: insetRect, ear: earWidth, bottomRadius: max(0, bottomRadius - 0.5))
+        rimLayer.path = rimPath(in: bodyRect, radius: bottomRadius)
 
         CATransaction.commit()
     }
@@ -311,7 +368,9 @@ final class NotchPeekController {
     }
 
     func setUsageVisible(_ visible: Bool) {
-        if visible, let surface = usageSurface, let peekView {
+        if visible, !usageVisible, let surface = usageSurface, let frame = surface.window?.frame, let peekView {
+            // Rust sets the unpadded, screen-clamped frame before each open.
+            surface.place(in: frame)
             surface.reveal(from: peekView.currentPath(in: surface.bounds))
         }
         usageVisible = visible
