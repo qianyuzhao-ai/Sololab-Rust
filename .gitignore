@@ -24,3 +24,5 @@ npm-debug.log*
 
 # Local macOS signing identity
 /apps/desktop/src-tauri/tauri.macos.conf.json
+
+.sololab
