@@ -10,6 +10,7 @@ import "./desktop.css";
 import { preloadUsage } from "./views/usage/usage";
 import { UsagePanel } from "./views/usage/UsagePanel";
 import { App } from "./App";
+import { installDragDropGuard } from "./dragDropGuard";
 import { installOverlayScrollbars } from "./scrollbars";
 
 // Once the theme stylesheet is available, it owns color-scheme.
@@ -27,6 +28,9 @@ document.addEventListener(
   (event) => event.preventDefault(),
   true,
 );
+
+// Prevent unhandled file/link drops outside drop targets from navigating the WebView.
+installDragDropGuard();
 
 if (
   !tray &&
