@@ -47,10 +47,10 @@ export function period(m: number) {
 export function percent(v: number) {
   return Number(v.toFixed(1)) + "%";
 }
-export const tone = (v: number) =>
-  v > 50
+export const tone = (remaining: number) =>
+  remaining > 40
     ? "var(--color-content-secondary)"
-    : v >= 20
+    : remaining >= 10
       ? "var(--color-status-warning)"
       : "var(--color-status-error)";
 export function reset(l: UsageLimit, now: number) {

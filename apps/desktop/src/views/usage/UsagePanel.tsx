@@ -91,7 +91,9 @@ function OverviewQuotas({
                     >
                       <span className="sr-only">{index === 0 ? "5 小时" : "每周"}剩余</span>
                       {limit && <Meter limit={limit} />}
-                      <span>{limit ? percent(limit.remaining) : "—"}</span>
+                      <span style={{ color: limit && tone(limit.remaining) }}>
+                        {limit ? percent(limit.remaining) : "—"}
+                      </span>
                     </span>
                   ))}
                 </span>
@@ -159,7 +161,7 @@ function ProviderDetail({
             {limits.map((l) => (
               <div className="notch-limit" key={l.group + l.minutes}>
                 <div className="notch-limit-head">
-                  <strong>{percent(l.remaining)}</strong>
+                  <strong style={{ color: tone(l.remaining) }}>{percent(l.remaining)}</strong>
                   <span>{period(l.minutes)}剩余</span>
                   <small>{reset(l, now)}</small>
                 </div>
