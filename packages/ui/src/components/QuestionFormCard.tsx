@@ -688,16 +688,20 @@ function QuestionForm({ request, onSubmit }: QuestionFormCardProps) {
           </Button>
           {isMultiStep && !isLast ? (
             <Button
+              key="next"
               type="button"
               size="sm"
               disabled={!canAdvance}
-              onClick={goNext}
+              onClick={(event) => {
+                event.preventDefault();
+                goNext();
+              }}
             >
               下一题
               <ChevronRight className="size-3.5" />
             </Button>
           ) : (
-            <Button type="submit" size="sm" disabled={!canSubmit}>
+            <Button key="submit" type="submit" size="sm" disabled={!canSubmit}>
               {sending ? "提交中…" : count === 0 ? "确认" : "提交回答"}
             </Button>
           )}

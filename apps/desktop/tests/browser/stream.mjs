@@ -212,6 +212,38 @@ export function streamTests({ open, workspace, checkAccessibility, focused }) {
     await page.getByText(/其他 · 兔子/).waitFor();
   });
 
+  test("multi-question form advances to the final question without submitting on next", async (t) => {
+    const page = await chat(t);
+    await send(page, user("两个问题"), { type: "elicitation_requested", request: {
+      elicitationId: "two-step", message: "The agent has 2 questions.", fields: [
+        {
+          kind: "single_select", key: "question_0", label: "第一题：选择范围",
+          options: [{ id: "small", label: "只改界面" }, { id: "full", label: "前后端一起改" }],
+        },
+        {
+          kind: "single_select", key: "question_1", label: "第二题：选择颜色",
+          options: [{ id: "light", label: "浅色" }, { id: "dark", label: "深色" }],
+        },
+      ],
+    } });
+    const first = page.getByRole("radiogroup", { name: "第一题：选择范围" });
+    await first.waitFor();
+    await first.getByRole("radio", { name: "只改界面" }).click();
+    await page.getByRole("button", { name: "下一题" }).click();
+    const second = page.getByRole("radiogroup", { name: "第二题：选择颜色" });
+    await second.waitFor();
+    assert.equal(await page.evaluate(() => window.formReply ?? null), null);
+    await page.getByText("2 / 2", { exact: true }).waitFor();
+    await second.getByRole("radio", { name: "深色" }).click();
+    await page.getByRole("button", { name: "提交回答" }).click();
+    await page.waitForFunction(() => window.formReply);
+    assert.deepEqual(await page.evaluate(() => window.formReply), {
+      action: "accept", content: { question_0: "small", question_1: "dark" },
+    });
+    await second.waitFor({ state: "hidden" });
+    await page.getByText("已回答（2 题）").waitFor();
+  });
+
   test("project summary preserves expanded output across widths and removes stopped processes", async (t) => {
     const page = await open(t, "/", (page) => workspace(page, `
       let processes = ["pnpm dev", "cargo watch"].map((command, i) => ({
