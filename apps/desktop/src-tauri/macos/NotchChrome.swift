@@ -1,0 +1,499 @@
+import AppKit
+import QuartzCore
+
+// Shared macOS notch geometry, concave-ear vibrancy mask, obsidian-to-frosted-glass
+// surface, and idle hover peek affordance for SoloLab's Usage & Voice notch hub.
+
+enum NotchMetrics {
+    static let earWidth: CGFloat = 14
+    static let bottomRadius: CGFloat = 24
+    static let hoverPeekDrop: CGFloat = 12
+    static let defaultTopBand: CGFloat = 32
+    static let defaultNotchWidth: CGFloat = 200
+
+    static func activeScreen() -> NSScreen? {
+        let mouse = NSEvent.mouseLocation
+        return NSScreen.screens.first { $0.frame.contains(mouse) }
+            ?? NSScreen.main
+            ?? NSScreen.screens.first
+    }
+
+    static func topBand(for screen: NSScreen?) -> CGFloat {
+        guard let screen else { return defaultTopBand }
+        if #available(macOS 12.0, *) {
+            let inset = screen.safeAreaInsets.top
+            if inset > 0 { return max(defaultTopBand, ceil(inset)) }
+        }
+        let menuBar = screen.frame.maxY - screen.visibleFrame.maxY
+        return max(defaultTopBand, min(38, ceil(menuBar)))
+    }
+
+    static func hardwareNotchWidth(for screen: NSScreen?) -> CGFloat {
+        guard let screen else { return defaultNotchWidth }
+        if #available(macOS 12.0, *),
+           let left = screen.auxiliaryTopLeftArea,
+           let right = screen.auxiliaryTopRightArea {
+            let gap = right.minX - left.maxX
+            if gap > 80 && gap < 320 {
+                return max(180, min(220, ceil(gap)))
+            }
+        }
+        return defaultNotchWidth
+    }
+
+    static func windowLevel() -> NSWindow.Level {
+        NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.statusWindow)) + 1)
+    }
+
+    /// Top-center bezel-anchored frame (AppKit bottom-left coordinates).
+    static func anchoredFrame(size: NSSize, on screen: NSScreen?) -> NSRect {
+        guard let frame = screen?.frame else {
+            return NSRect(origin: .zero, size: size)
+        }
+        let w = min(size.width, frame.width)
+        let h = min(size.height, frame.height)
+        return NSRect(
+            x: round(frame.midX - w / 2),
+            y: round(frame.maxY - h),
+            width: w,
+            height: h
+        )
+    }
+
+    /// Notch silhouette path with concave top-outer ears and rounded bottom corners
+    /// in AppKit bottom-left coordinates (maxY = top bezel, minY = bottom edge).
+    static func notchPath(in rect: CGRect, ear: CGFloat = earWidth, bottomRadius: CGFloat = bottomRadius) -> CGPath {
+        let path = CGMutablePath()
+        let left = rect.minX
+        let right = rect.maxX
+        let bottom = rect.minY
+        let top = rect.maxY
+        let e = min(ear, rect.width / 4, max(0, rect.height - 4))
+        let bodyLeft = left + e
+        let bodyRight = right - e
+        let r = min(bottomRadius, max(0, (bodyRight - bodyLeft) / 2), max(0, (top - bottom) - e))
+
+        path.move(to: CGPoint(x: left, y: top))
+        if e > 0 {
+            path.addArc(
+                tangent1End: CGPoint(x: bodyLeft, y: top),
+                tangent2End: CGPoint(x: bodyLeft, y: top - e),
+                radius: e
+            )
+        }
+        path.addLine(to: CGPoint(x: bodyLeft, y: bottom + r))
+        if r > 0 {
+            path.addArc(
+                tangent1End: CGPoint(x: bodyLeft, y: bottom),
+                tangent2End: CGPoint(x: bodyLeft + r, y: bottom),
+                radius: r
+            )
+        }
+        path.addLine(to: CGPoint(x: bodyRight - r, y: bottom))
+        if r > 0 {
+            path.addArc(
+                tangent1End: CGPoint(x: bodyRight, y: bottom),
+                tangent2End: CGPoint(x: bodyRight, y: bottom + r),
+                radius: r
+            )
+        }
+        path.addLine(to: CGPoint(x: bodyRight, y: top - e))
+        if e > 0 {
+            path.addArc(
+                tangent1End: CGPoint(x: bodyRight, y: top),
+                tangent2End: CGPoint(x: right, y: top),
+                radius: e
+            )
+        }
+        path.closeSubpath()
+        return path
+    }
+
+    static func maskImage(size: CGSize, ear: CGFloat = earWidth, bottomRadius: CGFloat = bottomRadius) -> NSImage {
+        let safeSize = CGSize(width: max(1, size.width), height: max(1, size.height))
+        let image = NSImage(size: safeSize, flipped: false) { bounds in
+            guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
+            ctx.setFillColor(NSColor.black.cgColor)
+            ctx.addPath(notchPath(in: bounds, ear: ear, bottomRadius: bottomRadius))
+            ctx.fillPath()
+            return true
+        }
+        image.isTemplate = false
+        return image
+    }
+
+    static func obsidianGlassColors(reducedTransparency: Bool) -> ([CGColor], [NSNumber]) {
+        if reducedTransparency {
+            let solid = NSColor(calibratedRed: 0.04, green: 0.04, blue: 0.05, alpha: 1.0).cgColor
+            return ([NSColor.black.cgColor, solid], [0.0, 1.0])
+        }
+        let colors: [CGColor] = [
+            NSColor(calibratedRed: 0.0, green: 0.0, blue: 0.0, alpha: 1.0).cgColor,
+            NSColor(calibratedRed: 0.0, green: 0.0, blue: 0.0, alpha: 1.0).cgColor,
+            NSColor(calibratedRed: 0.012, green: 0.012, blue: 0.024, alpha: 0.95).cgColor,
+            NSColor(calibratedRed: 0.028, green: 0.032, blue: 0.052, alpha: 0.84).cgColor,
+            NSColor(calibratedRed: 0.052, green: 0.060, blue: 0.095, alpha: 0.72).cgColor,
+            NSColor(calibratedRed: 0.072, green: 0.084, blue: 0.130, alpha: 0.62).cgColor,
+        ]
+        let stops: [NSNumber] = [0.0, 0.20, 0.36, 0.58, 0.82, 1.0]
+        return (colors, stops)
+    }
+}
+
+// MARK: - Obsidian-to-Frosted-Glass Notch Backdrop View
+
+final class NotchSurfaceView: NSView {
+    private let visual = NSVisualEffectView()
+    private let gradientLayer = CAGradientLayer()
+    private let rimLayer = CAShapeLayer()
+    private let rimMask = CAGradientLayer()
+    private let contentMask = CAShapeLayer()
+    private var lastMaskSize: CGSize = .zero
+    private var lastBottomRadius: CGFloat = NotchMetrics.bottomRadius
+
+    var earWidth: CGFloat = NotchMetrics.earWidth
+    var bottomRadius: CGFloat = NotchMetrics.bottomRadius {
+        didSet {
+            if abs(oldValue - bottomRadius) > 0.25 {
+                needsLayout = true
+            }
+        }
+    }
+
+    var rimTintColor: NSColor? {
+        didSet { updateRimColor() }
+    }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        layer?.masksToBounds = false
+
+        visual.state = .active
+        visual.blendingMode = .behindWindow
+        visual.material = .hudWindow
+        visual.appearance = NSAppearance(named: .darkAqua)
+        visual.wantsLayer = true
+        visual.layer?.masksToBounds = true
+        addSubview(visual)
+
+        gradientLayer.startPoint = CGPoint(x: 0.5, y: 1.0) // top in AppKit
+        gradientLayer.endPoint = CGPoint(x: 0.5, y: 0.0)   // bottom in AppKit
+        visual.layer?.addSublayer(gradientLayer)
+
+        rimLayer.fillColor = NSColor.clear.cgColor
+        rimLayer.lineWidth = 1.0
+        rimMask.startPoint = CGPoint(x: 0.5, y: 1.0)
+        rimMask.endPoint = CGPoint(x: 0.5, y: 0.0)
+        rimMask.colors = [
+            NSColor.clear.cgColor,
+            NSColor.clear.cgColor,
+            NSColor.white.withAlphaComponent(0.38).cgColor,
+            NSColor.white.cgColor,
+        ]
+        rimMask.locations = [0.0, 0.24, 0.56, 1.0]
+        rimLayer.mask = rimMask
+        layer?.addSublayer(rimLayer)
+
+        updateMaterial()
+        updateRimColor()
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    func updateMaterial() {
+        let opaque = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+        let (colors, stops) = NotchMetrics.obsidianGlassColors(reducedTransparency: opaque)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        gradientLayer.colors = colors
+        gradientLayer.locations = stops
+        CATransaction.commit()
+    }
+
+    private func updateRimColor() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        rimLayer.strokeColor = (rimTintColor ?? NSColor.white.withAlphaComponent(0.22)).cgColor
+        CATransaction.commit()
+    }
+
+    override func layout() {
+        super.layout()
+        let b = bounds
+        guard b.width > 2, b.height > 2 else { return }
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+
+        visual.frame = b
+        gradientLayer.frame = b
+
+        let path = NotchMetrics.notchPath(in: b, ear: earWidth, bottomRadius: bottomRadius)
+        if lastMaskSize != b.size || lastBottomRadius != bottomRadius {
+            visual.maskImage = NotchMetrics.maskImage(size: b.size, ear: earWidth, bottomRadius: bottomRadius)
+            lastMaskSize = b.size
+            lastBottomRadius = bottomRadius
+        }
+
+        // Clip any mounted child (such as the usage WKWebView) cleanly inside the notch contour
+        contentMask.frame = b
+        contentMask.path = path
+        for subview in subviews where subview !== visual {
+            subview.frame = b
+            subview.wantsLayer = true
+            subview.layer?.mask = contentMask
+        }
+
+        // Keep rim above child content
+        rimLayer.removeFromSuperlayer()
+        layer?.addSublayer(rimLayer)
+        rimLayer.frame = b
+        rimMask.frame = b
+        let insetRect = CGRect(x: b.minX + 0.5, y: b.minY + 0.5, width: b.width - 1.0, height: b.height - 0.5)
+        rimLayer.path = NotchMetrics.notchPath(in: insetRect, ear: earWidth, bottomRadius: max(0, bottomRadius - 0.5))
+
+        CATransaction.commit()
+    }
+}
+
+// MARK: - Idle Notch Proximity Hover Peek
+
+typealias OpenUsageCallback = @convention(c) () -> Void
+
+final class NotchPeekController {
+    static let shared = NotchPeekController()
+
+    private var panel: NSPanel?
+    private var peekView: NotchPeekView?
+    private var onOpenUsage: OpenUsageCallback?
+    private var usageVisible = false
+    private var voiceVisible = false
+
+    func install(callback: @escaping OpenUsageCallback) {
+        onOpenUsage = callback
+        setupPanelIfNeeded()
+        reposition()
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.reposition()
+        }
+        updateVisibility()
+    }
+
+    func setUsageVisible(_ visible: Bool) {
+        usageVisible = visible
+        updateVisibility()
+    }
+
+    func setVoiceVisible(_ visible: Bool) {
+        voiceVisible = visible
+        updateVisibility()
+    }
+
+    private func setupPanelIfNeeded() {
+        guard panel == nil else { return }
+        let p = NSPanel(
+            contentRect: NSRect(x: 0, y: 0, width: 248, height: 52),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        p.level = NotchMetrics.windowLevel()
+        p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
+        p.isOpaque = false
+        p.backgroundColor = .clear
+        p.hasShadow = false
+        p.hidesOnDeactivate = false
+        p.isFloatingPanel = true
+
+        let view = NotchPeekView(frame: NSRect(x: 0, y: 0, width: 248, height: 52))
+        view.onClick = { [weak self] in
+            self?.onOpenUsage?()
+        }
+        p.contentView = view
+        panel = p
+        peekView = view
+    }
+
+    private func reposition() {
+        guard let panel, let peekView, let screen = NotchMetrics.activeScreen() else { return }
+        let topBand = NotchMetrics.topBand(for: screen)
+        let notchW = NotchMetrics.hardwareNotchWidth(for: screen)
+        let width = notchW + 44
+        let height = topBand + NotchMetrics.hoverPeekDrop + 10
+        peekView.topBand = topBand
+        peekView.notchWidth = notchW
+        panel.setFrame(NotchMetrics.anchoredFrame(size: NSSize(width: width, height: height), on: screen), display: true)
+        peekView.needsLayout = true
+    }
+
+    private func updateVisibility() {
+        guard let panel, let peekView else { return }
+        let shouldArm = !usageVisible && !voiceVisible
+        if shouldArm {
+            reposition()
+            peekView.setHovered(false, animated: false)
+            panel.orderFrontRegardless()
+        } else {
+            peekView.setHovered(false, animated: false)
+            panel.orderOut(nil)
+        }
+    }
+}
+
+private final class NotchPeekView: NSView {
+    var topBand: CGFloat = NotchMetrics.defaultTopBand
+    var notchWidth: CGFloat = NotchMetrics.defaultNotchWidth
+    var onClick: (() -> Void)?
+
+    private let shapeLayer = CAShapeLayer()
+    private let rimLayer = CAShapeLayer()
+    private let chevronLayer = CAShapeLayer()
+    private var tracking: NSTrackingArea?
+    private var hovered = false
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        layer?.masksToBounds = false
+
+        shapeLayer.fillColor = NSColor.black.cgColor
+        shapeLayer.opacity = 0
+        layer?.addSublayer(shapeLayer)
+
+        rimLayer.fillColor = NSColor.clear.cgColor
+        rimLayer.strokeColor = NSColor.white.withAlphaComponent(0.18).cgColor
+        rimLayer.lineWidth = 1.0
+        rimLayer.opacity = 0
+        layer?.addSublayer(rimLayer)
+
+        chevronLayer.fillColor = NSColor.clear.cgColor
+        chevronLayer.strokeColor = NSColor.white.withAlphaComponent(0.72).cgColor
+        chevronLayer.lineWidth = 1.75
+        chevronLayer.lineCap = .round
+        chevronLayer.lineJoin = .round
+        chevronLayer.opacity = 0
+        layer?.addSublayer(chevronLayer)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        tracking = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        setHovered(true, animated: true)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        setHovered(false, animated: true)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        let pt = convert(event.locationInWindow, from: nil)
+        if bounds.contains(pt) {
+            setHovered(false, animated: false)
+            onClick?()
+        }
+    }
+
+    override func layout() {
+        super.layout()
+        updateGeometry(animated: false)
+    }
+
+    func setHovered(_ next: Bool, animated: Bool) {
+        guard hovered != next || !animated else { return }
+        hovered = next
+        updateGeometry(animated: animated)
+    }
+
+    private func updateGeometry(animated: Bool) {
+        let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let dur: CFTimeInterval = (animated && !reduced) ? 0.20 : 0.0
+        let drop: CGFloat = hovered ? NotchMetrics.hoverPeekDrop : 0
+        let bodyW = notchWidth + (hovered ? 18 : 0) + NotchMetrics.earWidth * 2
+        let h = topBand + drop
+        let rect = CGRect(
+            x: round((bounds.width - bodyW) / 2),
+            y: bounds.height - h,
+            width: bodyW,
+            height: h
+        )
+        let path = NotchMetrics.notchPath(in: rect, ear: NotchMetrics.earWidth, bottomRadius: hovered ? 16 : 12)
+
+        CATransaction.begin()
+        CATransaction.setAnimationDuration(dur)
+        CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0))
+
+        shapeLayer.path = path
+        shapeLayer.opacity = hovered ? 1.0 : 0.0
+
+        rimLayer.path = path
+        rimLayer.opacity = hovered ? 1.0 : 0.0
+
+        // Centered downward chevron right beneath the hardware notch band
+        let cx = bounds.midX
+        let cy = rect.minY + 6.5
+        let chevron = CGMutablePath()
+        chevron.move(to: CGPoint(x: cx - 4.5, y: cy + 2.0))
+        chevron.addLine(to: CGPoint(x: cx, y: cy - 2.0))
+        chevron.addLine(to: CGPoint(x: cx + 4.5, y: cy + 2.0))
+        chevronLayer.path = chevron
+        chevronLayer.opacity = hovered ? 1.0 : 0.0
+
+        CATransaction.commit()
+
+        chevronLayer.removeAnimation(forKey: "nudge")
+        if hovered && !reduced {
+            let anim = CABasicAnimation(keyPath: "transform.translation.y")
+            anim.fromValue = 0.8
+            anim.toValue = -1.6
+            anim.duration = 0.75
+            anim.autoreverses = true
+            anim.repeatCount = .infinity
+            anim.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            chevronLayer.add(anim, forKey: "nudge")
+        }
+    }
+}
+
+// MARK: - C FFI Bridge for Rust (usage_tray.rs)
+
+@_cdecl("sololab_notch_wrap_usage")
+func sololabNotchWrapUsage(_ windowPtr: UnsafeMutableRawPointer, _ webviewPtr: UnsafeMutableRawPointer) {
+    let window = Unmanaged<NSWindow>.fromOpaque(windowPtr).takeUnretainedValue()
+    let webview = Unmanaged<NSView>.fromOpaque(webviewPtr).takeUnretainedValue()
+
+    let container = NotchSurfaceView(frame: window.contentRect(forFrameRect: window.frame))
+    container.earWidth = NotchMetrics.earWidth
+    container.bottomRadius = NotchMetrics.bottomRadius
+    webview.frame = container.bounds
+    container.addSubview(webview)
+    window.contentView = container
+    window.level = NotchMetrics.windowLevel()
+}
+
+@_cdecl("sololab_notch_install_peek")
+func sololabNotchInstallPeek(_ callback: @escaping @convention(c) () -> Void) {
+    NotchPeekController.shared.install(callback: callback)
+}
+
+@_cdecl("sololab_notch_set_usage_visible")
+func sololabNotchSetUsageVisible(_ visible: Bool) {
+    NotchPeekController.shared.setUsageVisible(visible)
+}

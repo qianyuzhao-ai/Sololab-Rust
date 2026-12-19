@@ -1,20 +1,26 @@
 use objc2::{msg_send, rc::Retained, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
     NSAppearance, NSAppearanceCustomization, NSAppearanceNameDarkAqua, NSBackingStoreType, NSColor,
-    NSPanel, NSPopUpMenuWindowLevel, NSWindowCollectionBehavior, NSWindowStyleMask,
+    NSEvent, NSPanel, NSPopUpMenuWindowLevel, NSScreen, NSWindow, NSWindowCollectionBehavior,
+    NSWindowStyleMask,
 };
-use objc2_app_kit::{NSEvent, NSScreen, NSWindow};
 use objc2_foundation::{NSPoint, NSRect, NSSize};
-use std::cell::RefCell;
+use std::{cell::RefCell, ffi::c_void};
 use tauri::{
     tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent},
-    utils::{config::WindowEffectsConfig, WindowEffect, WindowEffectState},
     App, Emitter, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
 
-const PANEL_WIDTH: f64 = 522.;
-const PANEL_HEIGHT: f64 = 528.;
-const PANEL_RADIUS: f64 = 16.;
+// 748pt body + 14pt concave hardware-merging ears on left & right.
+const PANEL_WIDTH: f64 = 776.;
+const PANEL_HEIGHT: f64 = 242.;
+
+extern "C" {
+    fn sololab_notch_wrap_usage(window: *mut c_void, webview: *mut c_void);
+    fn sololab_notch_install_peek(callback: extern "C" fn());
+    fn sololab_notch_set_usage_visible(visible: bool);
+    fn sololab_voice_is_active() -> bool;
+}
 
 // A nonactivating panel can receive keyboard events without bringing the
 // main application or its Space forward. Set the style at initialization.
@@ -34,19 +40,24 @@ objc2::define_class!(
         #[unsafe(method(cancelOperation:))]
         fn cancel_operation(&self, _sender: Option<&objc2::runtime::AnyObject>) {
             self.orderOut(None);
+            unsafe { sololab_notch_set_usage_visible(false) };
         }
 
         #[unsafe(method(resignKeyWindow))]
         fn resign_key(&self) {
             // SAFETY: forward the NSWindow override before dismissing.
             unsafe { let _: () = msg_send![super(self), resignKeyWindow]; }
-            if self.isVisible() { self.orderOut(None); }
+            if self.isVisible() {
+                self.orderOut(None);
+                unsafe { sololab_notch_set_usage_visible(false) };
+            }
         }
     }
 );
 
 thread_local! {
     static PANEL: RefCell<Option<Retained<UsagePanel>>> = const { RefCell::new(None) };
+    static WEBVIEW: RefCell<Option<WebviewWindow>> = const { RefCell::new(None) };
 }
 
 fn make_panel(mtm: MainThreadMarker, frame: NSRect) -> Retained<UsagePanel> {
@@ -84,7 +95,27 @@ fn make_panel(mtm: MainThreadMarker, frame: NSRect) -> Retained<UsagePanel> {
 pub fn hide() {
     PANEL.with_borrow(|panel| {
         if let Some(panel) = panel {
-            panel.orderOut(None);
+            if panel.isVisible() {
+                panel.orderOut(None);
+            }
+        }
+    });
+    unsafe { sololab_notch_set_usage_visible(false) };
+}
+
+/// Called from Swift (`VoiceHud`) on the main thread so voice input strictly
+/// preempts and hides any visible usage display in the notch.
+#[no_mangle]
+pub extern "C" fn sololab_hide_usage_panel() {
+    hide();
+}
+
+extern "C" fn open_from_notch_peek() {
+    WEBVIEW.with_borrow(|webview| {
+        if let Some(panel) = webview {
+            if let Err(error) = show_in_notch(panel, None) {
+                tracing::warn!(%error, "Usage notch panel unavailable from hover peek");
+            }
         }
     });
 }
@@ -95,22 +126,16 @@ pub fn setup(app: &App) -> tauri::Result<()> {
         .inner_size(PANEL_WIDTH, PANEL_HEIGHT)
         .decorations(false)
         .transparent(true)
-        .effects(WindowEffectsConfig {
-            effects: vec![WindowEffect::Popover],
-            state: Some(WindowEffectState::Active),
-            radius: Some(PANEL_RADIUS),
-            ..Default::default()
-        })
         .accept_first_mouse(true)
         .skip_taskbar(true)
         .visible(false)
         .focused(false)
         .resizable(false)
-        .shadow(true)
+        .shadow(false)
         .build()?;
     let mtm = MainThreadMarker::new().expect("setup runs on the main thread");
     // Keep the hidden Tauri window for WebView lifecycle and IPC. Only
-    // the NSPanel containing its view is ever presented.
+    // the NSPanel containing its notch-masked view is ever presented.
     // SAFETY: Tauri owns the live host and setup runs on the main thread.
     let host = unsafe { &*panel.ns_window()?.cast::<NSWindow>() };
     let content = host
@@ -118,14 +143,21 @@ pub fn setup(app: &App) -> tauri::Result<()> {
         .ok_or_else(|| std::io::Error::other("Missing usage webview"))?;
     let native = make_panel(mtm, host.frame());
     host.setContentView(None);
-    native.setContentView(Some(&content));
+    unsafe {
+        let win_ptr = Retained::as_ptr(&native) as *mut c_void;
+        let view_ptr = Retained::as_ptr(&content) as *mut c_void;
+        sololab_notch_wrap_usage(win_ptr, view_ptr);
+    }
     PANEL.set(Some(native));
+    WEBVIEW.set(Some(panel.clone()));
+    unsafe { sololab_notch_install_peek(open_from_notch_peek) };
+
     let Some(icon) = app.default_window_icon() else {
         return Ok(());
     };
     TrayIconBuilder::with_id("usage")
         .icon(icon.clone())
-        .tooltip("SoloLab")
+        .tooltip("SoloLab · 用量")
         .show_menu_on_left_click(false)
         .on_tray_icon_event(move |tray, event| {
             if let TrayIconEvent::Click {
@@ -135,7 +167,7 @@ pub fn setup(app: &App) -> tauri::Result<()> {
             } = event
             {
                 if let Err(error) = toggle(&panel, tray) {
-                    tracing::warn!(%error, "Usage panel unavailable");
+                    tracing::warn!(%error, "Usage notch panel unavailable");
                 }
             }
         })
@@ -144,16 +176,13 @@ pub fn setup(app: &App) -> tauri::Result<()> {
 }
 
 // AppKit uses points with a bottom-left origin, including for displays with
-// negative coordinates. Never convert through the panel's previous scale.
-fn panel_frame(icon: NSRect, work: NSRect) -> NSRect {
-    let width = PANEL_WIDTH.min(work.size.width);
-    let center = icon.origin.x + icon.size.width / 2.;
-    let left = (center - width / 2.)
-        .round()
-        .clamp(work.origin.x, work.origin.x + work.size.width - width);
-    let top = icon.origin.y.min(work.origin.y + work.size.height) - 5.;
-    let height = PANEL_HEIGHT.min(top - work.origin.y);
-    NSRect::new(NSPoint::new(left, top - height), NSSize::new(width, height))
+// negative coordinates. Anchor flush to top-center of the screen bezel (notch).
+fn notch_frame(screen_frame: NSRect) -> NSRect {
+    let width = PANEL_WIDTH.min(screen_frame.size.width);
+    let height = PANEL_HEIGHT.min(screen_frame.size.height);
+    let left = (screen_frame.origin.x + (screen_frame.size.width - width) / 2.).round();
+    let bottom = (screen_frame.origin.y + screen_frame.size.height - height).round();
+    NSRect::new(NSPoint::new(left, bottom), NSSize::new(width, height))
 }
 
 fn contains(frame: NSRect, point: NSPoint) -> bool {
@@ -163,46 +192,50 @@ fn contains(frame: NSRect, point: NSPoint) -> bool {
         && point.y < frame.origin.y + frame.size.height
 }
 
+fn show_in_notch(
+    panel: &WebviewWindow,
+    fallback_screen: Option<Retained<NSScreen>>,
+) -> tauri::Result<bool> {
+    // Voice input strictly preempts usage display.
+    if unsafe { sololab_voice_is_active() } {
+        return Ok(false);
+    }
+    let native = PANEL
+        .with_borrow(Clone::clone)
+        .ok_or_else(|| std::io::Error::other("Missing usage panel"))?;
+    if native.isVisible() {
+        native.orderOut(None);
+        unsafe { sololab_notch_set_usage_visible(false) };
+        return Ok(false);
+    }
+    let mtm = MainThreadMarker::new().expect("Usage notch runs on the main thread");
+    let mouse = NSEvent::mouseLocation();
+    let screen = NSScreen::screens(mtm)
+        .iter()
+        .find(|s| contains(s.frame(), mouse))
+        .or(fallback_screen)
+        .or_else(|| NSScreen::mainScreen(mtm))
+        .ok_or_else(|| std::io::Error::other("No screen for usage notch panel"))?;
+
+    unsafe { sololab_notch_set_usage_visible(true) };
+    native.setFrame_display(notch_frame(screen.frame()), true);
+    native.makeKeyAndOrderFront(None);
+    panel.emit("usage-open", ())?;
+    Ok(true)
+}
+
 fn toggle(panel: &WebviewWindow, tray: &TrayIcon) -> tauri::Result<()> {
-    let opened = tray.with_inner_tray_icon(move |inner| -> tauri::Result<bool> {
-        let native = PANEL
-            .with_borrow(Clone::clone)
-            .ok_or_else(|| std::io::Error::other("Missing usage panel"))?;
-        if native.isVisible() {
-            native.orderOut(None);
-            return Ok(false);
-        }
+    let panel_clone = panel.clone();
+    tray.with_inner_tray_icon(move |inner| -> tauri::Result<()> {
         let mtm = MainThreadMarker::new().expect("Tauri runs tray callbacks on the main thread");
-        let mouse = NSEvent::mouseLocation();
-        let status = inner
+        let fallback_screen = inner
             .ns_status_item()
             .and_then(|item| item.button(mtm))
-            .and_then(|button| button.window());
-        // macOS can mirror the status item across displays. The button's
-        // window may still be on the other display when the click arrives.
-        let screen = NSScreen::screens(mtm)
-            .iter()
-            .find(|s| contains(s.frame(), mouse))
-            .or_else(|| status.as_ref().and_then(|w| w.screen()))
-            .or_else(|| NSScreen::mainScreen(mtm))
-            .ok_or_else(|| std::io::Error::other("No screen for usage panel"))?;
-        let work = screen.visibleFrame();
-        let icon = status
-            .map(|w| w.frame())
-            .filter(|r| contains(*r, mouse))
-            .unwrap_or_else(|| {
-                NSRect::new(
-                    NSPoint::new(mouse.x, work.origin.y + work.size.height),
-                    NSSize::new(0., 0.),
-                )
-            });
-        native.setFrame_display(panel_frame(icon, work), true);
-        native.makeKeyAndOrderFront(None);
-        Ok(true)
+            .and_then(|button| button.window())
+            .and_then(|window| window.screen());
+        let _ = show_in_notch(&panel_clone, fallback_screen)?;
+        Ok(())
     })??;
-    if opened {
-        panel.emit("usage-open", ())?;
-    }
     Ok(())
 }
 
@@ -215,29 +248,20 @@ mod tests {
     }
 
     #[test]
-    fn anchors_below_icon_in_points_on_retina() {
-        let frame = panel_frame(rect(1100., 875., 32., 25.), rect(0., 60., 1440., 815.));
-        assert_eq!(frame, rect(855., 342., 522., 528.));
+    fn anchors_flush_to_top_center_of_primary_display() {
+        let frame = notch_frame(rect(0., 0., 1512., 982.));
+        assert_eq!(frame, rect(368., 740., PANEL_WIDTH, PANEL_HEIGHT));
     }
 
     #[test]
-    fn right_edge_keeps_panel_visible_without_changing_vertical_gap() {
-        let frame = panel_frame(rect(1172., 875., 32., 25.), rect(0., 60., 1440., 815.));
-        assert_eq!(frame, rect(918., 342., 522., 528.));
+    fn anchors_on_left_display_with_negative_origin() {
+        let frame = notch_frame(rect(-1920., 0., 1920., 1080.));
+        assert_eq!(frame, rect(-1348., 838., PANEL_WIDTH, PANEL_HEIGHT));
     }
 
     #[test]
-    fn stays_on_left_display_with_negative_origin() {
-        let frame = panel_frame(
-            rect(-45., 1032., 32., 24.),
-            rect(-1920., -24., 1920., 1056.),
-        );
-        assert_eq!(frame, rect(-522., 499., 522., 528.));
-    }
-
-    #[test]
-    fn fits_small_work_area_above_primary_display() {
-        let frame = panel_frame(rect(6., 1400., 30., 25.), rect(0., 900., 1024., 500.));
-        assert_eq!(frame, rect(0., 900., 522., 495.));
+    fn clamps_width_to_narrow_display() {
+        let frame = notch_frame(rect(0., 0., 640., 480.));
+        assert_eq!(frame, rect(0., 238., 640., PANEL_HEIGHT));
     }
 }

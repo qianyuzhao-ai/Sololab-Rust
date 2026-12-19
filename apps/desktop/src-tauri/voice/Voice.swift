@@ -18,6 +18,11 @@ func install(_ callback: @escaping @convention(c) (UnsafePointer<CChar>, UnsafeP
     }, 1, [EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))], nil, nil)
 }
 
+@_cdecl("sololab_voice_is_active")
+func sololabVoiceIsActive() -> Bool {
+    voice.isActive
+}
+
 @_cdecl("voice_action")
 func action(_ action: UnsafePointer<CChar>, _ identifier: UnsafePointer<CChar>) -> Int32 {
     let id = String(cString: identifier)
@@ -83,10 +88,11 @@ private func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
     return result
 }
 
-// A registered Carbon shortcut needs no Accessibility grant. Only the
-// external write path should prompt, and only for the foreground application.
+// Silent check: never stall dictation with a modal prompt. When Accessibility
+// permission is granted, we attempt direct insertion; otherwise dictation still
+// proceeds and falls back cleanly to the clipboard + top notch HUD.
 private func hasAccess(to app: NSRunningApplication) -> Bool {
-    var options: [String: Any] = ["AXTrustedCheckOptionPrompt": true]
+    var options: [String: Any] = ["AXTrustedCheckOptionPrompt": false]
     #if compiler(>=6.4)
     if #available(macOS 27.3, *), let bundle = app.bundleIdentifier {
         options[kAXTrustedCheckOptionTargetBundleIdentifier as String] = bundle
@@ -96,13 +102,13 @@ private func hasAccess(to app: NSRunningApplication) -> Bool {
 }
 
 enum DictationRoute: Equatable {
-    case composer, external, blocked(String)
+    case composer
+    case external(canInsert: Bool)
 
     static func resolve(ownApp: Bool, secure: Bool, allowed: @autoclosure () -> Bool) -> Self {
         if ownApp { return .composer }
-        if secure { return .blocked("安全输入已开启，请先退出密码输入框") }
-        if !allowed() { return .blocked("未获当前应用授权，请在系统设置中重新添加 SoloLab") }
-        return .external
+        if secure { return .external(canInsert: false) }
+        return .external(canInsert: allowed())
     }
 }
 
@@ -131,7 +137,10 @@ private struct Target {
     private static let nonEditableRoles: Set<String> = [
         kAXButtonRole, kAXCheckBoxRole, kAXRadioButtonRole,
         kAXPopUpButtonRole, kAXMenuItemRole, kAXMenuRole,
-        kAXSliderRole, kAXToolbarRole, kAXTabGroupRole
+        kAXSliderRole, kAXToolbarRole, kAXTabGroupRole,
+        kAXStaticTextRole, kAXImageRole, kAXListRole,
+        kAXOutlineRole, kAXTableRole, kAXWindowRole,
+        kAXApplicationRole, kAXSplitGroupRole
     ]
 
     private static func queryFocusedElement(appEl: AXUIElement, pid: pid_t) -> (AXUIElement?, AXError) {
@@ -206,18 +215,18 @@ private struct Target {
             }
         }
 
-        let activeField = current.field ?? field
-        if let activeField {
-            if attribute(activeField, kAXSubroleAttribute) as? String == kAXSecureTextFieldSubrole {
-                return false
-            }
-            if AXUIElementSetAttributeValue(activeField, kAXSelectedTextAttribute as CFString, text as CFString) == .success {
-                return true
-            }
-            if let role = attribute(activeField, kAXRoleAttribute) as? String,
-               Self.nonEditableRoles.contains(role) {
-                return false
-            }
+        guard let activeField = current.field ?? field else {
+            return false
+        }
+        if attribute(activeField, kAXSubroleAttribute) as? String == kAXSecureTextFieldSubrole {
+            return false
+        }
+        if AXUIElementSetAttributeValue(activeField, kAXSelectedTextAttribute as CFString, text as CFString) == .success {
+            return true
+        }
+        if let role = attribute(activeField, kAXRoleAttribute) as? String,
+           Self.nonEditableRoles.contains(role) {
+            return false
         }
 
         // Web editors (Electron / Chromium contenteditable, Monaco, terminals)
@@ -298,9 +307,12 @@ private final class Voice: NSObject {
     private var escape: EventHotKeyRef?
     var stream: Stream?
     private var target: Target?
+    private var clipboardOnly = false
     private var showHud = false
     private var configuring = false
     private let hud = VoiceHud()
+
+    var isActive: Bool { stream != nil || hud.isVisible }
 
     func showError(_ text: String, brief: Bool = false) {
         hud.show(.error(message: text), brief: brief)
@@ -392,15 +404,16 @@ private final class Voice: NSObject {
                                       secure: IsSecureEventInputEnabled(), allowed: hasAccess(to: app)) {
         case .composer:
             callback?("", "composerShortcut", "")
-        case .blocked(let message):
-            showWarning(message, brief: true)
-        case .external:
-            do { start("", try Target(app), showHud: true) }
-            catch { showWarning((error as? FocusError ?? .missing).rawValue, brief: true) }
+        case .external(let canInsert):
+            // Never block recording on missing focus or protected inputs:
+            // probe for an editable target on a best-effort basis, and fall back
+            // to clipboard + top notch readout if insertion is unavailable.
+            let destination = canInsert ? (try? Target(app)) : nil
+            start("", destination, showHud: true, clipboardOnly: destination == nil)
         }
     }
 
-    func start(_ id: String, _ destination: Target?, showHud: Bool) {
+    func start(_ id: String, _ destination: Target?, showHud: Bool, clipboardOnly: Bool = false) {
         guard stream == nil, !configuring else {
             if showHud { showWarning("已有听写会话", brief: true) }
             callback?(id, "error", "已有听写会话")
@@ -409,10 +422,11 @@ private final class Voice: NSObject {
         guard let key = Key.load() else {
             let message = "请在 SoloLab 设置 → 语音输入中配置 Gemini 密钥"
             if showHud { showWarning(message, brief: true) }
-            if destination == nil { callback?(id, "error", message) }
+            if destination == nil && !clipboardOnly { callback?(id, "error", message) }
             return
         }
         target = destination
+        self.clipboardOnly = clipboardOnly
         self.showHud = showHud
         let session = Stream(id: id, key: key)
         stream = session
@@ -457,26 +471,46 @@ private final class Voice: NSObject {
     }
 
     func promptCopyFallback(_ text: String) {
-        let alert = NSAlert()
-        alert.messageText = "输入焦点已改变或不支持写入"
-        alert.informativeText = text
-        alert.addButton(withTitle: "复制文字")
-        alert.addButton(withTitle: "放弃")
-        if alert.runModal() == .alertFirstButtonReturn {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(text, forType: .string)
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            hud.hide()
+            return
         }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(trimmed, forType: .string)
+        hud.show(.copied(text: trimmed))
     }
 
     func finish(_ phase: String, _ text: String) {
         guard let session = stream else { return }
         let destination = target
+        let fallbackToClipboard = clipboardOnly
         let usedHud = showHud
         target = nil
+        clipboardOnly = false
         showHud = false
         stream = nil
         session.close()
         if let escape { UnregisterEventHotKey(escape); self.escape = nil }
+
+        if phase == "final" {
+            if let destination {
+                if destination.insert(text) {
+                    if usedHud { hud.hide() }
+                } else {
+                    promptCopyFallback(text)
+                }
+                return
+            }
+            if fallbackToClipboard {
+                promptCopyFallback(text)
+                return
+            }
+            if usedHud { hud.hide() }
+            callback?(session.id, phase, text)
+            return
+        }
+
         if usedHud {
             if phase == "error" {
                 if isWarningMessage(text) {
@@ -488,11 +522,7 @@ private final class Voice: NSObject {
                 hud.hide()
             }
         }
-        if let destination {
-            if phase == "final" && !destination.insert(text) {
-                promptCopyFallback(text)
-            }
-        } else {
+        if destination == nil && !fallbackToClipboard {
             callback?(session.id, phase, text)
         }
     }

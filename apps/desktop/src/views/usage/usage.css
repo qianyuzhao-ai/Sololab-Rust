@@ -6,145 +6,154 @@ html.usage-window,
   height: 100%;
   overflow: hidden;
 }
-/* macOS native vibrancy popover shell (522 x 528) */
+
+/* MacBook Notch Horizon Deck (776 x 242 incl. 14px concave ears left/right).
+   The native NotchSurfaceView beneath this WebView renders the pure-black top
+   bezel merge, behind-window frosted glass, concave ears, and bottom specular rim. */
 .usage-panel {
   position: relative;
   display: flex;
   flex-direction: column;
   width: 100%;
   height: 100%;
-  padding: 12px 24px;
-  overflow-x: hidden;
-  overflow-y: auto;
-  scrollbar-width: none;
+  padding: 5px 28px 14px;
+  overflow: hidden;
   font-variant-numeric: tabular-nums;
   line-height: var(--text-ui--line-height);
   color: var(--color-content-primary);
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-panel);
-  background: linear-gradient(
-    color-mix(in srgb, var(--color-surface-raised) 88%, transparent),
-    color-mix(in srgb, var(--color-surface-panel) 90%, transparent)
-  );
-  box-shadow: var(--shadow-control);
+  background: transparent;
   user-select: none;
-}
-@media (prefers-reduced-transparency: reduce) {
-  .usage-panel { background: var(--color-surface-base); }
-}
-.usage-panel::-webkit-scrollbar {
-  display: none;
+  --notch-hairline: 1px;
 }
 
-.usage-panel header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
+@media (min-resolution: 2dppx) {
+  .usage-panel {
+    --notch-hairline: 0.5px;
+  }
 }
 
 .segment-logo [data-sl-monochrome],
 .overview-logo [data-sl-monochrome] {
   filter: none;
 }
+
 .segment-logo {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 16px;
-  height: 16px;
+  width: 14px;
+  height: 14px;
   border-radius: var(--radius-pill);
   background: var(--color-surface-frame);
   flex-shrink: 0;
 }
 
-.usage-panel small {
-  color: var(--color-content-tertiary);
-  font-size: var(--text-meta);
-  font-weight: 400;
-}
-
-/* Fixed 156px quota slot prevents layout jumps when switching tabs */
-.quota-slot {
-  margin-top: 20px;
-  height: 156px;
-  flex-shrink: 0;
-}
-
-/* Overview table */
-.quota-overview {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-}
-.quota-overview :is(header, .quota-detail) {
-  display: grid;
-  align-items: center;
-  gap: 24px;
-  width: 100%;
-  min-width: 0;
-  text-align: right;
-}
-.quota-overview header {
-  padding-inline: 12px;
-  height: 20px;
-  margin-bottom: 8px;
-}
-.quota-overview header strong {
-  text-align: left;
-  font-size: var(--text-body);
-  font-weight: 600;
-  color: var(--color-content-primary);
-}
-.quota-overview-rows {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  overflow-y: auto;
-  scrollbar-width: none;
-}
-.quota-overview b {
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 8px;
-  font-size: var(--text-ui);
-  font-weight: 500;
-  color: var(--color-content-primary);
-  white-space: nowrap;
-}
 .overview-logo {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 19px;
-  height: 19px;
+  width: 18px;
+  height: 18px;
   border-radius: var(--radius-tiny);
   background: var(--color-surface-frame);
   flex-shrink: 0;
 }
-.quota-detail > span {
-  display: grid;
-  grid-template-columns: 1fr 44px;
+
+/* Top bar aligned to physical MacBook notch height; left tabs and right controls
+   flank the centered hardware camera cutout without collision. */
+.notch-top-bar {
+  display: flex;
   align-items: center;
-  gap: 10px;
-  font-size: var(--text-ui);
-  font-weight: 600;
+  justify-content: space-between;
+  height: 30px;
+  margin-bottom: 10px;
+  flex-shrink: 0;
+}
+
+.notch-tabs {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-step-1);
+}
+
+.notch-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-step-2);
+}
+
+.notch-updated {
+  margin-right: var(--spacing-step-2);
+  font-size: var(--text-meta);
+  color: var(--color-content-tertiary);
+}
+
+.usage-warning {
+  display: inline-flex;
+  align-items: center;
+  color: var(--color-status-warning);
+  margin-right: var(--spacing-step-1);
+}
+
+/* Borderless 2-column panoramic deck with subtle faded center hairline */
+.notch-deck {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 1.44fr 1fr;
+  gap: 0;
+}
+
+.notch-col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: var(--spacing-step-2) var(--spacing-step-3) var(--spacing-step-1);
+}
+
+.notch-col--quotas {
+  padding-left: 0;
+  padding-right: var(--spacing-step-8);
+}
+
+.notch-col--activity {
+  position: relative;
+  padding-left: var(--spacing-step-8);
+  padding-right: 0;
+}
+
+.notch-col--activity::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 6px;
+  bottom: 6px;
+  width: var(--notch-hairline);
+  background: linear-gradient(
+    to bottom,
+    transparent 0%,
+    var(--color-line) 18%,
+    var(--color-line) 82%,
+    transparent 100%
+  );
+  pointer-events: none;
 }
 
 /* Progress tracks */
 .quota-track {
   height: 6px;
   display: block;
+  width: 100%;
   border-radius: var(--radius-pill);
   overflow: hidden;
   background: var(--color-line);
 }
+
 .quota-track--sm {
   height: 5px;
 }
-.quota-track--hero {
-  height: 8px;
-}
+
 .quota-track > span {
   display: block;
   height: 100%;
@@ -152,235 +161,286 @@ html.usage-window,
   transition: width var(--transition-duration-meter) var(--ease-meter);
 }
 
-.quota-mini strong {
-  font-size: var(--text-heading);
-}
-.quota-mini .quota-track {
-  margin-top: 6px;
+/* Overview quota list */
+.notch-overview {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  justify-content: space-between;
+  gap: var(--spacing-step-1);
 }
 
-/* Unified 2-column detail layout (Codex, Antigravity, Grok) */
-.quota-account {
+.notch-overview-head {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 165px;
-  gap: 33px;
-  height: 156px;
-  align-items: stretch;
-  font-size: var(--text-caption);
-}
-.quota-account-main {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  padding: 11px 0 10px;
-  min-width: 0;
-}
-.quota-hero-head {
-  height: 17px;
-}
-.quota-hero-head b {
-  font-size: var(--text-caption);
-  font-weight: 700;
-  color: var(--color-content-primary);
-}
-.quota-large {
-  justify-content: flex-start !important;
-  align-items: baseline !important;
-  margin: 6px 0 6px;
-  height: 40px;
-}
-.quota-large strong {
-  font-size: var(--text-metric);
-  font-weight: 600;
-  line-height: 1.1;
-  letter-spacing: -0.02em;
-}
-.quota-large span {
-  margin-left: 8px;
-  font-size: var(--text-caption);
-  font-weight: 500;
+  grid-template-columns: 112px 92px 1fr;
+  align-items: center;
+  gap: var(--spacing-step-4);
+  padding: 0 var(--spacing-step-3) var(--spacing-step-1);
+  font-size: var(--text-micro);
   color: var(--color-content-tertiary);
-}
-.quota-large small {
-  margin-left: auto;
-}
-.quota-minis {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.quota-mini header {
-  gap: 8px;
-}
-.quota-mini header b {
-  font-size: var(--text-caption);
-  font-weight: 600;
-}
-.quota-mini header small {
-  margin-right: auto;
-}
-.token-totals {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-  margin-top: 14px;
-}
-.token-totals > div {
-  min-width: 0;
-}
-.token-totals small {
-  display: block;
-  line-height: 16px;
   white-space: nowrap;
 }
-.token-totals b {
-  display: block;
-  margin-top: 2px;
-  font-size: var(--text-lead);
-  font-weight: 600;
-  line-height: 24px;
+
+.notch-overview-head span:nth-child(2),
+.notch-overview-head span:nth-child(3) {
+  text-align: right;
+}
+
+.notch-overview-rows {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--spacing-step-1);
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.notch-overview-rows::-webkit-scrollbar {
+  display: none;
+}
+
+.notch-overview-row {
+  display: grid;
+  grid-template-columns: 112px 92px 1fr;
+  align-items: center;
+  gap: var(--spacing-step-4);
+  width: 100%;
+  min-width: 0;
   color: var(--color-content-primary);
 }
 
-/* Antigravity borderless stacked model groups */
-.agy-groups {
+.notch-overview-name {
   display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  padding: 2px 0;
-  height: 156px;
-  min-width: 0;
-}
-.agy-group {
-  display: flex;
-  flex-direction: column;
-  height: 65px;
-  justify-content: space-between;
-}
-.agy-group + .agy-group {
-  position: relative;
-}
-.agy-group + .agy-group::before {
-  content: "";
-  position: absolute;
-  top: -11px;
-  left: 0;
-  right: 0;
-  height: 0.75px;
-  background: var(--color-line-subtle);
-}
-.agy-group-head {
-  height: 17px;
-}
-.agy-group-head strong {
+  align-items: center;
+  gap: var(--spacing-step-3);
   font-size: var(--text-caption);
-  font-weight: 700;
-  color: var(--color-content-primary);
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.agy-group-head small {
-  font-size: var(--text-meta);
-  color: var(--color-content-tertiary);
-}
-.agy-windows {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
-}
-.agy-window {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
-.agy-window-head {
-  display: flex;
+
+.notch-overview-pair {
+  display: inline-flex;
   align-items: baseline;
-  justify-content: space-between;
-  height: 17px;
-}
-.agy-window-head span {
-  font-size: var(--text-meta);
-  color: var(--color-content-secondary);
-}
-.agy-window-head strong {
-  font-size: var(--text-ui);
+  justify-content: flex-end;
+  gap: 3px;
+  font-size: var(--text-caption);
   font-weight: 600;
 }
-.agy-window small {
+
+.notch-overview-pair small {
+  color: var(--color-content-disabled);
+}
+
+.notch-overview-bar {
+  width: 100%;
+  text-align: right;
+}
+
+/* Single-CLI split: stacked quotas on left + 3D metallic account badge on right */
+.notch-provider-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 152px;
+  gap: var(--spacing-step-6);
+  height: 100%;
+  min-width: 0;
+}
+
+.notch-provider-stack {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-width: 0;
+  height: 100%;
+  padding: var(--spacing-step-1) 0;
+}
+
+.notch-limit-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-step-6);
+}
+
+.notch-limit-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.notch-limit-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--spacing-step-3);
+  font-size: var(--text-caption);
+  color: var(--color-content-primary);
+}
+
+.notch-limit-head span {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.notch-limit-head small {
+  margin-right: auto;
   font-size: var(--text-micro);
-  line-height: 13px;
   color: var(--color-content-tertiary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-/* Unified right-side Account Card (165 x 156) */
-.account-card {
+.notch-limit-head strong {
+  font-size: var(--text-ui);
+  font-weight: 600;
+}
+
+.notch-token-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--spacing-step-3);
+  padding-top: var(--spacing-step-4);
+  border-top: var(--notch-hairline) solid var(--color-line-subtle);
+}
+
+.notch-token-strip small {
+  display: block;
+  font-size: var(--text-micro);
+  color: var(--color-content-tertiary);
+  white-space: nowrap;
+}
+
+.notch-token-strip b {
+  display: block;
+  margin-top: var(--spacing-step-1);
+  font-size: var(--text-ui);
+  font-weight: 600;
+  color: var(--color-content-primary);
+}
+
+.notch-agy-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.notch-agy-group + .notch-agy-group {
+  padding-top: var(--spacing-step-4);
+  border-top: var(--notch-hairline) solid var(--color-line-subtle);
+}
+
+.notch-agy-title {
+  font-size: var(--text-caption);
+  font-weight: 600;
+  color: var(--color-content-primary);
+}
+
+.notch-agy-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.notch-agy-row {
+  display: grid;
+  grid-template-columns: 38px 1fr 44px;
+  align-items: center;
+  gap: var(--spacing-step-4);
+}
+
+.notch-agy-period {
+  font-size: var(--text-meta);
+  color: var(--color-content-secondary);
+  white-space: nowrap;
+}
+
+.notch-agy-row strong {
+  text-align: right;
+  font-size: var(--text-caption);
+  font-weight: 600;
+}
+
+/* Single-CLI Account Badge Card */
+.notch-badge-card {
   position: relative;
   display: flex;
   flex-direction: column;
-  width: 165px;
-  height: 156px;
-  padding: 13px 14px 12px;
+  justify-content: space-between;
+  padding: 10px 11px;
   border-radius: var(--radius-card);
-  border: 1px solid color-mix(in srgb, var(--badge-metal) 19%, transparent);
+  border: 1px solid color-mix(in srgb, var(--badge-metal) 22%, transparent);
   background: linear-gradient(
-    color-mix(in srgb, var(--badge-metal) 9%, transparent),
+    color-mix(in srgb, var(--badge-metal) 10%, transparent),
     var(--color-surface-faint)
   );
-  box-shadow: var(--shadow-control);
+  min-width: 0;
 }
-.account-card--gold, .sub-badge--gold { --badge-metal: var(--color-badge-gold); }
-.account-card--silver, .sub-badge--silver { --badge-metal: var(--color-badge-silver); }
-.account-card--bronze, .sub-badge--bronze { --badge-metal: var(--color-badge-bronze); }
-.account-card > b {
-  font-size: var(--text-caption);
-  font-weight: 700;
-  line-height: 17px;
+
+.account-card--gold,
+.sub-badge--gold {
+  --badge-metal: var(--color-badge-gold);
+}
+.account-card--silver,
+.sub-badge--silver {
+  --badge-metal: var(--color-badge-silver);
+}
+.account-card--bronze,
+.sub-badge--bronze {
+  --badge-metal: var(--color-badge-bronze);
+}
+
+.notch-badge-top b {
+  display: block;
+  font-size: var(--text-meta);
+  font-weight: 600;
   color: var(--color-content-secondary);
 }
+
 .account-plan {
-  margin-top: 2px;
-  font-size: var(--text-lead);
+  display: block;
+  margin-top: var(--spacing-step-1);
+  font-size: var(--text-heading);
   font-weight: 600;
-  line-height: 24px;
+  line-height: 20px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   color: var(--badge-metal);
 }
-.account-metric {
+
+.notch-badge-metric {
   display: flex;
   align-items: center;
   justify-content: space-between;
   margin-top: auto;
-  margin-bottom: 10px;
-  height: 16px;
-}
-.account-metric span {
+  margin-bottom: var(--spacing-step-4);
   font-size: var(--text-meta);
-  font-weight: 500;
   color: var(--color-content-tertiary);
 }
-.account-metric b {
+
+.notch-badge-metric b {
   font-size: var(--text-caption);
-  font-weight: 700;
+  font-weight: 600;
   color: var(--color-content-primary);
 }
 
-/* Interactive 3D Metallic Subscription Badge (137 x 44) */
+/* Interactive 3D Metallic Subscription Badge */
 .sub-badge-stage {
   position: relative;
   width: 100%;
-  height: 44px;
+  height: 40px;
   margin-top: auto;
   perspective: 500px;
   flex-shrink: 0;
 }
-.account-metric + .sub-badge-stage {
+
+.notch-badge-metric + .sub-badge-stage {
   margin-top: 0;
 }
+
 .sub-badge {
   position: relative;
   display: flex;
@@ -395,13 +455,25 @@ html.usage-window,
   will-change: transform;
   box-shadow: var(--shadow-panel);
   transition: box-shadow var(--transition-duration-disclose) var(--ease-disclose);
+  --badge-base: var(--color-surface-terminal);
+  --badge-glint: color-mix(in srgb, var(--color-on-overlay) 82%, var(--badge-metal));
+  background: linear-gradient(
+    125deg,
+    var(--badge-base),
+    color-mix(in srgb, var(--badge-metal) 14%, var(--badge-base)) 46%,
+    color-mix(in srgb, var(--badge-metal) 5%, var(--badge-base)) 82%,
+    var(--badge-base)
+  );
 }
+
 .sub-badge-stage:hover .sub-badge {
   box-shadow: var(--shadow-floating);
 }
+
 .sub-badge-stage:active .sub-badge {
   transform: rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) scale(0.985);
 }
+
 .sub-badge::before {
   content: "";
   position: absolute;
@@ -415,21 +487,6 @@ html.usage-window,
     linear-gradient(currentColor 0 0);
   -webkit-mask-composite: xor;
   mask-composite: exclude;
-}
-
-/* One metal finish per tier. The badge always sits on a dark substrate. */
-.sub-badge {
-  --badge-base: var(--color-surface-terminal);
-  --badge-glint: color-mix(in srgb, var(--color-on-overlay) 82%, var(--badge-metal));
-  background: linear-gradient(
-    125deg,
-    var(--badge-base),
-    color-mix(in srgb, var(--badge-metal) 14%, var(--badge-base)) 46%,
-    color-mix(in srgb, var(--badge-metal) 5%, var(--badge-base)) 82%,
-    var(--badge-base)
-  );
-}
-.sub-badge::before {
   background: linear-gradient(
     130deg,
     var(--badge-glint),
@@ -439,7 +496,6 @@ html.usage-window,
   );
 }
 
-/* Diagonal foil band that glides subtly with cursor */
 .sub-badge-foil {
   position: absolute;
   inset: -40%;
@@ -461,7 +517,6 @@ html.usage-window,
   );
 }
 
-/* Cursor-tracking radial specular highlight */
 .sub-badge-spotlight {
   position: absolute;
   inset: 0;
@@ -491,27 +546,32 @@ html.usage-window,
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
-  padding: 0 10px;
+  gap: 5px;
+  padding: 0 7px;
   max-width: 100%;
 }
+
 .sub-badge-emblem {
   flex-shrink: 0;
 }
+
 .sub-badge-emblem--gold {
   color: var(--badge-metal);
   filter: drop-shadow(0 0 4px color-mix(in srgb, var(--badge-metal) 45%, transparent));
 }
+
 .sub-badge-emblem--silver {
   filter: brightness(0) invert(0.92) sepia(0.12) hue-rotate(190deg);
 }
+
 .sub-badge-emblem--bronze {
   filter: brightness(0) invert(0.82) sepia(0.38) saturate(1.4) hue-rotate(340deg);
 }
+
 .sub-badge-label {
-  font-size: var(--text-caption);
+  font-size: var(--text-meta);
   font-weight: 700;
-  letter-spacing: 0.09em;
+  letter-spacing: 0.06em;
   line-height: 14px;
   white-space: nowrap;
   overflow: hidden;
@@ -519,6 +579,7 @@ html.usage-window,
   color: var(--badge-metal);
   text-shadow: 0 1px 2px var(--badge-base);
 }
+
 @supports (background-clip: text) {
   .sub-badge-label {
     background: linear-gradient(var(--badge-glint), var(--badge-metal) 70%);
@@ -539,158 +600,91 @@ html.usage-window,
   }
 }
 
-/* 30-day cost & sparkline bar chart (height 60px) */
-.quota-cost {
+/* Right column: 30-day & 1-day token usage + sparkline + 20-week heatmap */
+.notch-activity-stats {
   display: flex;
-  align-items: center;
-  gap: 18px;
-  margin-top: 20px;
-  height: 60px;
-  flex-shrink: 0;
-  font-size: var(--text-meta);
-}
-.quota-cost-stat {
-  display: flex;
-  flex-direction: column;
+  align-items: baseline;
   justify-content: space-between;
-  height: 60px;
-  flex-shrink: 0;
+  margin-bottom: var(--spacing-step-3);
 }
-.quota-cost-stat b {
-  font-size: var(--text-meta);
-  font-weight: 600;
-  line-height: 16px;
-  color: var(--color-content-primary);
+
+.notch-activity-stats small {
+  display: block;
+  font-size: var(--text-micro);
+  color: var(--color-content-tertiary);
 }
-.quota-cost-stat strong {
+
+.notch-activity-stats strong {
   display: block;
   font-size: var(--text-lead);
   font-weight: 600;
-  line-height: 24px;
+  line-height: 22px;
   color: var(--color-content-primary);
 }
-.quota-cost-stat small {
-  line-height: 16px;
-}
-.quota-cost-stat--right {
+
+.notch-activity-right {
   text-align: right;
-  align-items: flex-end;
 }
-.cost-bars {
+
+.notch-bars {
   display: flex;
-  flex: 1;
   align-items: flex-end;
-  gap: 3px;
-  height: 44px;
-  min-width: 0;
+  gap: 2px;
+  height: 34px;
+  margin-bottom: var(--spacing-step-4);
 }
-.cost-bars i {
+
+.notch-bars i {
   flex: 1;
+  border-radius: var(--radius-mark);
   background: var(--color-highlight);
-  border-radius: var(--radius-mark);
 }
 
-/* Token activity heatmap (height 139px) */
-.usage-heat {
-  margin-top: 20px;
-  height: 139px;
-  flex-shrink: 0;
-}
-.heat-title {
-  height: 23px;
-  margin-bottom: 11px;
-}
-.heat-title strong {
-  font-size: var(--text-body);
-  font-weight: 600;
-  color: var(--color-content-primary);
-}
-.heat-legend {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.heat-swatches {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-.heat-swatches i {
-  width: 12px;
-  height: 12px;
-  border-radius: var(--radius-mark);
-}
-.token-heat {
+.notch-heat {
   display: grid;
-  grid-template: repeat(7, 1fr) / repeat(40, 1fr);
+  grid-template: repeat(7, 1fr) / repeat(20, 1fr);
   grid-auto-flow: column;
-  gap: 2.5px;
-  height: 81px;
-}
-.token-heat i {
-  border-radius: var(--radius-mark);
-}
-.heat-months {
-  height: 17px;
-  margin-top: 7px;
-  position: relative;
-}
-.heat-months small {
-  position: absolute;
-  line-height: 17px;
+  gap: 2px;
+  flex: 1;
+  min-height: 52px;
 }
 
-/* Divider & footer */
-.usage-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: 16px;
-  padding-top: 14px;
-  height: 32px;
-  flex-shrink: 0;
-  border-top: 0.75px solid var(--color-line-subtle);
+.notch-heat i {
+  border-radius: var(--radius-mark);
+  background: var(--color-highlight);
 }
-.usage-footer small {
-  font-size: var(--text-caption);
-  color: var(--color-content-tertiary);
+
+/* Shared UsageSettings console styles (kept intact) */
+.usage-console {
+  --usage-hairline: 1px;
 }
-.usage-footer-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.usage-warning {
-  display: inline-flex;
-  align-items: center;
-  color: var(--color-status-warning);
-  margin-right: 2px;
-}
-.usage-console { --usage-hairline: 1px; }
+
 @media (min-resolution: 2dppx) {
-  .usage-console { --usage-hairline: 0.5px; }
+  .usage-console {
+    --usage-hairline: 0.5px;
+  }
 }
+
 .usage-card {
   border: var(--usage-hairline) solid var(--color-line-subtle);
   background: var(--color-surface-raised);
   box-shadow: var(--shadow-control);
 }
+
 .usage-hairline-b {
   border-bottom: var(--usage-hairline) solid var(--color-line-subtle);
 }
+
 .usage-hairline-t {
   border-top: var(--usage-hairline) solid var(--color-line-subtle);
 }
-.heat-swatches i, .token-heat i { background: var(--color-highlight); }
+
 .usage-empty {
-  min-height: 175px;
+  height: 100%;
   display: grid;
   place-items: center;
-  color: var(--color-content-secondary);
-}
-.usage-panel .usage-empty {
-  min-height: 156px;
-  height: 100%;
+  text-align: center;
   font-size: var(--text-caption);
   color: var(--color-content-secondary);
+  padding: 0 var(--spacing-step-6);
 }

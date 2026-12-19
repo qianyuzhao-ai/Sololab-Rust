@@ -37,6 +37,7 @@ fn build_macos() {
             "macos/DisplayRefresh.swift",
             "macos/Theme.generated.swift",
             "macos/Theme.swift",
+            "macos/NotchChrome.swift",
             "voice/Voice.swift",
             "voice/VoiceHud.swift",
             "voice/Stream.swift",

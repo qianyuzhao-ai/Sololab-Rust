@@ -42,7 +42,8 @@ function isEditableInput(el: Element | null): el is HTMLInputElement | HTMLTextA
 
 type ShortcutTarget =
   | { kind: "composer"; element: Element }
-  | { kind: "input"; element: HTMLInputElement | HTMLTextAreaElement };
+  | { kind: "input"; element: HTMLInputElement | HTMLTextAreaElement }
+  | { kind: "contenteditable"; element: HTMLElement };
 
 function resolveShortcutTarget(): ShortcutTarget | null {
   const active = document.activeElement;
@@ -54,10 +55,33 @@ function resolveShortcutTarget(): ShortcutTarget | null {
   if (isEditableInput(active)) {
     return { kind: "input", element: active };
   }
+  if (active instanceof HTMLElement && active.isContentEditable) {
+    return { kind: "contenteditable", element: active };
+  }
   return null;
 }
 
-let activeShortcutSession: { id: string; target: ShortcutTarget } | null = null;
+function insertIntoContentEditable(target: HTMLElement, text: string): boolean {
+  if (document.activeElement !== target) return false;
+  if (typeof document.execCommand === "function" && document.execCommand("insertText", false, text)) {
+    return true;
+  }
+  const selection = window.getSelection();
+  if (!selection || selection.rangeCount === 0) return false;
+  const range = selection.getRangeAt(0);
+  if (!target.contains(range.commonAncestorContainer)) return false;
+  range.deleteContents();
+  const node = document.createTextNode(text);
+  range.insertNode(node);
+  range.setStartAfter(node);
+  range.collapse(true);
+  selection.removeAllRanges();
+  selection.addRange(range);
+  target.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: text }));
+  return true;
+}
+
+let activeShortcutSession: { id: string; target: ShortcutTarget | null } | null = null;
 
 export function initializeShortcuts() {
   if (supportsScreenshot) {
@@ -66,12 +90,9 @@ export function initializeShortcuts() {
   if (!supportsVoice) return;
   const ready = listen<{ id: string; phase: string; text: string }>("sololab://voice", ({ payload }) => {
     if (payload.phase === "composerShortcut") {
-      if (!document.hasFocus()) return;
-      const target = resolveShortcutTarget();
-      if (!target) {
-        void voiceAction("focusComposer");
-        return;
-      }
+      // Never block dictation when no input box is focused; record immediately
+      // and fall back to automatic clipboard + top notch readout if needed.
+      const target = document.hasFocus() ? resolveShortcutTarget() : null;
       const id = crypto.randomUUID();
       activeShortcutSession = { id, target };
       void voiceAction("startHud", id).catch(() => {
@@ -87,19 +108,24 @@ export function initializeShortcuts() {
     }
     if (payload.phase !== "final") return;
 
-    const { target } = session;
-    if (!document.hasFocus() || !target.element.isConnected) {
+    const currentTarget = document.hasFocus() ? (resolveShortcutTarget() ?? session.target) : null;
+    if (!document.hasFocus() || !currentTarget || !currentTarget.element.isConnected) {
       void voiceAction("copyFallback", payload.text);
       return;
     }
     if (
-      target.kind === "composer" &&
+      currentTarget.kind === "composer" &&
       !document.querySelector('[role="dialog"]') &&
-      document.activeElement?.closest("[data-prompt-composer]") === target.element
+      document.activeElement?.closest("[data-prompt-composer]") === currentTarget.element
     ) {
-      target.element.dispatchEvent(new CustomEvent("sololab:dictate-insert", { detail: payload.text }));
-    } else if (target.kind === "input" && document.activeElement === target.element) {
-      insertIntoInput(target.element, payload.text);
+      currentTarget.element.dispatchEvent(new CustomEvent("sololab:dictate-insert", { detail: payload.text }));
+    } else if (currentTarget.kind === "input" && document.activeElement === currentTarget.element) {
+      insertIntoInput(currentTarget.element, payload.text);
+    } else if (
+      currentTarget.kind === "contenteditable" &&
+      insertIntoContentEditable(currentTarget.element, payload.text)
+    ) {
+      // Inserted directly into active contenteditable surface (e.g. Notes).
     } else {
       void voiceAction("copyFallback", payload.text);
     }
