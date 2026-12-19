@@ -2,7 +2,7 @@ import { listen } from "@tauri-apps/api/event";
 import { binding, formatKeys, getKeys, saveKeys, type Bindings } from "@sololab/ui";
 import { screenshotAction, supportsScreenshot } from "./screenshot";
 import { insertTranscript } from "./voiceInsertion";
-import { supportsVoice, voiceAction } from "./voice";
+import { getVoicePreferences, supportsVoice, syncVoicePreferences, voiceAction } from "./voice";
 
 async function syncScreenshot(keys: Bindings) {
   const result = await screenshotAction("binding", binding("screenshot", keys));
@@ -38,7 +38,14 @@ export function initializeShortcuts() {
     // Native code also copies on timeout if this webview is unavailable.
     void voiceAction(inserted ? "inserted" : "copyFallback", payload.id).catch(() => {});
   });
-  void ready.then(() => syncVoice(getKeys())).catch(error => console.warn(error.message));
+  void ready.then(async () => {
+    try {
+      await syncVoicePreferences(getVoicePreferences());
+    } catch {
+      console.warn("无法加载听写设置");
+    }
+    await syncVoice(getKeys());
+  }).catch(error => console.warn(error.message));
 }
 
 export async function applyShortcuts(keys: Bindings) {

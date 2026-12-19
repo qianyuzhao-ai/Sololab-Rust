@@ -10,10 +10,23 @@ protocol TranscriptionSocket {
 
 extension URLSessionWebSocketTask: TranscriptionSocket {}
 
+struct VoicePreferences: Decodable {
+    var smart = false
+    var vocabulary: [String] = []
+
+    var transcriptionConfig: [String: Any] {
+        var config = [String: Any]()
+        if smart { config["mode"] = "SMART" }
+        if !vocabulary.isEmpty { config["customVocabulary"] = vocabulary }
+        return config
+    }
+}
+
 // A single manual activity per connection. Queue audio during the handshake
 // so speech immediately after the shortcut is retained.
 final class Stream {
     let id: String
+    private let preferences: VoicePreferences
     private let socket: TranscriptionSocket
     private let engine = AVAudioEngine()
     private var frames: AsyncStream<Data>.Continuation?
@@ -24,16 +37,17 @@ final class Stream {
     var update: (String, String) -> Void = { _, _ in }
     var onLevel: (Float) -> Void = { _ in }
 
-    init(id: String, socket: TranscriptionSocket) {
+    init(id: String, socket: TranscriptionSocket, preferences: VoicePreferences = VoicePreferences()) {
+        self.preferences = preferences
         self.id = id
         self.socket = socket
     }
 
-    convenience init(id: String, key: String) {
+    convenience init(id: String, key: String, preferences: VoicePreferences) {
         let url = URL(string: "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent")!
         var request = URLRequest(url: url)
         request.setValue(key, forHTTPHeaderField: "x-goog-api-key")
-        self.init(id: id, socket: URLSession.shared.webSocketTask(with: request))
+        self.init(id: id, socket: URLSession.shared.webSocketTask(with: request), preferences: preferences)
     }
 
     private func timer(_ seconds: Double, _ action: @escaping () -> Void) {
@@ -121,7 +135,7 @@ final class Stream {
             "model": "models/gemini-transcribe-live-1",
             "generationConfig": ["responseModalities": ["TEXT"]],
             "realtimeInputConfig": ["automaticActivityDetection": ["disabled": true]],
-            "inputAudioTranscription": [String: Any]()
+            "inputAudioTranscription": preferences.transcriptionConfig
         ]])
         var ready = false
         while !closed {

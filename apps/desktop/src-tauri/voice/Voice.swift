@@ -27,6 +27,10 @@ func sololabVoiceIsActive() -> Bool {
 func action(_ action: UnsafePointer<CChar>, _ identifier: UnsafePointer<CChar>) -> Int32 {
     let id = String(cString: identifier)
     switch String(cString: action) {
+    case "preferences":
+        guard let preferences = try? JSONDecoder().decode(VoicePreferences.self, from: Data(id.utf8)),
+              preferences.vocabulary.count <= 1000 else { return -5 }
+        voice.preferences = preferences
     case "bindings": return voice.bindings(id)
     case "recordShortcut": voice.recordingShortcut = id == "on"
     case "configure": voice.configure()
@@ -257,6 +261,7 @@ private final class Voice: NSObject {
         if delete { enable(false) }
     }
 
+    var preferences = VoicePreferences()
     var recordingShortcut = false
     private var trigger = HotKey("Control+Alt+KeyD")!
     private var cancelKey = HotKey("Escape")!
@@ -327,7 +332,7 @@ private final class Voice: NSObject {
             return
         }
         self.showHud = showHud
-        let session = Stream(id: id, key: key)
+        let session = Stream(id: id, key: key, preferences: preferences)
         stream = session
         escape = cancelKey.register(2)
         session.onLevel = { [weak self, weak session] level in

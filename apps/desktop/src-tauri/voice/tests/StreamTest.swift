@@ -3,6 +3,7 @@ import Foundation
 
 private final class Fixture: TranscriptionSocket {
     typealias Message = URLSessionWebSocketTask.Message
+    var config: [String: Any]?
     var sent = [String]()
     private var reply: AsyncStream<Message>.Continuation!
     private var replies: AsyncStream<Message>.Iterator
@@ -19,6 +20,7 @@ private final class Fixture: TranscriptionSocket {
         let body = try JSONSerialization.jsonObject(with: Data(json.utf8)) as! [String: Any]
         if let setup = body["setup"] as? [String: Any] {
             precondition(setup["model"] as? String == "models/gemini-transcribe-live-1")
+            config = setup["inputAudioTranscription"] as? [String: Any]
             sent.append("setup")
             return
         }
@@ -44,8 +46,17 @@ private final class Fixture: TranscriptionSocket {
 
 @main struct StreamTest {
     @MainActor static func main() async throws {
+        for smart in [false, true] {
+            for vocabulary in [[], ["SoloLab", "Claude Code"]] as [[String]] {
+                try await check(VoicePreferences(smart: smart, vocabulary: vocabulary))
+            }
+        }
+        print("Streaming transcription passed")
+    }
+
+    @MainActor static func check(_ preferences: VoicePreferences) async throws {
         let fixture = Fixture()
-        let stream = Stream(id: "test", socket: fixture)
+        let stream = Stream(id: "test", socket: fixture, preferences: preferences)
         var events = [String]()
         stream.update = { events.append($0 + "/" + $1) }
         try await stream.run(AsyncStream { frames in
@@ -55,6 +66,9 @@ private final class Fixture: TranscriptionSocket {
         stream.close()
         precondition(fixture.sent == ["setup", "activityStart", "audio", "activityEnd"])
         precondition(events == ["recording/测试", "final/测试 React"])
-        print("Streaming transcription passed")
+        let config = fixture.config!
+        precondition(config["mode"] as? String == (preferences.smart ? "SMART" : nil))
+        precondition(config["customVocabulary"] as? [String] ==
+            (preferences.vocabulary.isEmpty ? nil : preferences.vocabulary))
     }
 }

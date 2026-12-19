@@ -59,3 +59,34 @@ export const startVoice: NonNullable<PromptComposerProps["dictate"]> = (update) 
     },
   };
 };
+
+const preferencesKey = "sololab.voice.preferences";
+export type VoicePreferences = { smart: boolean; vocabulary: string[] };
+
+export function getVoicePreferences(): VoicePreferences {
+  try {
+    const raw = localStorage.getItem(preferencesKey);
+    const value = raw && JSON.parse(raw);
+    if (typeof value?.smart === "boolean" && Array.isArray(value.vocabulary) &&
+        value.vocabulary.every((term: unknown) => typeof term === "string")) return value;
+  } catch {
+    console.warn("无法读取听写设置");
+  }
+  return { smart: false, vocabulary: [] };
+}
+
+export async function syncVoicePreferences(preferences: VoicePreferences) {
+  const result = await voiceAction("preferences", JSON.stringify(preferences));
+  if (result < 0) throw new Error("无法应用听写设置");
+}
+
+export async function saveVoicePreferences(preferences: VoicePreferences) {
+  const previous = getVoicePreferences();
+  await syncVoicePreferences(preferences);
+  try {
+    localStorage.setItem(preferencesKey, JSON.stringify(preferences));
+  } catch (error) {
+    await syncVoicePreferences(previous);
+    throw error;
+  }
+}
