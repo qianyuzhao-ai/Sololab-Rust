@@ -248,6 +248,7 @@ private final class Voice: NSObject {
     var recordingShortcut = false
     private var trigger = HotKey("Control+Alt+KeyD")!
     private var cancelKey = HotKey("Escape")!
+    private var toggleHint = "⌃ ⌥ D"
     private var cancelHint = "Esc"
 
     func bindings(_ json: String) -> Int32 {
@@ -255,15 +256,19 @@ private final class Voice: NSObject {
         guard let data = try? JSONDecoder().decode([String: String].self, from: Data(json.utf8)),
               let next = HotKey(data["toggle"] ?? ""), let cancel = HotKey(data["cancel"] ?? ""),
               next != cancel else { return -2 }
+        func applyBindings() {
+            trigger = next
+            cancelKey = cancel
+            toggleHint = data["toggleHint"] ?? data["toggle"] ?? ""
+            cancelHint = data["hint"] ?? ""
+        }
         // Register before releasing the previous shortcut so conflicts are reversible.
         if UserDefaults.standard.bool(forKey: "dictationHotkey"), next != trigger || hotkey == nil {
             guard let replacement = next.register(1) else {
                 if hotkey == nil {
                     // Preserve the saved choice on startup, even if another app
                     // claimed it while SoloLab was closed.
-                    trigger = next
-                    cancelKey = cancel
-                    cancelHint = data["hint"] ?? ""
+                    applyBindings()
                     UserDefaults.standard.set(false, forKey: "dictationHotkey")
                     showWarning("听写快捷键被占用，请在设置中更换", brief: true)
                 }
@@ -272,9 +277,7 @@ private final class Voice: NSObject {
             if let hotkey { UnregisterEventHotKey(hotkey) }
             hotkey = replacement
         }
-        trigger = next
-        cancelKey = cancel
-        cancelHint = data["hint"] ?? ""
+        applyBindings()
         return 0
     }
 
@@ -331,10 +334,8 @@ private final class Voice: NSObject {
                     let hint = self.escape == nil ? "" : self.cancelHint
                     if phase == "transcribing" {
                         self.hud.show(.transcribing)
-                    } else if text.isEmpty {
-                        self.hud.show(.listening(cancelHint: hint))
                     } else {
-                        self.hud.show(.preview(text: text, cancelHint: hint))
+                        self.hud.show(.recording(text: text, toggleHint: self.toggleHint, cancelHint: hint))
                     }
                 } else {
                     self.callback?(id, phase, text)

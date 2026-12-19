@@ -10,9 +10,10 @@ async function syncScreenshot(keys: Bindings) {
 }
 
 async function syncVoice(keys: Bindings) {
+  const toggle = binding("dictate", keys);
   const cancel = binding("cancelVoice", keys);
   const result = await voiceAction("bindings", JSON.stringify({
-    toggle: binding("dictate", keys), cancel, hint: formatKeys(cancel),
+    toggle, cancel, toggleHint: formatKeys(toggle), hint: formatKeys(cancel),
   }));
   if (result === -4) throw new Error("请先结束听写，再修改语音快捷键");
   if (result < 0) throw new Error("听写快捷键不可用，请检查系统快捷键或其他应用");

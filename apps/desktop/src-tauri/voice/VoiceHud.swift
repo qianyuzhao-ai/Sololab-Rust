@@ -12,8 +12,7 @@ private func sololabHideUsagePanel()
 enum VoiceHudState: Equatable {
     case hidden
     case waking
-    case listening(cancelHint: String)
-    case preview(text: String, cancelHint: String)
+    case recording(text: String, toggleHint: String, cancelHint: String)
     case transcribing
     case result(text: String, copied: Bool)
     case error(message: String)
@@ -510,6 +509,40 @@ private final class SiriOrbView: NSView {
 
 // MARK: - Downward-Extending Notch Voice HUD Controller
 
+private final class RecordingHint: NSView {
+    private let key = NSTextField(labelWithString: "")
+    private let action = NSTextField(labelWithString: "")
+
+    init(action title: String, primary: Bool) {
+        super.init(frame: .zero)
+        key.font = .systemFont(ofSize: SoloLabTheme.fontMeta, weight: .medium)
+        key.alignment = .center
+        key.wantsLayer = true
+        key.layer?.cornerRadius = 5
+        key.layer?.backgroundColor = NSColor.white.withAlphaComponent(primary ? 0.16 : 0.08).cgColor
+        action.stringValue = title
+        action.font = .systemFont(ofSize: SoloLabTheme.fontCaption, weight: .medium)
+        key.textColor = primary ? SoloLabTheme.dark.textPrimary : SoloLabTheme.dark.textSecondary
+        action.textColor = key.textColor
+        addSubview(key)
+        addSubview(action)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    func update(_ shortcut: String) {
+        isHidden = shortcut.isEmpty
+        key.stringValue = shortcut
+        key.sizeToFit()
+        key.frame.size.width += 10
+        action.sizeToFit()
+        action.frame.origin.x = key.frame.maxX + 6
+        key.frame.origin.y = round((20 - key.frame.height) / 2)
+        action.frame.origin.y = round((20 - action.frame.height) / 2)
+        frame.size = NSSize(width: isHidden ? 0 : action.frame.maxX, height: 20)
+    }
+}
+
 final class VoiceHud {
     private let panel: NSPanel
     private let surface: NotchSurfaceView
@@ -519,9 +552,9 @@ final class VoiceHud {
     private let statusPill = NSView()
     private let statusPillLabel = NSTextField(labelWithString: "已复制到剪贴板")
     private let timerLabel = NSTextField(labelWithString: "00:00")
-    private let dividerView = NSView()
-    private let escChip = NSView()
-    private let escLabel = NSTextField(labelWithString: "Esc")
+    private let finishHint = RecordingHint(action: "结束并转写", primary: true)
+    private let cancelHint = RecordingHint(action: "取消录音", primary: false)
+    private let repeatLabel = NSTextField(labelWithString: "再按")
     private let copyButton = NSButton(title: "复制", target: nil, action: nil)
     private let closeButton = NSButton(title: "×", target: nil, action: nil)
 
@@ -588,20 +621,12 @@ final class VoiceHud {
         timerLabel.alignment = .right
         contentLayer.addSubview(timerLabel)
 
-        dividerView.wantsLayer = true
-        dividerView.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.16).cgColor
-        contentLayer.addSubview(dividerView)
-
-        escChip.wantsLayer = true
-        escChip.layer?.cornerRadius = 6
-        escChip.layer?.borderWidth = 0.75
-        escChip.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.08).cgColor
-        escChip.layer?.borderColor = NSColor.white.withAlphaComponent(0.18).cgColor
-        escLabel.font = .monospacedSystemFont(ofSize: 10.5, weight: .medium)
-        escLabel.textColor = NSColor.white.withAlphaComponent(0.82)
-        escLabel.alignment = .center
-        escChip.addSubview(escLabel)
-        contentLayer.addSubview(escChip)
+        repeatLabel.font = .systemFont(ofSize: SoloLabTheme.fontCaption, weight: .medium)
+        repeatLabel.textColor = SoloLabTheme.dark.textPrimary
+        repeatLabel.sizeToFit()
+        contentLayer.addSubview(repeatLabel)
+        contentLayer.addSubview(finishHint)
+        contentLayer.addSubview(cancelHint)
 
         copyButton.isBordered = false
         copyButton.wantsLayer = true
@@ -663,7 +688,7 @@ final class VoiceHud {
         state = next
 
         switch next {
-        case .listening, .preview:
+        case .recording:
             if recordingStart == nil {
                 recordingStart = CFAbsoluteTimeGetCurrent()
                 updateTimerText()
@@ -765,8 +790,9 @@ final class VoiceHud {
         copyButton.isHidden = true
         closeButton.isHidden = true
         timerLabel.isHidden = true
-        dividerView.isHidden = true
-        escChip.isHidden = true
+        repeatLabel.isHidden = true
+        finishHint.isHidden = true
+        cancelHint.isHidden = true
 
         switch state {
         case .waking:
@@ -775,26 +801,15 @@ final class VoiceHud {
             primaryLabel.lineBreakMode = .byTruncatingTail
             primaryLabel.isHidden = false
 
-        case .listening(let hint):
-            orbView.setMood(.listening)
-            primaryLabel.stringValue = "正在聆听"
-            primaryLabel.lineBreakMode = .byTruncatingTail
-            primaryLabel.isHidden = false
-            timerLabel.isHidden = false
-            let showEsc = !hint.isEmpty
-            dividerView.isHidden = false
-            escChip.isHidden = !showEsc
-            escLabel.stringValue = hint
-
-        case .preview(let text, let hint):
-            orbView.setMood(.speaking)
-            primaryLabel.stringValue = singleLineText(text)
+        case .recording(let text, let toggle, let cancel):
+            orbView.setMood(text.isEmpty ? .listening : .speaking)
+            primaryLabel.stringValue = text.isEmpty ? "正在聆听" : singleLineText(text)
             primaryLabel.lineBreakMode = .byTruncatingHead
             primaryLabel.isHidden = false
             timerLabel.isHidden = false
-            dividerView.isHidden = false
-            escChip.isHidden = hint.isEmpty
-            escLabel.stringValue = hint
+            repeatLabel.isHidden = false
+            finishHint.update(toggle)
+            cancelHint.update(cancel)
 
         case .transcribing:
             orbView.setMood(.transcribing)
@@ -857,17 +872,12 @@ final class VoiceHud {
         case .waking:
             return NSSize(width: 248 + ears, height: currentTopBand + bayHeight)
 
-        case .listening(let hint):
-            let textW = measureTextWidth("正在聆听", font: font)
-            let escW: CGFloat = hint.isEmpty ? 0 : (10 + max(34, measureTextWidth(hint, font: escLabel.font!) + 12))
-            let bodyW = max(264, 20 + 30 + 12 + textW + 18 + 1 + 10 + 38 + escW + 20)
-            return NSSize(width: bodyW + ears, height: currentTopBand + bayHeight)
-
-        case .preview(let text, let hint):
-            let textW = measureTextWidth(singleLineText(text), font: font)
-            let escW: CGFloat = hint.isEmpty ? 0 : (10 + max(34, measureTextWidth(hint, font: escLabel.font!) + 12))
-            let bodyW = max(360, min(504, 20 + 30 + 12 + textW + 16 + 1 + 10 + 38 + escW + 20))
-            return NSSize(width: bodyW + ears, height: currentTopBand + bayHeight)
+        case .recording:
+            // Reserve both shortcuts even when a partial transcript gets long.
+            let gap: CGFloat = cancelHint.isHidden ? 0 : 18
+            let controls = repeatLabel.frame.width + 4 + finishHint.frame.width + gap + cancelHint.frame.width
+            let bodyW = 18 + 30 + 12 + controls + 18
+            return NSSize(width: ceil(bodyW) + ears, height: currentTopBand + 70)
 
         case .transcribing:
             let textW = measureTextWidth("正在转写…", font: font)
@@ -911,32 +921,18 @@ final class VoiceHud {
             orbView.frame = NSRect(x: startX, y: bayMidY - orbS / 2, width: orbS, height: orbS)
             primaryLabel.frame = NSRect(x: orbView.frame.maxX + 11, y: bayMidY - 10, width: textW, height: 20)
 
-        case .listening(let hint), .preview(_, let hint):
-            let orbS: CGFloat = 30
-            orbView.frame = NSRect(x: bayLeft, y: bayMidY - orbS / 2, width: orbS, height: orbS)
-
-            let showEsc = !hint.isEmpty
-            let escW: CGFloat = showEsc ? max(32, measureTextWidth(hint, font: escLabel.font!) + 12) : 0
-            var cursorRight = bayRight
-
-            if showEsc {
-                let chipH: CGFloat = 20
-                escChip.frame = NSRect(x: cursorRight - escW, y: bayMidY - chipH / 2, width: escW, height: chipH)
-                escLabel.frame = NSRect(x: 0, y: 2.5, width: escW, height: 15)
-                cursorRight = escChip.frame.minX - 8
-            }
-
-            let timerW: CGFloat = 38
-            timerLabel.frame = NSRect(x: cursorRight - timerW, y: bayMidY - 8, width: timerW, height: 16)
-            dividerView.frame = NSRect(x: timerLabel.frame.minX - 10, y: bayMidY - 7, width: 1, height: 14)
-
+        case .recording:
+            orbView.frame = NSRect(x: bayLeft, y: bayMidY - 15, width: 30, height: 30)
             let textX = orbView.frame.maxX + 12
-            primaryLabel.frame = NSRect(
-                x: textX,
-                y: bayMidY - 10,
-                width: max(40, dividerView.frame.minX - textX - 10),
-                height: 20
-            )
+            let rowY = bayMidY + 12
+            timerLabel.frame = NSRect(x: bayRight - 42, y: rowY - 8, width: 42, height: 16)
+            primaryLabel.frame = NSRect(x: textX, y: rowY - 10,
+                                        width: timerLabel.frame.minX - textX - 10, height: 20)
+
+            let hintY = bayMidY - 11
+            repeatLabel.frame.origin = NSPoint(x: textX, y: round(hintY - repeatLabel.frame.height / 2))
+            finishHint.frame.origin = NSPoint(x: repeatLabel.frame.maxX + 4, y: hintY - 10)
+            cancelHint.frame.origin = NSPoint(x: bayRight - cancelHint.frame.width, y: hintY - 10)
 
         case .result:
             let orbS: CGFloat = 28
