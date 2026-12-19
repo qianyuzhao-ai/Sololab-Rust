@@ -400,9 +400,12 @@ export const Sidebar = memo(function Sidebar({
     const selected = session.id === activeSessionId;
     const menuOpen = contextSession === session;
     const waiting = session.pendingPermissions.length > 0 || session.pendingElicitations.length > 0;
+    const unread = session.unreadReply && !waiting && !session.runningTurn;
     const activity = session.pendingPermissions.length > 0
       ? "等待权限审批"
-      : waiting ? "等待回答" : session.runningTurn ? "执行中" : undefined;
+      : waiting ? "等待回答"
+      : session.runningTurn ? "执行中"
+      : unread ? "回复已完成，未读" : undefined;
     return (
       <div
         key={session.id}
@@ -425,13 +428,21 @@ export const Sidebar = memo(function Sidebar({
           onClick={() => onSelectSession(session.id)}
         >
           <CliBrandLogo provider={session.provider} size={14} />
-          <span className="truncate pr-4 group-hover/session:pr-11 group-focus-within/session:pr-11">{session.title}</span>
+          <span className={cn(
+            "truncate pr-4",
+            unread
+              ? "group-hover/session:pr-14 group-focus-within/session:pr-14"
+              : "group-hover/session:pr-11 group-focus-within/session:pr-11",
+          )}>{session.title}</span>
           {activity && (
             <span
               title={activity}
               className={cn(
-                "absolute right-3 size-1.5 rounded-pill group-hover/session:hidden group-focus-within/session:hidden",
-                waiting ? "bg-status-warning" : "bg-status-progress",
+                "absolute right-3 size-1.5 rounded-pill",
+                unread
+                  ? "bg-status-success group-hover/session:right-15 group-focus-within/session:right-15"
+                  : "group-hover/session:hidden group-focus-within/session:hidden",
+                !unread && (waiting ? "bg-status-warning" : "bg-status-progress"),
               )}
             />
           )}

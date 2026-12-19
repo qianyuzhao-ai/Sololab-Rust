@@ -89,6 +89,7 @@ export interface SessionViewModel {
   fileChanges: StreamChange[];
   // Keep the previous position until a live reply finishes.
   sidebarOrderAt?: string;
+  unreadReply?: boolean;
   updatedAt: string;
 }
 
@@ -128,6 +129,7 @@ interface WorkbenchState {
   activeWorkspaceId: string | null;
   sessions: Record<string, SessionViewModel>;
   activeSessionId: string | null;
+  chatVisible: boolean;
   sessionOpenCount: number;
   defaultThinkingEffort: ThinkingEffortLevel;
   theme: ThemePreference;
@@ -156,6 +158,7 @@ type Action =
   | { type: "SELECT_WORKSPACE"; workspaceId: string | null }
   | { type: "UPSERT_WORKSPACE"; workspace: WorkspaceProject }
   | { type: "REMOVE_WORKSPACE"; workspaceId: string }
+  | { type: "SET_CHAT_VISIBLE"; visible: boolean }
   | { type: "SELECT_SESSION"; sessionId: string | null }
   | {
       type: "UPSERT_LIVE_SESSION";
@@ -218,6 +221,7 @@ export const initialState: WorkbenchState = {
   activeWorkspaceId: null,
   sessions: {},
   activeSessionId: null,
+  chatVisible: true,
   sessionOpenCount: 0,
   defaultThinkingEffort: "high",
   theme: "system",
@@ -787,11 +791,12 @@ function reduceAcpEvent(
           break;
         }
       }
+      const finished = completedAt !== undefined && session.runningTurn && event.stopReason !== "cancelled";
       return updateSession({
-        sidebarOrderAt:
-          completedAt !== undefined && session.runningTurn && event.stopReason !== "cancelled"
-            ? new Date(completedAt).toISOString()
-            : session.sidebarOrderAt,
+        sidebarOrderAt: finished ? new Date(completedAt).toISOString() : session.sidebarOrderAt,
+        unreadReply: finished
+          ? event.sessionId !== state.activeSessionId || !state.chatVisible
+          : session.unreadReply,
         contextUsage: session.contextUsage && event.turnTokens
           ? { ...session.contextUsage, turnTokens: event.turnTokens }
           : session.contextUsage,
@@ -1160,11 +1165,26 @@ function reduceWorkbench(state: WorkbenchState, action: Action): WorkbenchState 
         state.workspaces.filter((w) => w.id !== action.workspaceId),
       );
 
+    case "SET_CHAT_VISIBLE": {
+      if (state.chatVisible === action.visible) return state;
+      const active = state.activeSessionId && state.sessions[state.activeSessionId];
+      return {
+        ...state,
+        chatVisible: action.visible,
+        sessions: action.visible && active && active.unreadReply
+          ? { ...state.sessions, [active.id]: { ...active, unreadReply: false } }
+          : state.sessions,
+      };
+    }
+
     case "SELECT_SESSION": {
       const target = action.sessionId ? state.sessions[action.sessionId] : null;
       return {
         ...state,
         activeSessionId: action.sessionId,
+        sessions: target?.unreadReply
+          ? { ...state.sessions, [target.id]: { ...target, unreadReply: false } }
+          : state.sessions,
         sessionOpenCount: state.sessionOpenCount + 1,
         bannerError: null,
         activeWorkspaceId: target
@@ -1231,6 +1251,7 @@ function reduceWorkbench(state: WorkbenchState, action: Action): WorkbenchState 
             ...s,
             title: autoTitle,
             runningTurn: true,
+            unreadReply: false,
             browserRevealMuted: false,
             stopReason: undefined,
             timeline: [
@@ -1906,6 +1927,10 @@ export function useWorkbenchController(bridge: HostBridge) {
     return { done, failures };
   }, [bridge]);
 
+  const setChatVisible = useCallback((visible: boolean) => {
+    dispatch({ type: "SET_CHAT_VISIBLE", visible });
+  }, []);
+
   const selectSession = useCallback(
     (sessionId: string | null) => {
       const currentSessions = latestSessions.current;
@@ -2331,6 +2356,7 @@ export function useWorkbenchController(bridge: HostBridge) {
         existing.starting === displayed.starting &&
         existing.switchingMode === displayed.switchingMode &&
         existing.runningTurn === displayed.runningTurn &&
+        existing.unreadReply === displayed.unreadReply &&
         existing.readOnly === displayed.readOnly &&
         existing.preview === displayed.preview &&
         existing.indexed === displayed.indexed &&
@@ -2412,6 +2438,7 @@ export function useWorkbenchController(bridge: HostBridge) {
     removeWorkspace,
     newChat,
     selectDraftWorkspace,
+    setChatVisible,
     selectSession,
     disconnectSession,
     refreshSessions,

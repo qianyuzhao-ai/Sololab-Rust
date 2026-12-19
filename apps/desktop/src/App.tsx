@@ -81,6 +81,21 @@ export function App() {
     : undefined;
 
   const [settings, setSettings] = useState<SettingsTab | null>(null);
+  const chatShown = !settings && !notes.space;
+  const setChatVisible = wb.setChatVisible;
+  useEffect(() => {
+    const sync = () => setChatVisible(chatShown && !document.hidden && document.hasFocus());
+    sync();
+    window.addEventListener("focus", sync);
+    window.addEventListener("blur", sync);
+    document.addEventListener("visibilitychange", sync);
+    return () => {
+      window.removeEventListener("focus", sync);
+      window.removeEventListener("blur", sync);
+      document.removeEventListener("visibilitychange", sync);
+    };
+  }, [chatShown, setChatVisible]);
+
   const toggleInspectorRef = useRef<() => void>(() => {});
   toggleInspectorRef.current = () => wb.setInspectorOpen(!wb.inspectorOpen);
   useEffect(() => {

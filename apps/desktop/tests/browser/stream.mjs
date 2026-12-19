@@ -60,6 +60,70 @@ export function streamTests({ open, workspace, checkAccessibility, focused }) {
     return page;
   }
 
+  test("background replies stay unread across pinning until opened", async (t) => {
+    const page = await chat(t);
+    const row = page.locator('#workspace-sidebar [data-variant="session"]');
+    const dot = row.getByTitle("回复已完成，未读");
+    const editor = page.getByRole("textbox", { name: "输入消息" });
+    const start = async () => {
+      await editor.fill("检查未读状态");
+      await editor.press("Enter");
+      await row.getByTitle("执行中", { exact: true }).waitFor({ state: "attached" });
+    };
+    const finish = (stopReason) => send(page, { type: "message_delta", text: "检查完毕" },
+      { type: "turn_completed", stopReason });
+    const leave = () => page.getByRole("button", { name: "新聊天", exact: true }).click();
+    await start();
+    await leave();
+    await finish("end_turn");
+    await dot.waitFor();
+    await row.hover();
+    for (const colorScheme of ["light", "dark"]) {
+      await page.emulateMedia({ colorScheme });
+      await dot.waitFor();
+      const color = await dot.evaluate((el) => getComputedStyle(el).backgroundColor);
+      const [red, green, blue] = color.match(/\d+/g).map(Number);
+      assert.ok(green > red && green > blue, color);
+    }
+    await row.press("Shift+F10");
+    await page.getByRole("menuitem", { name: "置顶", exact: true }).click();
+    await dot.waitFor();
+    assert.equal(await row.getAttribute("aria-description"), "回复已完成，未读");
+    await row.click();
+    await dot.waitFor({ state: "detached" });
+    await start();
+    await finish("end_turn");
+    await row.getByTitle("执行中", { exact: true }).waitFor({ state: "detached" });
+    await leave();
+    assert.equal(await dot.count(), 0);
+    await row.click();
+    await start();
+    await leave();
+    await finish("cancelled");
+    await row.getByTitle("执行中", { exact: true }).waitFor({ state: "detached" });
+    assert.equal(await dot.count(), 0);
+  });
+
+  test("an active chat only reads a completed reply when the window regains focus", async (t) => {
+    const page = await chat(t);
+    const editor = page.getByRole("textbox", { name: "输入消息" });
+    await editor.fill("检查窗口焦点");
+    await editor.press("Enter");
+    await page.getByText("正在处理", { exact: true }).waitFor();
+    await page.evaluate(() => {
+      document.hasFocus = () => false;
+      window.dispatchEvent(new Event("blur"));
+    });
+    await send(page, { type: "message_delta", text: "完成" }, { type: "turn_completed", stopReason: "end_turn" });
+    const dot = page.getByTitle("回复已完成，未读");
+    await dot.waitFor();
+    await page.evaluate(() => {
+      delete document.hasFocus;
+      window.dispatchEvent(new Event("focus"));
+    });
+    await dot.waitFor({ state: "detached" });
+  });
+
   test("dictation uses the current editable focus and reports when clipboard fallback is needed", async (t) => {
     const page = await chat(t);
     const editor = page.getByRole("textbox", { name: "输入消息" });
