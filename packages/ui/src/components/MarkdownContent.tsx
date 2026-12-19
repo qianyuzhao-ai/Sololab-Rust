@@ -94,7 +94,7 @@ export function MarkdownContent({
         const DefaultAnchor = defaultComponents.a;
         if (onOpenUrl && isWebAddress(rawHref)) {
           return (
-            <a href={rawHref} className="break-all text-selected-content underline underline-offset-2"
+            <a href={rawHref} className="break-all text-selected-content underline decoration-content-tertiary underline-offset-2 transition-colors hover:decoration-selected-content"
               title="在内置浏览器打开" onClick={(event) => {
                 event.preventDefault();
                 onOpenUrl(rawHref);
@@ -114,7 +114,7 @@ export function MarkdownContent({
                 event.preventDefault();
                 onJump(jumpPath);
               }}
-              className="cursor-pointer text-selected-content underline underline-offset-2"
+              className="cursor-pointer text-selected-content underline decoration-content-tertiary underline-offset-2 transition-colors hover:decoration-selected-content"
             >
               {children}
             </a>

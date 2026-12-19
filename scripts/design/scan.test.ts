@@ -18,16 +18,16 @@ before(async () => {
 
 test("color recommendations are exact or within the approved OKLCH tolerance, with matching alpha", () => {
   const match = colorMatcher(catalog.design);
-  assert.deepEqual(match("#fcfcfd"), ["surface-base"]);
-  assert.deepEqual(match("rgb(252 252 253)"), ["surface-base"]);
-  assert.deepEqual(match("#505667"), ["content-secondary"]);
+  assert.deepEqual(match("#fcfcfc"), ["surface-base"]);
+  assert.deepEqual(match("rgb(252 252 252)"), ["surface-base"]);
+  assert.deepEqual(match("#4d4d4d"), ["content-secondary"]);
   assert.deepEqual(match("#f000ff"), []);
-  assert.deepEqual(match("#50566720"), []);
+  assert.deepEqual(match("#4d4d4d20"), []);
   const [issue] = scan('<div className="hover:bg-[#fff]" />');
   assert.equal(issue.rule, "raw-color");
   assert.match(issue.message, /按用途选择/);
   for (const role of match("#ffffff")) assert.ok(issue.message.includes(role));
-  assert.match(scan('<div className="bg-[#fcfcfd]"/>')[0].message, /bg-surface-base/);
+  assert.match(scan('<div className="bg-[#fcfcfc]"/>')[0].message, /bg-surface-base/);
 });
 
 test("every component and compound part rejects visual overrides in product code", () => {
