@@ -189,7 +189,7 @@ export function LocalImageLinkCard({
   loadImage: (path: string) => Promise<Blob>;
   onPreview: (item: ImageLightboxItem) => void;
 }) {
-  const result = useLocalImage(path, loadImage);
+  const result = useLocalMedia(path, loadImage);
   const [failed, setFailed] = useState<string>();
   const name = displayImageLabel(label, path);
 
@@ -224,7 +224,7 @@ function MessageImage({ loadImage, onPreview, ...props }: ImageProps) {
     ? src.slice(inlinePrefix.length)
     : "";
   const path = loadImage && !inline ? localPath(src) : undefined;
-  const result = useLocalImage(path, loadImage);
+  const result = useLocalMedia(path, loadImage);
   const [failed, setFailed] = useState<string>();
   const Image = defaultComponents.img;
   const alt = typeof props.alt === "string" ? props.alt : "";
@@ -289,9 +289,9 @@ export function resolveLocalImagePath(src: string): string | undefined {
   return src.startsWith("file:///") ? localPath(src.slice(7)) : src;
 }
 
-export function useLocalImage(
+export function useLocalMedia(
   path: string | undefined,
-  loadImage: ImageProps["loadImage"],
+  loadMedia: ((path: string) => Promise<Blob>) | undefined,
 ) {
   const [result, setResult] = useState<{
     path: string;
@@ -300,10 +300,10 @@ export function useLocalImage(
     error?: string;
   }>();
   useEffect(() => {
-    if (!path || !loadImage) return;
+    if (!path || !loadMedia) return;
     let disposed = false;
     let url: string | undefined;
-    loadImage(path)
+    loadMedia(path)
       .then((blob) => {
         if (disposed) return;
         url = URL.createObjectURL(blob);
@@ -320,7 +320,7 @@ export function useLocalImage(
       disposed = true;
       if (url) URL.revokeObjectURL(url);
     };
-  }, [path, loadImage]);
+  }, [path, loadMedia]);
 
   return result?.path === path ? result : undefined;
 }
@@ -340,7 +340,7 @@ export function ImagePreview({
     : src.startsWith("file:///")
       ? localPath(src.slice(7))
       : src;
-  const result = useLocalImage(path, loadImage);
+  const result = useLocalMedia(path, loadImage);
   const url = inline ? src : result?.url;
   const [failed, setFailed] = useState<string>();
   if (!inline && path && loadImage && !result)

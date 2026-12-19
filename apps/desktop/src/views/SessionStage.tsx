@@ -3,7 +3,7 @@ import { startVoice, supportsVoice } from "../bridge/voice";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { mentionOptions } from "./notes/model";
 import type { NotesStore } from "./notes/store";
-import { isTauriRuntime, readMessageImage } from "../bridge/tauriBridge";
+import { isTauriRuntime, readMessageImage, readMessageVideo } from "../bridge/tauriBridge";
 import {
   pickDesktopAttachments,
   readDesktopAttachments,
@@ -143,6 +143,10 @@ export function SessionStage({
   const closeSummary = useCallback(() => setSummaryOpen(false), []);
   const shortcutKeys = useSyncExternalStore(subscribeKeys, getKeys);
   const sessionId = activeSession?.id ?? "";
+  const loadVideo = useCallback(
+    (path: string) => readMessageVideo(path, sessionId),
+    [sessionId],
+  );
   const loadImage = useCallback(
     (path: string) => readMessageImage(path, sessionId),
     [sessionId],
@@ -488,6 +492,7 @@ export function SessionStage({
               entries={activeSession.timeline}
               provider={activeSession.provider}
               openKey={sessionOpenCount}
+              loadVideo={isTauriRuntime() ? loadVideo : undefined}
               loadImage={isTauriRuntime() ? loadImage : undefined}
               running={activeSession.runningTurn}
               terminals={activeSession.terminals}

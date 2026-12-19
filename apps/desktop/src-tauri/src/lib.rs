@@ -184,6 +184,7 @@ pub fn run() {
             attachments::read_attachment_image,
             list_workspaces,
             message_image::read_message_image,
+            message_image::read_message_video,
             add_workspace,
             remove_workspace,
             list_acp_sessions,

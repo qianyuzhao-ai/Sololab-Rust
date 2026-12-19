@@ -2,7 +2,15 @@ import type { ToolCallSnapshot } from "@sololab/shared-types";
 
 const imageFile = /\.(?:png|jpe?g|gif|webp|avif|icns)$/i;
 
-export function resolveLocalImageLinkPath(href: string): string | undefined {
+export function resolveLocalImageLinkPath(href: string) {
+  return resolveLocalLinkPath(href, imageFile);
+}
+
+export function resolveLocalVideoLinkPath(href: string) {
+  return resolveLocalLinkPath(href, /\.(?:mp4|mov|m4v)$/i);
+}
+
+function resolveLocalLinkPath(href: string, extension: RegExp): string | undefined {
   const trimmed = href.trim();
   if (!trimmed || trimmed.startsWith("#")) return undefined;
   const stripped = trimmed.replace(
@@ -16,7 +24,7 @@ export function resolveLocalImageLinkPath(href: string): string | undefined {
   } catch {
     return undefined;
   }
-  if (!cleaned || !imageFile.test(cleaned)) return undefined;
+  if (!cleaned || !extension.test(cleaned) || cleaned.startsWith("//")) return undefined;
   return cleaned;
 }
 

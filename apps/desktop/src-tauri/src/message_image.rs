@@ -70,7 +70,7 @@ impl SessionImages {
             .unwrap()
             .get(id)
             .cloned()
-            .ok_or_else(|| "请重新打开会话以加载图片".into())
+            .ok_or_else(|| "请重新打开会话以加载媒体".into())
     }
 }
 
@@ -95,15 +95,86 @@ fn icon_png(bytes: &[u8]) -> Option<&[u8]> {
     best
 }
 
-fn read_raster(path: &Path, scope: &ImageScope) -> Result<Vec<u8>, String> {
-    let path = scope.cwd.join(path);
-    let file = path.canonicalize().map_err(|_| "图片不存在")?;
-    if !scope.attachments.contains(&file)
-        && !std::iter::once(&scope.cwd)
+fn in_scope(file: &Path, scope: &ImageScope) -> bool {
+    scope.attachments.contains(file)
+        || std::iter::once(&scope.cwd)
             .chain(&scope.temp_roots)
             .filter_map(|root| root.canonicalize().ok())
             .any(|root| file.starts_with(root))
+}
+
+fn read_video(path: &Path, scope: &ImageScope, desktop: Option<&Path>) -> Result<Vec<u8>, String> {
+    const MAX_VIDEO: u64 = 64 * 1024 * 1024;
+    let file = scope
+        .cwd
+        .join(path)
+        .canonicalize()
+        .map_err(|_| "视频不存在")?;
+    // Allow exports directly on the desktop, without granting its subdirectories.
+    if !in_scope(&file, scope)
+        && !desktop
+            .and_then(|d| d.canonicalize().ok())
+            .is_some_and(|d| file.parent() == Some(d.as_path()))
     {
+        return Err("视频不在可访问的目录中".into());
+    }
+    let ext = file
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if !matches!(ext.as_str(), "mp4" | "mov" | "m4v") || !file.is_file() {
+        return Err("无效的视频文件".into());
+    }
+    let mut input = fs::File::open(file).map_err(|_| "无法打开视频")?;
+    let mut header = [0; 12];
+    if input.read_exact(&mut header).is_err()
+        || &header[4..8] != b"ftyp"
+        || !matches!(
+            &header[8..],
+            b"isom"
+                | b"iso2"
+                | b"iso4"
+                | b"iso5"
+                | b"iso6"
+                | b"mp41"
+                | b"mp42"
+                | b"avc1"
+                | b"qt  "
+                | b"M4V "
+        )
+    {
+        return Err("不支持的视频格式".into());
+    }
+    let mut bytes = header.to_vec();
+    input
+        .take(MAX_VIDEO + 1 - header.len() as u64)
+        .read_to_end(&mut bytes)
+        .map_err(|_| "无法读取视频")?;
+    if bytes.len() as u64 > MAX_VIDEO {
+        return Err("视频超过 64 MB，无法预览".into());
+    }
+    Ok(bytes)
+}
+
+#[tauri::command]
+pub async fn read_message_video(
+    state: State<'_, DesktopHostState>,
+    session_id: String,
+    path: String,
+) -> Result<Response, String> {
+    let scope = state.images.get(&session_id)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        read_video(Path::new(&path), &scope, dirs::desktop_dir().as_deref()).map(Response::new)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+fn read_raster(path: &Path, scope: &ImageScope) -> Result<Vec<u8>, String> {
+    let path = scope.cwd.join(path);
+    let file = path.canonicalize().map_err(|_| "图片不存在")?;
+    if !in_scope(&file, scope) {
         return Err("图片不在可访问的目录中".into());
     }
     if !file.is_file() {
@@ -153,6 +224,28 @@ pub async fn read_message_image(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn video_exports_are_scoped_and_checked() {
+        let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let project = root.join("project");
+        fs::create_dir_all(&project).unwrap();
+        let scope = ImageScope {
+            cwd: project.clone(),
+            temp_roots: vec![],
+            attachments: HashSet::new(),
+        };
+        let video = root.join("刘海 小猫.MP4");
+        let data = b"\0\0\0\x14ftypisom";
+        fs::write(&video, data).unwrap();
+        assert!(read_video(&video, &scope, None).is_err());
+        assert_eq!(read_video(&video, &scope, Some(&root)).unwrap(), data);
+        fs::write(project.join("a.mov"), b"\0\0\0\x14ftypqt  ").unwrap();
+        assert!(read_video(Path::new("a.mov"), &scope, None).is_ok());
+        fs::write(&video, b"not a video").unwrap();
+        assert!(read_video(&video, &scope, Some(&root)).is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
     #[cfg(target_os = "macos")]
     #[test]
     fn reads_cli_images_through_both_macos_tmp_paths() {

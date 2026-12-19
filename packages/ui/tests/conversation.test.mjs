@@ -1,4 +1,4 @@
-import { resolveLocalImageLinkPath, toolImages } from "../src/components/message/toolImages.ts";
+import { resolveLocalVideoLinkPath, resolveLocalImageLinkPath, toolImages } from "../src/components/message/toolImages.ts";
 import { activityRuns, replacementInput, timelineAdapter } from "../src/components/message/adapters.ts";
 import { commandState, inlineChanges, findChange, groupResults, linkEditChanges } from "../src/components/message/results.ts";
 import assert from "node:assert/strict";
@@ -769,6 +769,15 @@ test("only hide an exact Codex question echo next to its form", () => {
   assert.deepEqual(groups([echo]), ["u", "f"]);
   assert.deepEqual(groups([echo, form], "agy"), ["u", "f", "q"]);
   assert.deepEqual(groups([{ ...echo, text: echo.text + "\n附加说明" }, form]), ["u", "f", "q"]);
+});
+
+test("video links decode local paths and leave external URLs alone", () => {
+  assert.equal(resolveLocalVideoLinkPath("/Desktop/%E5%88%98%20X.mp4"), "/Desktop/刘 X.mp4");
+  assert.equal(resolveLocalVideoLinkPath("streamdown://file//tmp/a.MOV#t=1"), "/tmp/a.MOV");
+  assert.equal(resolveLocalVideoLinkPath("./demo.m4v"), "./demo.m4v");
+  for (const url of ["https://example.com/a.mp4", "//cdn/a.mp4", "file://remote/a.mov", "%zz.mp4", "/a.mp4.txt"]) {
+    assert.equal(resolveLocalVideoLinkPath(url), undefined);
+  }
 });
 
 test("resolveLocalImageLinkPath recognizes local image links and ignores web or non-image URLs", () => {

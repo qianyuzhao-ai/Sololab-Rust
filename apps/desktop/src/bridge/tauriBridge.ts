@@ -28,6 +28,11 @@ export function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
+export async function readMessageVideo(path: string, sessionId: string) {
+  const bytes = await invoke<ArrayBuffer>("read_message_video", { path, sessionId });
+  return new Blob([bytes], { type: /\.mov$/i.test(path) ? "video/quicktime" : "video/mp4" });
+}
+
 export async function readMessageImage(path: string, sessionId: string) {
   const bytes = await invoke<ArrayBuffer>("read_message_image", {
     path,

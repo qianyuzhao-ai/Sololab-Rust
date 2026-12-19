@@ -21,7 +21,7 @@ import {
   useMessageImageComponents,
   messageRemarkPlugins,
   resolveLocalImagePath,
-  useLocalImage,
+  useLocalMedia,
 } from "./MessageImage";
 import { TextActions } from "./TextActions";
 import type { TimelineEntry } from "./turns";
@@ -43,7 +43,7 @@ function UserMessageImageTile({
 }) {
   const inline = src.startsWith("data:image/") || src.startsWith("blob:");
   const path = resolveLocalImagePath(src);
-  const result = useLocalImage(path, loadImage);
+  const result = useLocalMedia(path, loadImage);
   const url = inline ? src : result?.url;
   const [failed, setFailed] = useState<string>();
 

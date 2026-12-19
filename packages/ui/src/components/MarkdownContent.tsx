@@ -17,6 +17,8 @@ import {
   resolveLocalImageLinkPath,
   useMessageImageComponents,
 } from "./message/MessageImage";
+import { resolveLocalVideoLinkPath } from "./message/toolImages";
+import { LocalVideoCard } from "./message/LocalVideoCard";
 import { TextActions } from "./message/TextActions";
 import { findChange, type StreamChange } from "./message/results";
 import {
@@ -30,6 +32,7 @@ import { MessageRow, MessageBody, MessageFooter } from "../ui/message";
 export interface MarkdownContentProps {
   completedAt?: number;
   text: string;
+  loadVideo?: (path: string) => Promise<Blob>;
   loadImage?: (path: string) => Promise<Blob>;
   streaming?: boolean;
   stopped?: boolean;
@@ -127,6 +130,7 @@ export const MarkdownContent = memo(function MarkdownContent({
   text,
   completedAt,
   loadImage,
+  loadVideo,
   streaming = false,
   stopped = false,
   showActions = false,
@@ -168,6 +172,10 @@ export const MarkdownContent = memo(function MarkdownContent({
       a: ({ href, children, onClick, ...rest }) => {
         const rawHref = typeof href === "string" ? href : "";
         const DefaultAnchor = defaultComponents.a;
+        const video = loadVideo && resolveLocalVideoLinkPath(rawHref);
+        if (video && loadVideo) {
+          return <LocalVideoCard key={video} path={video} loadVideo={loadVideo} />;
+        }
         const localImage = loadImage ? resolveLocalImageLinkPath(rawHref) : undefined;
         if (localImage && loadImage) {
           return (
@@ -213,7 +221,7 @@ export const MarkdownContent = memo(function MarkdownContent({
         );
       },
     }),
-    [onJump, imageComponents, loadImage, onOpenUrl],
+    [onJump, imageComponents, loadImage, loadVideo, onOpenUrl],
   );
 
   return (

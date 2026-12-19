@@ -113,6 +113,7 @@ interface TurnSectionProps {
   outputs?: TerminalLiveOutput[];
   terminals?: Record<string, TerminalLiveOutput>;
   permissions?: StreamPermission[];
+  loadVideo?: (path: string) => Promise<Blob>;
   loadImage?: (path: string) => Promise<Blob>;
   onResend?: (text: string, files: PromptAttachment[], noteIds?: string[]) => Promise<boolean>;
   onOpenNote?: (id: string) => void;
@@ -136,6 +137,7 @@ const TurnSection = memo(function TurnSection({
   terminals,
   permissions,
   loadImage,
+  loadVideo,
   onResend,
   onOpenNote,
   onOpenUrl,
@@ -212,6 +214,7 @@ const TurnSection = memo(function TurnSection({
               completedAt={e.completedAt}
               text={e.text}
               loadImage={loadImage}
+              loadVideo={loadVideo}
               streaming={e.streaming}
               stopped={e.stopped || (latest && final && stopped)}
               showActions={!progress && !turn.failed && !live}
@@ -361,6 +364,7 @@ export interface MessageStreamProps {
   entries: TimelineEntry[];
   provider?: AgentProviderId;
   openKey?: number;
+  loadVideo?: (path: string) => Promise<Blob>;
   loadImage?: (path: string) => Promise<Blob>;
   running?: boolean;
   stopped?: boolean;
@@ -384,6 +388,7 @@ export const MessageStream = memo(function MessageStream({
   provider,
   openKey,
   loadImage,
+  loadVideo,
   running,
   stopped,
   terminals,
@@ -499,6 +504,7 @@ export const MessageStream = memo(function MessageStream({
               terminals={turnTerminals.get(turn.id)}
               permissions={turnNeedsPermissions(turn, latest, running) ? permissions : undefined}
               loadImage={loadImage}
+              loadVideo={loadVideo}
               onResend={onResend}
               onOpenNote={onOpenNote}
               onOpenUrl={onOpenUrl}

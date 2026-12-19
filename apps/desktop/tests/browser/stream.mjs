@@ -218,6 +218,42 @@ export function streamTests({ open, workspace, checkAccessibility, focused }) {
     assert.ok(await image.evaluate((node, previous) => node === previous, original));
   });
 
+  test("local video links open a playable preview instead of external navigation", async (t) => {
+    // Two blue frames in a codec available in both browser test engines.
+    const clip = "GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQJChYECGFOAZwH/////////EU2bdKtNu4tTq4QVSalmU6yBoU27i1OrhBZUrmtTrIHNTbuMU6uEElTDZ1OsggEa7AEAAAAAAABoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmpyrXsYMPQkBNgI1MYXZmNjMuMTYuMTAwV0GNTGF2ZjYzLjE2LjEwMBZUrmvIrgEAAAAAAAA/14EBc8WI5EKJSRVHIHKcgQAitZyDdW5kiIEAhoVWX1ZQOIOBASPjg4QdzWUA4JCwgSC6gRKagQJVsIRVuYEBElTDZ9hzc6BjwIBnyJpFo4dFTkNPREVSRIeNTGF2ZjYzLjE2LjEwMHNzsmPAi2PFiORCiUkVRyByZ8ihRaOHRU5DT0RFUkSHlExhdmM2My4yNC4xMDAgbGlidnB4H0O2ddnngQCjvYEAAIDQAgCdASogABIAAEcIhYWIhYSIAgICdaoD+AIIIQg9AP7/TRL//FhX8WFfxYV/8WFf/PzO7cX85gCjlYEB9ACxAQAFEKwAGAAYWC/0AAhwAA==";
+    const page = await open(t, "/", async (page) => {
+      await workspace(page, host);
+      await page.route("**/src/views/SessionStage.tsx*", async (route) => {
+        const res = await route.fetch();
+        const body = (await res.text()).replace(
+          /loadVideo:\s*isTauriRuntime\(\)\s*\?\s*loadVideo\s*:\s*(?:void 0|undefined)/,
+          "loadVideo: window.mockReadVideo",
+        );
+        await route.fulfill({ response: res, body });
+      });
+      await page.addInitScript((b64) => {
+        window.mockReadVideo = async (path) => {
+          if (path !== "/Users/test/Desktop/刘海 小猫.mp4") throw "视频不存在";
+          return new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], { type: "video/webm" });
+        };
+      }, clip);
+    });
+    await page.getByRole("button", { name: "示例会话", exact: true }).click();
+    await page.waitForFunction(() => window.liveSession);
+    await send(page, user("视频"), {
+      type: "message_delta",
+      text: "[下载视频](</Users/test/Desktop/刘海 小猫.mp4>)\n\n[丢失](file:///tmp/missing.mov)",
+    }, { type: "turn_completed", stopReason: "end_turn" });
+    await page.getByText("视频不存在").waitFor();
+    const card = page.getByRole("button", { name: "放大播放 刘海 小猫.mp4" });
+    await card.click();
+    const player = page.getByRole("dialog").locator("video[controls]");
+    await player.waitFor();
+    await page.waitForFunction(() => document.querySelector("video[controls]")?.videoWidth === 32);
+    await page.keyboard.press("Escape");
+    await player.waitFor({ state: "detached" });
+  });
+
   test("local image links in replies render inline preview cards and open the lightbox on click", async (t) => {
     const pngBase64 = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGP4z8AARAwQCgAf7gP9i18U1AAAAABJRU5ErkJggg==";
     const page = await open(t, "/", async (page) => {
