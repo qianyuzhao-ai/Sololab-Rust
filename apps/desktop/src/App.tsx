@@ -27,6 +27,7 @@ import { Sidebar } from "./views/Sidebar";
 import { SessionStage } from "./views/SessionStage";
 import { useCanvasBridge } from "./bridge/canvas";
 import { Inspector } from "./views/Inspector";
+import type { GitFocusRequest } from "./views/git/GitPane";
 import { DoctorModal } from "./views/DoctorModal";
 
 export function App() {
@@ -48,6 +49,21 @@ export function App() {
     text?: string;
     attachments?: PromptAttachment[];
   } | null>(null);
+  const [gitFocusRequest, setGitFocusRequest] = useState<GitFocusRequest | null>(null);
+  const handleOpenGit = useCallback(
+    (path?: string) => {
+      wb.openGitInInspector();
+      setGitFocusRequest((prev) => ({
+        seq: (prev?.seq ?? 0) + 1,
+        path,
+        tab: path ? "commit" : undefined,
+      }));
+    },
+    [wb],
+  );
+  const gitRefreshSignal =
+    (wb.activeSession?.fileChanges.length ?? 0) * 2 +
+    (wb.activeSession?.runningTurn ? 1 : 0);
   const handleInsertIntoChat = useCallback(
     (payload: { text?: string; attachments?: PromptAttachment[] }) => {
       setComposerInsert((prev) => ({ seq: (prev?.seq ?? 0) + 1, ...payload }));
@@ -242,6 +258,7 @@ export function App() {
             onOpenDoctor={() => openSettings("health")}
             onResolvePermission={wb.resolvePermission}
             onRollbackChange={wb.rollbackChange}
+            onOpenGit={handleOpenGit}
             onSelectProvider={(provider) =>
               wb.newChat(wb.activeWorkspaceId, provider)
             }
@@ -259,6 +276,8 @@ export function App() {
               wb.activeSession.runningTurn ? wb.activeSession.id : undefined}
             activeWorkspaceId={wb.activeWorkspaceId}
             activeWorkspaceName={wb.activeWorkspace?.name ?? null}
+            gitFocusRequest={gitFocusRequest}
+            gitRefreshSignal={gitRefreshSignal}
             onSyncBrowserTabs={wb.syncBrowserTabs}
             onNewBrowserTab={() => wb.openBrowserTab("")}
             onInsertIntoChat={handleInsertIntoChat}

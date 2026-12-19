@@ -1,6 +1,7 @@
 import { lazy, Suspense, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import {
   ChevronDownIcon,
+  GitBranchIcon,
   GlobeIcon,
   Maximize2Icon,
   Minimize2Icon,
@@ -18,19 +19,22 @@ import type {
 } from "../stores/workbenchStore";
 import { readSearchEngine } from "../bridge/browserAddress";
 import { BrowserPane } from "./BrowserPane";
+import type { GitFocusRequest } from "./git/GitPane";
 import { usePaneWidth } from "./usePaneWidth";
 
 const TerminalPane = lazy(() => import("./TerminalPane"));
 const CanvasPane = lazy(() => import("./canvas/CanvasPane"));
+const GitPane = lazy(() => import("./git/GitPane"));
 
 const views = {
   launcher: { label: "新标签页", icon: null },
   terminal: { label: "终端", icon: TerminalSquareIcon },
   browser: { label: "浏览器", icon: GlobeIcon },
   canvas: { label: "画布", icon: ShapesIcon },
+  git: { label: "Git", icon: GitBranchIcon },
 };
 
-const tools = (["terminal", "browser", "canvas"] as const).map((id) => ({
+const tools = (["terminal", "browser", "canvas", "git"] as const).map((id) => ({
   id, ...views[id],
 }));
 
@@ -40,6 +44,8 @@ interface ContentProps {
   canvasSessionId?: string;
   activeWorkspaceId: string | null;
   activeWorkspaceName: string | null;
+  gitFocusRequest?: GitFocusRequest | null;
+  gitRefreshSignal?: number;
   onSyncBrowserTabs: (
     tabs: RemoteBrowserTab[],
     options?: { resetBindings?: boolean; focusActive?: boolean; isolated?: boolean },
@@ -282,6 +288,8 @@ function InspectorContent({
   active,
   activeWorkspaceId,
   canvasSessionId,
+  gitFocusRequest,
+  gitRefreshSignal,
   onInsertIntoChat,
   item,
   onSelectView,
@@ -336,6 +344,16 @@ function InspectorContent({
             active={active}
             sessionId={canvasSessionId}
             workspaceId={activeWorkspaceId}
+            onInsertIntoChat={onInsertIntoChat}
+          />
+        </Suspense>
+      ) : tab === "git" ? (
+        <Suspense fallback={<div className="p-4 text-caption text-content-secondary">正在加载 Git 面板…</div>}>
+          <GitPane
+            active={active}
+            workspaceId={activeWorkspaceId}
+            focusRequest={gitFocusRequest}
+            refreshSignal={gitRefreshSignal}
             onInsertIntoChat={onInsertIntoChat}
           />
         </Suspense>

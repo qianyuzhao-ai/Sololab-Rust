@@ -1,11 +1,11 @@
-import { useCallback, useMemo, useState, type ComponentProps } from "react";
+import { useMemo, type ComponentProps } from "react";
 import { Shimmer } from "../../ai-elements/shimmer";
 import type { AgentProviderId, PromptAttachment, StreamNoticeInfo } from "@sololab/shared-types";
 import { ConversationStream } from "../ConversationStream";
 import { MarkdownContent } from "../MarkdownContent";
 import { TerminalStreamCard } from "../TerminalStreamCard";
-import { UnifiedDiffViewer } from "../UnifiedDiffViewer";
-import { groupResults, inlineChanges, type StreamChange, type TerminalLiveOutput } from "./results";
+import type { UnifiedDiffViewer } from "../UnifiedDiffViewer";
+import { groupResults, type StreamChange, type TerminalLiveOutput } from "./results";
 import { Approval, type StreamPermission } from "./Approval";
 import { QuestionFormCard } from "../QuestionFormCard";
 import { MultimodalMediaBlock } from "../MultimodalMediaBlock";
@@ -33,6 +33,7 @@ export interface MessageStreamProps {
   onResend?: (text: string, files: PromptAttachment[]) => Promise<boolean>;
   fileChanges?: StreamChange[];
   onRollback?: ComponentProps<typeof UnifiedDiffViewer>["onRollback"];
+  onOpenFileDiff?: (filePath: string) => void;
   onNotice?: (notice: StreamNoticeInfo) => void;
   onApprove?: ComponentProps<typeof Approval>["onSelectOption"];
   onAnswer?: ComponentProps<typeof QuestionFormCard>["onSubmit"];
@@ -51,7 +52,7 @@ export function MessageStream({
   onQuote,
   onResend,
   fileChanges,
-  onRollback,
+  onOpenFileDiff,
   onNotice,
   onApprove,
   onAnswer,
@@ -73,53 +74,23 @@ export function MessageStream({
     () => groupResults(turns, fileChanges, terminals),
     [turns, fileChanges, terminals],
   );
-  const [focus, setFocus] = useState<{ id: string; request: number }>();
-  const showChange = useCallback((id: string) => {
-    setFocus((previous) => ({ id, request: (previous?.request ?? 0) + 1 }));
-  }, []);
   const navigation = useMemo(
     () => extractTurnNavItems(turns, running, stopped),
     [turns, running, stopped],
   );
-  function renderDiff(change: StreamChange, expanded = false) {
-    return (
-      <UnifiedDiffViewer
-        key={change.id}
-        change={change}
-        defaultExpanded={expanded}
-        focusRequest={focus?.id === change.id ? focus.request : undefined}
-        onRollback={onRollback}
-      />
-    );
-  }
 
-  function renderResults(turnId?: string, inlineIds?: ReadonlyMap<string, StreamChange>) {
+  function renderResults(turnId?: string) {
     const group = results.get(turnId);
-    if (!group) return null;
-    const { outputs } = group;
-    const changes = group.changes.filter((change) => !inlineIds?.has(change.id));
-    if (!outputs.length && !changes.length) return null;
-    const additions = changes.reduce((sum, change) => sum + change.additions, 0);
-    const deletions = changes.reduce((sum, change) => sum + change.deletions, 0);
+    if (!group || !group.outputs.length) return null;
     return (
       <div className="flex min-w-0 flex-col gap-3">
-        {outputs.map((terminal) => (
+        {group.outputs.map((terminal) => (
           <TerminalStreamCard
             key={terminal.terminalId}
             terminal={terminal}
             stopped={stopped && turnId === turns.at(-1)?.id}
           />
         ))}
-        {!!changes.length && (
-          <section aria-label="文件变更" className="flex min-w-0 flex-col gap-1.5">
-            <div className="flex items-center gap-2 text-caption text-content-secondary">
-              <span>{changes.length} 处文件变更</span>
-              <span className="font-mono text-status-success">+{additions}</span>
-              <span className="font-mono text-status-error">−{deletions}</span>
-            </div>
-            {changes.map((change) => renderDiff(change))}
-          </section>
-        )}
       </div>
     );
   }
@@ -136,8 +107,7 @@ export function MessageStream({
           const changes = results.get(turn.id)?.changes;
           const live = Boolean(latest && running);
           const groups = timelineGroups(turn, live || (latest && stopped), adapter.preserve);
-          const inline = inlineChanges(groups, changes);
-          const remaining = renderResults(turn.id, inline);
+          const remaining = renderResults(turn.id);
           const lastProcess = [...groups].reverse().find((g) => g.type === "process");
           const answer = turn.groups.find((g) => g.type === "entry" && g.entry.id === turn.answer);
           const completedAt =
@@ -151,15 +121,11 @@ export function MessageStream({
                   key={group.id}
                   steps={group.steps}
                   adapter={adapter}
-                  inlineDiff={(id) => {
-                    const change = inline.get(id);
-                    return change && renderDiff(change, change.additions + change.deletions <= 16);
-                  }}
                   loadImage={loadImage}
                   terminals={terminals}
                   stopped={latest && stopped}
                   changes={changes ?? []}
-                  onJump={showChange}
+                  onJump={onOpenFileDiff}
                 />
               );
             const e = group.entry;
@@ -198,7 +164,7 @@ export function MessageStream({
                       stopped={e.stopped || (latest && final && stopped)}
                       showActions={!progress && !turn.failed && !live}
                       changes={changes}
-                      onJump={showChange}
+                      onJump={onOpenFileDiff}
                       onResumeStopped={latest ? onResume : undefined}
                     />
                   </div>

@@ -60,15 +60,17 @@ export function MarkdownContent({
         const rawHref = typeof href === "string" ? href : "";
         const DefaultAnchor = defaultComponents.a;
         if (rawHref.startsWith(FILE_SCHEME_PREFIX)) {
-          const change = findChange(changes ?? [], rawHref.slice(FILE_SCHEME_PREFIX.length));
-          if (!onJump || !change) return <span title="本轮没有对应的文件变更">{children}</span>;
+          const targetRef = rawHref.slice(FILE_SCHEME_PREFIX.length);
+          const change = findChange(changes ?? [], targetRef);
+          const jumpPath = change?.filePath ?? targetRef;
+          if (!onJump || !jumpPath) return <span title="在右侧 Git 面板查看文件变更">{children}</span>;
           return (
             <a
               {...rest}
               href="#"
               onClick={(event) => {
                 event.preventDefault();
-                onJump(change.id);
+                onJump(jumpPath);
               }}
               className="cursor-pointer text-selected-content underline underline-offset-2"
             >

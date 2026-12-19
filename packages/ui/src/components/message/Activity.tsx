@@ -48,7 +48,7 @@ interface ActivityProps {
   stopped?: boolean;
   terminals?: Record<string, TerminalLiveOutput>;
   changes: StreamChange[];
-  onJump: (id: string) => void;
+  onJump?: (filePath: string) => void;
 }
 
 function stepIcon(step: ActivityStep) {
@@ -164,7 +164,7 @@ function StepDetail({
                 additions={change?.additions ?? (files.length === 1 ? tool.additions : null)}
                 deletions={change?.deletions ?? (files.length === 1 ? tool.deletions : null)}
                 autoApproved={change?.autoApproved ?? tool.autoReview?.approved}
-                onJumpToDiff={change && (() => onJump(change.id))}
+                onJumpToDiff={onJump ? () => onJump(change?.filePath ?? path) : undefined}
               />
             );
           })}

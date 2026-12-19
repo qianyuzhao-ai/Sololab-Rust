@@ -7,6 +7,7 @@ import {
   AlertCircleIcon,
   FolderIcon,
   ChevronRightIcon,
+  GitBranchIcon,
   PanelRightCloseIcon,
   PanelRightOpenIcon,
   TextCursorInputIcon,
@@ -74,6 +75,7 @@ export interface SessionStageProps {
   ) => Promise<void>;
   onDismissNotice: (noticeId: string) => void;
   onRollbackChange: (sessionId: string, changeId: string) => Promise<void>;
+  onOpenGit?: (filePath?: string) => void;
   onToggleInspector: () => void;
   composerInsert?: {
     seq: number;
@@ -111,6 +113,7 @@ export function SessionStage({
   onAnswerQuestion,
   onDismissNotice,
   onRollbackChange,
+  onOpenGit,
   onToggleInspector,
   composerInsert,
 }: SessionStageProps) {
@@ -195,6 +198,18 @@ export function SessionStage({
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
+          {activeWorkspace && onOpenGit && (
+            <Button
+              aria-label="打开右侧 Git 面板"
+              onClick={() => onOpenGit()}
+              size="sm"
+              title="打开 Git 面板"
+              type="button"
+              variant="ghost"
+            >
+              <GitBranchIcon className="size-3.75" strokeWidth={1.75} />
+            </Button>
+          )}
           <Button
             aria-label={inspectorOpen ? "收起右侧扩展栏" : "打开右侧扩展工作台"}
             aria-pressed={inspectorOpen}
@@ -301,6 +316,7 @@ export function SessionStage({
           onNotice={handleNoticeAction}
           fileChanges={activeSession.fileChanges}
           onRollback={activeSession.live && !activeSession.readOnly ? onRollbackChange : undefined}
+          onOpenFileDiff={onOpenGit}
           onQuote={(text) =>
             composer.append(
               text

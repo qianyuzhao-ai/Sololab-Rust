@@ -5,6 +5,7 @@ pub mod canvas_mcp;
 pub mod commands;
 #[cfg(target_os = "macos")]
 mod fullscreen;
+mod git;
 mod message_image;
 mod project_context;
 #[cfg(target_os = "macos")]
@@ -191,6 +192,14 @@ pub fn run() {
             canvas_files::save_project_canvas,
             project_context::project_context,
             project_context::switch_project_branch,
+            git::git_snapshot,
+            git::git_commit_detail,
+            git::git_diff,
+            git::git_commit,
+            git::git_discard_file,
+            git::git_checkout_branch,
+            git::git_pull,
+            git::git_push,
             cancel_acp_prompt,
             set_acp_mode,
             set_acp_model,

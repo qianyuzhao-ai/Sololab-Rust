@@ -88,7 +88,7 @@ export interface SessionViewModel {
   updatedAt: string;
 }
 
-export type InspectorView = "terminal" | "browser" | "canvas" | "launcher";
+export type InspectorView = "terminal" | "browser" | "canvas" | "git" | "launcher";
 
 export interface RemoteBrowserTab {
   id: string;
@@ -199,6 +199,7 @@ type Action =
   | { type: "SET_INSPECTOR_VIEW"; view: InspectorView; browserUrl?: string }
   | { type: "BROWSER_PROBED"; probe: BrowserProbe; ready: boolean }
   | { type: "OPEN_BROWSER_IN_INSPECTOR" }
+  | { type: "OPEN_GIT_IN_INSPECTOR" }
   | { type: "SUBMIT_PERMISSION"; sessionId: string; approvalId: string; error?: string }
   | { type: "SET_ROLLBACK"; sessionId: string; changeId: string; rollback: StreamChange["rollback"] }
   | { type: "SET_BANNER_ERROR"; message: string | null }
@@ -1313,8 +1314,8 @@ function reduceWorkbench(state: WorkbenchState, action: Action): WorkbenchState 
     }
 
     case "SET_INSPECTOR_VIEW": {
-      if (action.view === "canvas") {
-        const existing = state.inspectorTabs.find((tab) => tab.view === "canvas");
+      if (action.view === "canvas" || action.view === "git") {
+        const existing = state.inspectorTabs.find((tab) => tab.view === action.view);
         if (existing) return { ...state, activeInspectorTabId: existing.id };
       }
       const next: InspectorTab = { id: state.activeInspectorTabId, view: action.view };
@@ -1353,6 +1354,31 @@ function reduceWorkbench(state: WorkbenchState, action: Action): WorkbenchState 
 
     case "OPEN_BROWSER_IN_INSPECTOR":
       return focusOrOpenBrowserInspector(state);
+
+    case "OPEN_GIT_IN_INSPECTOR": {
+      const existing = state.inspectorTabs.find((tab) => tab.view === "git");
+      if (existing) {
+        return { ...state, inspectorOpen: true, activeInspectorTabId: existing.id };
+      }
+      const activeTab = state.inspectorTabs.find((t) => t.id === state.activeInspectorTabId);
+      if (activeTab?.view === "launcher") {
+        return {
+          ...state,
+          inspectorOpen: true,
+          inspectorTabs: state.inspectorTabs.map((t) =>
+            t.id === activeTab.id ? { id: activeTab.id, view: "git" } : t,
+          ),
+        };
+      }
+      const id = state.nextInspectorTabId;
+      return {
+        ...state,
+        inspectorOpen: true,
+        inspectorTabs: [...state.inspectorTabs, { id, view: "git" }],
+        activeInspectorTabId: id,
+        nextInspectorTabId: id + 1,
+      };
+    }
 
     case "NEW_INSPECTOR_TAB": {
       const id = state.nextInspectorTabId;
@@ -2198,6 +2224,7 @@ export function useWorkbenchController(bridge: HostBridge) {
     dismissNotice,
     openBrowserTab,
     openBrowserInInspector,
+    openGitInInspector: () => dispatch({ type: "OPEN_GIT_IN_INSPECTOR" }),
     syncBrowserTabs,
     rollbackChange,
     setInspectorOpen: (open: boolean) =>
