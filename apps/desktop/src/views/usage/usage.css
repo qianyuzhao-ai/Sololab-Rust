@@ -32,20 +32,8 @@ html.usage-window,
   }
 }
 
-.segment-logo [data-sl-monochrome],
 .overview-logo [data-sl-monochrome] {
   filter: none;
-}
-
-.segment-logo {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 14px;
-  height: 14px;
-  border-radius: var(--radius-pill);
-  background: var(--color-surface-frame);
-  flex-shrink: 0;
 }
 
 .overview-logo {

@@ -353,12 +353,7 @@ export function UsagePanel() {
                   <span>总览</span>
                 </>
               ) : (
-                <>
-                  <span className="segment-logo">
-                    <CliBrandLogo provider={t} size={11} />
-                  </span>
-                  <span>{names[t]}</span>
-                </>
+                <span>{names[t]}</span>
               )}
             </Button>
           ))}

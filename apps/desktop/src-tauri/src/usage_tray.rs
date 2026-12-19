@@ -217,8 +217,8 @@ fn show_in_notch(
         .or_else(|| NSScreen::mainScreen(mtm))
         .ok_or_else(|| std::io::Error::other("No screen for usage notch panel"))?;
 
+    native.setFrame_display(notch_frame(screen.frame()), false);
     unsafe { sololab_notch_set_usage_visible(true) };
-    native.setFrame_display(notch_frame(screen.frame()), true);
     native.makeKeyAndOrderFront(None);
     panel.emit("usage-open", ())?;
     Ok(true)

@@ -147,7 +147,7 @@ final class NotchSurfaceView: NSView {
     private let gradientLayer = CAGradientLayer()
     private let rimLayer = CAShapeLayer()
     private let rimMask = CAGradientLayer()
-    private let contentMask = CAShapeLayer()
+    private let surfaceMask = CAShapeLayer()
     private var lastMaskSize: CGSize = .zero
     private var lastBottomRadius: CGFloat = NotchMetrics.bottomRadius
 
@@ -167,7 +167,9 @@ final class NotchSurfaceView: NSView {
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
-        layer?.masksToBounds = false
+        // NSVisualEffectView.maskImage clips the blur, but not custom
+        // gradient sublayers. Clip the complete surface to the same path.
+        layer?.mask = surfaceMask
 
         visual.state = .active
         visual.blendingMode = .behindWindow
@@ -200,6 +202,31 @@ final class NotchSurfaceView: NSView {
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    // Reveal the final layout without resizing the window or scaling text.
+    func reveal(from start: CGPath) {
+        layoutSubtreeIfNeeded()
+        surfaceMask.removeAnimation(forKey: "reveal")
+        let content = subviews.first { $0 !== visual }?.layer
+        content?.removeAnimation(forKey: "contentFade")
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+
+        let reveal = CABasicAnimation(keyPath: "path")
+        reveal.fromValue = start
+        reveal.toValue = surfaceMask.path
+        reveal.duration = SoloLabTheme.paneDuration
+        reveal.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1, 0.36, 1)
+        surfaceMask.add(reveal, forKey: "reveal")
+
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 0
+        fade.toValue = 1
+        fade.beginTime = CACurrentMediaTime() + SoloLabTheme.paneDuration - SoloLabTheme.discloseDuration
+        fade.fillMode = .backwards
+        fade.duration = SoloLabTheme.discloseDuration
+        fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        content?.add(fade, forKey: "contentFade")
+    }
 
     func updateMaterial() {
         let opaque = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
@@ -236,13 +263,11 @@ final class NotchSurfaceView: NSView {
             lastBottomRadius = bottomRadius
         }
 
-        // Clip any mounted child (such as the usage WKWebView) cleanly inside the notch contour
-        contentMask.frame = b
-        contentMask.path = path
+        surfaceMask.frame = b
+        surfaceMask.path = path
         for subview in subviews where subview !== visual {
             subview.frame = b
             subview.wantsLayer = true
-            subview.layer?.mask = contentMask
         }
 
         // Keep rim above child content
@@ -267,6 +292,7 @@ final class NotchPeekController {
     private var panel: NSPanel?
     private var peekView: NotchPeekView?
     private var onOpenUsage: OpenUsageCallback?
+    weak var usageSurface: NotchSurfaceView?
     private var usageVisible = false
     private var voiceVisible = false
 
@@ -285,6 +311,9 @@ final class NotchPeekController {
     }
 
     func setUsageVisible(_ visible: Bool) {
+        if visible, let surface = usageSurface, let peekView {
+            surface.reveal(from: peekView.currentPath(in: surface.bounds))
+        }
         usageVisible = visible
         updateVisibility()
     }
@@ -302,13 +331,16 @@ final class NotchPeekController {
             backing: .buffered,
             defer: false
         )
+        // isFloatingPanel resets the level. Set it first or AppKit pushes
+        // the peek below the menu bar when ordering the window on screen.
+        p.isFloatingPanel = true
         p.level = NotchMetrics.windowLevel()
+        p.animationBehavior = .none
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
         p.isOpaque = false
         p.backgroundColor = .clear
         p.hasShadow = false
         p.hidesOnDeactivate = false
-        p.isFloatingPanel = true
 
         let view = NotchPeekView(frame: NSRect(x: 0, y: 0, width: 248, height: 52))
         view.onClick = { [weak self] in
@@ -323,7 +355,7 @@ final class NotchPeekController {
         guard let panel, let peekView, let screen = NotchMetrics.activeScreen() else { return }
         let topBand = NotchMetrics.topBand(for: screen)
         let notchW = NotchMetrics.hardwareNotchWidth(for: screen)
-        let width = notchW + 44
+        let width = notchW + 18 + 2 * NotchMetrics.earWidth
         let height = topBand + NotchMetrics.hoverPeekDrop + 10
         peekView.topBand = topBand
         peekView.notchWidth = notchW
@@ -406,7 +438,6 @@ private final class NotchPeekView: NSView {
     override func mouseUp(with event: NSEvent) {
         let pt = convert(event.locationInWindow, from: nil)
         if bounds.contains(pt) {
-            setHovered(false, animated: false)
             onClick?()
         }
     }
@@ -422,9 +453,16 @@ private final class NotchPeekView: NSView {
         updateGeometry(animated: animated)
     }
 
+    func currentPath(in target: CGRect) -> CGPath {
+        // Preserve the exact on-screen outline even for a click mid-hover.
+        var offset = CGAffineTransform(translationX: target.midX - bounds.midX,
+                                       y: target.maxY - bounds.maxY)
+        let path = shapeLayer.presentation()?.path ?? shapeLayer.path
+        return path?.copy(using: &offset) ?? NotchMetrics.notchPath(in: target)
+    }
+
     private func updateGeometry(animated: Bool) {
         let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        let dur: CFTimeInterval = (animated && !reduced) ? 0.20 : 0.0
         let drop: CGFloat = hovered ? NotchMetrics.hoverPeekDrop : 0
         let bodyW = notchWidth + (hovered ? 18 : 0) + NotchMetrics.earWidth * 2
         let h = topBand + drop
@@ -436,16 +474,6 @@ private final class NotchPeekView: NSView {
         )
         let path = NotchMetrics.notchPath(in: rect, ear: NotchMetrics.earWidth, bottomRadius: hovered ? 16 : 12)
 
-        CATransaction.begin()
-        CATransaction.setAnimationDuration(dur)
-        CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0))
-
-        shapeLayer.path = path
-        shapeLayer.opacity = hovered ? 1.0 : 0.0
-
-        rimLayer.path = path
-        rimLayer.opacity = hovered ? 1.0 : 0.0
-
         // Centered downward chevron right beneath the hardware notch band
         let cx = bounds.midX
         let cy = rect.minY + 6.5
@@ -453,9 +481,29 @@ private final class NotchPeekView: NSView {
         chevron.move(to: CGPoint(x: cx - 4.5, y: cy + 2.0))
         chevron.addLine(to: CGPoint(x: cx, y: cy - 2.0))
         chevron.addLine(to: CGPoint(x: cx + 4.5, y: cy + 2.0))
-        chevronLayer.path = chevron
-        chevronLayer.opacity = hovered ? 1.0 : 0.0
-
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for (layer, nextPath) in [(shapeLayer, path), (rimLayer, path), (chevronLayer, chevron)] {
+            let current = layer.presentation() ?? layer
+            if animated && !reduced, let previous = current.path {
+                // CAShapeLayer.path needs an explicit animation.
+                let morph = CABasicAnimation(keyPath: "path")
+                morph.fromValue = previous
+                morph.toValue = nextPath
+                let fade = CABasicAnimation(keyPath: "opacity")
+                fade.fromValue = current.opacity
+                fade.toValue = hovered ? 1 : 0
+                let group = CAAnimationGroup()
+                group.animations = [morph, fade]
+                group.duration = SoloLabTheme.discloseDuration
+                group.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1, 0.36, 1)
+                layer.add(group, forKey: "peek")
+            } else {
+                layer.removeAnimation(forKey: "peek")
+            }
+            layer.path = nextPath
+            layer.opacity = hovered ? 1 : 0
+        }
         CATransaction.commit()
 
         chevronLayer.removeAnimation(forKey: "nudge")
@@ -486,6 +534,8 @@ func sololabNotchWrapUsage(_ windowPtr: UnsafeMutableRawPointer, _ webviewPtr: U
     container.addSubview(webview)
     window.contentView = container
     window.level = NotchMetrics.windowLevel()
+    window.animationBehavior = .none
+    NotchPeekController.shared.usageSurface = container
 }
 
 @_cdecl("sololab_notch_install_peek")
