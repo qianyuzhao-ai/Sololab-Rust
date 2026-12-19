@@ -3,6 +3,7 @@ import { test } from "node:test";
 
 // Exercise the real desktop controller and stream. Only the host is simulated.
 const host = `
+  tauriBridge.sendPrompt = async () => {};
   tauriBridge.loadSession = async (provider, sessionId, acpSessionId, cwd, preview) => {
     if (!preview) window.liveSession = sessionId;
     return { summary: { provider, sessionId, acpSessionId, cwd, readOnly: window.readOnly }, history: [] };
@@ -58,6 +59,51 @@ export function streamTests({ open, workspace, checkAccessibility, focused }) {
     await page.waitForFunction(() => window.liveSession);
     return page;
   }
+
+  test("streaming reflow keeps the reply in view until the reader scrolls up", async (t) => {
+    const page = await chat(t);
+    await page.emulateMedia({ reducedMotion: "no-preference", colorScheme: "dark" });
+    await send(page, user("历史消息"), { type: "message_delta", text: "历史正文\n\n".repeat(40) },
+      { type: "turn_completed", stopReason: "end_turn" });
+    const editor = page.getByRole("textbox", { name: "输入消息" });
+    await editor.fill("继续检查");
+    await editor.press("Enter");
+    await page.getByText("正在处理", { exact: true }).waitFor();
+    await send(page, { type: "message_delta", text: "检查进度" });
+    const reply = page.getByText("检查进度", { exact: true });
+    await reply.waitFor();
+    await page.waitForFunction(() => {
+      const el = document.querySelector(".sl-conversation-scroll");
+      return el.scrollTop > 0 && el.scrollHeight - el.clientHeight - el.scrollTop <= 2;
+    });
+    const drift = await reply.evaluate(async (node) => {
+      const frame = () => new Promise(requestAnimationFrame);
+      const top = node.getBoundingClientRect().top;
+      // Simulate a late layout change above the viewport during a tool update.
+      await frame();
+      document.querySelector("[data-turn-id]").style.paddingTop = "120px";
+      window.emit({ type: "tool_call_updated", toolCall: {
+        toolCallId: "lookup", title: "检查文件", kind: "execute", status: "in_progress", locations: [],
+      } });
+      let max = 0;
+      for (let i = 0; i < 8; i++) {
+        await frame();
+        max = Math.max(max, node.getBoundingClientRect().top - top);
+      }
+      return max;
+    });
+    assert.ok(drift <= 2, `reply jumped down by ${drift}px`);
+    const viewport = page.locator(".sl-conversation-scroll");
+    await viewport.evaluate((el) => {
+      el.dispatchEvent(new WheelEvent("wheel", { deltaY: -500, bubbles: true }));
+      el.scrollTop = 0;
+    });
+    await page.getByRole("button", { name: "回到底部" }).waitFor();
+    await page.locator("[data-turn-id]").first().evaluate((el) => { el.style.paddingTop = "240px"; });
+    await send(page, { type: "thought_delta", text: "继续分析" });
+    await page.getByText("思考摘要", { exact: true }).waitFor();
+    assert.equal(await viewport.evaluate((el) => el.scrollTop), 0);
+  });
 
   test("history images stay mounted when tool events update the next reply", async (t) => {
     const page = await chat(t);

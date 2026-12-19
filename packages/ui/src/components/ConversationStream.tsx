@@ -64,17 +64,23 @@ function ConversationShadow({
     return release;
   }, [running, watchKey, scrollRef, contentRef, state]);
 
-  // The library observes content growth, but the viewport can also shrink
-  // when the composer wraps, attachments load or a status bar appears.
+  // Keep the spring for small streaming updates. A large reflow above the
+  // viewport can push the reply offscreen before the spring's first frame.
+  // Correct that gap before paint, just as for a composer resize.
   useLayoutEffect(() => {
     const viewport = scrollRef.current;
+    const content = contentRef.current;
     if (!viewport) return;
-    const observer = new ResizeObserver(() => {
-      if (state.isAtBottom) state.scrollTop = state.targetScrollTop;
+    const observer = new ResizeObserver((entries) => {
+      if (!state.isAtBottom) return;
+      if (!state.isNearBottom || entries.some((entry) => entry.target === viewport)) {
+        state.scrollTop = state.targetScrollTop;
+      }
     });
     observer.observe(viewport);
+    if (running && content) observer.observe(content);
     return () => observer.disconnect();
-  }, [scrollRef, state]);
+  }, [scrollRef, contentRef, running, state]);
 
   // use-stick-to-bottom targets one pixel before the scroll limit.
   useScrollShadow(scrollRef, contentRef, { endTolerance: 1.5 });
@@ -95,9 +101,10 @@ export function ConversationStream({
       className="@container min-h-0"
     >
       {navigation && <CodingTurnNav items={navigation} />}
+      {/* 128px plus the scroll controller's 1px offset pairs with the composer's 12px top padding. */}
       <ConversationContent
         scrollClassName="overflow-auto sl-conversation-scroll"
-        className={`${conversationColumn} gap-8 px-0 pt-6 pb-5`}
+        className={`${conversationColumn} gap-8 px-0 pt-6 pb-32.25`}
       >
         {children}
       </ConversationContent>
