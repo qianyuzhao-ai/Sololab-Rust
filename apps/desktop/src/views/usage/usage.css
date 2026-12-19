@@ -156,8 +156,10 @@ html.usage-window,
   display: flex;
   flex-direction: column;
   height: 100%;
-  justify-content: space-between;
   gap: var(--spacing-step-1);
+  /* Keep header and rows on the same grid if extra providers overflow. */
+  overflow-y: auto;
+  scrollbar-width: thin;
 }
 
 .notch-overview-head,
@@ -174,6 +176,7 @@ html.usage-window,
 .notch-overview-head {
   padding: 0 var(--spacing-step-10);
   font-size: var(--text-meta);
+  line-height: var(--text-meta--line-height);
   color: var(--color-content-secondary);
 }
 
@@ -182,14 +185,10 @@ html.usage-window,
 }
 
 .notch-overview-rows {
-  flex: 1;
-  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: var(--spacing-step-1);
-  overflow-y: auto;
   padding: 4px;
-  scrollbar-width: thin;
 }
 
 .notch-overview-name {
