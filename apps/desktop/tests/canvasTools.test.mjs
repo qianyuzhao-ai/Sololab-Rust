@@ -172,3 +172,20 @@ test("MCP guards bulk creation and can link, duplicate and fork states", () => {
   assert.equal(update("fork", state.id, { state: "fork" }).shareId, undefined);
   assert.equal(context.frames.length, 4);
 });
+
+test("agent pages and state copies leave room for the user's drawings without disclosing them", () => {
+  const { call, context, tools } = setup();
+  context.drawings = [{ id: "note", kind: "text", x: 400, y: -120, width: 150, height: 50, text: "private memo" }];
+  const { frames } = call("frame_create", batch);
+  assert.ok(frames[0].x > 550);
+  assert.equal(frames[0].y, -120);
+  assert.doesNotMatch(JSON.stringify(call("canvas_list")), /private memo|drawings/);
+  assert.throws(() => call("frame_read", { frameId: "note" }), /not found/);
+  const revision = tools.revision;
+  context.drawings[0].x = 3000;
+  tools.changed();
+  const args = { frameId: frames[0].id, state: "share", requestId: "copy", expectedRevision: revision };
+  assert.throws(() => call("frame_update", args), /conflict/);
+  const copy = call("frame_update", { ...args, expectedRevision: tools.revision });
+  assert.ok(copy.frames[0].x > 3150);
+});

@@ -53,11 +53,11 @@ test("migrates all legacy boards once, leaves backups intact and prefers project
   const store = await open();
   assert.equal(store.library.active, "other");
   assert.equal(store.library.boards[1].tokens["--brand"], "red");
-  assert.deepEqual(store.frames("main"), frames);
-  assert.deepEqual(store.frames("other"), frames);
+  assert.deepEqual(store.scene("main").frames, frames);
+  assert.deepEqual(store.scene("other").frames, frames);
   assert.deepEqual(local, backup);
   disk.project.boards.main.frames[0].html = "external";
-  assert.equal((await open()).frames("main")[0].html, "external");
+  assert.equal((await open()).scene("main").frames[0].html, "external");
   assert.deepEqual(writes, [null]);
 });
 
@@ -65,19 +65,19 @@ test("serializes rapid edits and board changes, then stops on disk conflict", as
   const { disk, writes, errors, open } = setup();
   const store = await open();
   assert.deepEqual(writes, []);
-  store.saveFrames("main", frames);
+  store.saveScene("main", { frames, drawings: [] });
   store.saveLibrary({ active: "b", boards: [...store.library.boards, { id: "b", name: "B", tokens: {} }] });
-  store.saveFrames("b", frames);
+  store.saveScene("b", { frames, drawings: [] });
   await store.flush();
   assert.deepEqual(writes, [null, "r1", "r2"]);
-  assert.deepEqual((await open()).frames("b"), frames);
+  assert.deepEqual((await open()).scene("b").frames, frames);
   disk.revision = "external";
-  store.saveFrames("b", []);
+  store.saveScene("b", { frames: [], drawings: [] });
   await assert.rejects(store.flush(), /conflict/);
   assert.equal(store.failed, true);
   assert.equal(errors.length, 1);
-  assert.throws(() => store.saveFrames("main", []), /conflict/);
-  assert.deepEqual((await open()).frames("b"), frames);
+  assert.throws(() => store.saveScene("main", { frames: [], drawings: [] }), /conflict/);
+  assert.deepEqual((await open()).scene("b").frames, frames);
 });
 
 test("aborts migration without writing when a legacy document is corrupt", async () => {
@@ -91,7 +91,7 @@ test("aborts migration without writing when a legacy document is corrupt", async
 test("standalone canvas stays local and never calls the host", async () => {
   const { local } = setup();
   const store = await openCanvasStorage(null, assert.fail);
-  store.saveFrames("main", frames);
+  store.saveScene("main", { frames, drawings: [] });
   await store.flush();
   assert.equal(local.get("sololab:canvas:v1:local"), writeFrames(frames));
 });
@@ -103,12 +103,44 @@ test("mixed legacy boards expose only HTML and preserve opaque records during mi
   const original = JSON.stringify({ version: 1, frames: [old, ...frames], bundles });
   local.set(root, original);
   const store = await open();
-  assert.deepEqual(store.frames("main"), frames);
+  assert.deepEqual(store.scene("main").frames, frames);
   const updated = [{ ...frames[0], html: "<p>Updated</p>" }];
-  store.saveFrames("main", updated);
+  store.saveScene("main", { frames: updated, drawings: [] });
   await store.flush();
   assert.deepEqual(disk.project.boards.main.frames, [old, ...updated]);
   assert.deepEqual(disk.project.boards.main.bundles, bundles);
   assert.equal(local.get(root), original);
-  assert.deepEqual((await open()).frames("main"), updated);
+  assert.deepEqual((await open()).scene("main").frames, updated);
+});
+
+const label = { id: "note", kind: "text", text: "下一步", color: "blue", size: "m", x: -30, y: 20, width: 72, height: 24 };
+const stroke = { id: "line", kind: "pen", color: "ink", size: "s", x: 0, y: 0, width: 2, height: 1, points: [[0, 1], [2, 0]] };
+
+test("drawings round-trip alone and alongside HTML, including board switches and removing the last stroke", async () => {
+  for (const project of [false, true]) {
+    const { open } = setup();
+    const reopen = project ? open : () => openCanvasStorage(null, assert.fail);
+    const store = await reopen();
+    store.saveScene("main", { frames, drawings: [stroke, label] });
+    store.saveLibrary({ active: "b", boards: [...store.library.boards, { id: "b", name: "B", tokens: {} }] });
+    store.saveScene("b", { frames: [], drawings: [label] });
+    await store.flush();
+    const saved = await reopen();
+    assert.deepEqual(saved.scene("main"), { frames, drawings: [stroke, label] });
+    assert.deepEqual(saved.scene("b"), { frames: [], drawings: [label] });
+    saved.saveScene("main", { frames, drawings: [] });
+    await saved.flush();
+    assert.deepEqual((await reopen()).scene("main"), { frames, drawings: [] });
+  }
+});
+
+test("malformed sketches and drawing IDs colliding with HTML or archived frames abort migration", async () => {
+  const { local, open, writes } = setup();
+  const old = { ...frames[0], id: "legacy", react: {} };
+  for (const drawings of [null, {}, [label, label], [{ ...label, id: frames[0].id }], [{ ...label, id: old.id }],
+    [{ ...stroke, points: [] }], [{ ...stroke, points: [[0, "NaN"]] }], [{ ...label, color: "url(bad)" }]]) {
+    local.set(root, JSON.stringify({ version: 1, frames: [old, ...frames], drawings }));
+    await assert.rejects(open(), /绘图/);
+  }
+  assert.deepEqual(writes, []);
 });

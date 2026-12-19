@@ -1,15 +1,14 @@
-import type { Frame, Point } from "./model";
+import type { Bounds, Point } from "./model";
 
 type Axis = "x" | "y";
-type Rect = Pick<Frame, "x" | "y" | "width" | "height">;
-type Guide = { x1: number; y1: number; x2: number; y2: number };
+export type Guide = { x1: number; y1: number; x2: number; y2: number };
 const threshold = 5; // Screen pixels, independent of canvas zoom.
 
-function snapAxis(axis: Axis, group: Rect, targets: Frame[], delta: number, zoom: number) {
+function snapAxis(axis: Axis, group: Bounds, targets: Bounds[], delta: number, zoom: number) {
   const size = axis === "x" ? "width" : "height";
   const cross = axis === "x" ? "y" : "x";
   const extent = axis === "x" ? "height" : "width";
-  let best: { shift: number; line: number; target: Frame; gap: number } | undefined;
+  let best: { shift: number; line: number; target: Bounds; gap: number } | undefined;
   for (const target of targets) {
     const gap = Math.max(0, target[cross] - group[cross] - group[extent], group[cross] - target[cross] - target[extent]);
     // Match edges to either edge, and centers only to centers.
@@ -28,7 +27,9 @@ function snapAxis(axis: Axis, group: Rect, targets: Frame[], delta: number, zoom
   return best;
 }
 
-export function frameMove(frames: Frame[], ids: string[], delta: Point, zoom: number, shiftKey: boolean, altKey: boolean) {
+export function frameMove<T extends Bounds & { id: string }>(
+  frames: T[], ids: string[], delta: Point, zoom: number, shiftKey: boolean, altKey: boolean,
+) {
   const selected = new Set(ids);
   const moving = frames.filter(f => selected.has(f.id));
   const guides: Guide[] = [];

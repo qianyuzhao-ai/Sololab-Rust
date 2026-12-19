@@ -8,10 +8,12 @@ import { CreateCanvasDialog, useLibrary } from "./CanvasLibrary";
 import { openCanvasStorage, type CanvasStorage } from "./canvasStorage";
 import { shareChanges } from "./prototype";
 import { CanvasStage } from "./CanvasStage";
-import { CanvasTools, chatPrompt, needsPreviewChoice, type Connection, type Frame } from "./model";
+import { HtmlFrameDialog } from "./HtmlFrameDialog";
+import { followTargets, type Scene } from "./drawing";
+import { CanvasTools, appendPages, chatPrompt, needsPreviewChoice, type Connection, type Frame, type Page } from "./model";
 import "./canvas.css";
 
-type Snapshot = { frames: Frame[]; selection: string[] };
+type Snapshot = { scene: Scene; selection: string[] };
 
 type PaneProps = ProjectPickerProps & {
   sessionId?: string;
@@ -66,7 +68,8 @@ function BoardPane({ library, projects, onProject, workspaceId, sessionId, activ
   const { storage } = library;
   const [tools] = useState(() => new CanvasTools());
   const pane = useRef<HTMLElement>(null);
-  const [frames, setFrames] = useState(() => storage.frames(library.current.id));
+  const [scene, setScene] = useState(() => storage.scene(library.current.id));
+  const { frames, drawings } = scene;
   const [past, setPast] = useState<Snapshot[]>([]);
   const [future, setFuture] = useState<Snapshot[]>([]);
   const [selection, setSelection] = useState<string[]>([]);
@@ -76,6 +79,7 @@ function BoardPane({ library, projects, onProject, workspaceId, sessionId, activ
   const [playback, setPlayback] = useState<"inline" | "focus">();
   const playing = playback !== undefined;
   const [managing, setManaging] = useState(false);
+  const [editor, setEditor] = useState<Frame | "new">();
   const [fitKey, setFitKey] = useState(0);
   const [warning, setWarning] = useState("");
   const selected = frames.find((frame) => selection.length === 1 && frame.id === selection[0]);
@@ -98,22 +102,23 @@ function BoardPane({ library, projects, onProject, workspaceId, sessionId, activ
     if (frame.previewScripts === true) setPlayback("inline");
   }
 
-  function apply(next: Frame[], ids: string[], requireSave = false) {
+  function apply(next: Scene, ids: string[], requireSave = false) {
     try {
-      storage.saveFrames(library.current.id, next);
+      storage.saveScene(library.current.id, next);
       setWarning("");
     } catch (reason) {
       if (requireSave) throw reason;
       setWarning("画布未保存。" + String(reason));
     }
     tools.changed();
-    setFrames(next);
+    setScene(next);
     select(ids);
   }
 
-  function commit(next: Frame[], ids: string[], requireSave = false) {
-    apply(shareChanges(frames, next), ids, requireSave);
-    setPast([...past.slice(-29), { frames, selection }]);
+  function commit(next: Scene, ids: string[], requireSave = false) {
+    const merged = next.frames === frames ? next : { ...next, frames: shareChanges(frames, next.frames) };
+    apply(followTargets(merged), ids, requireSave);
+    setPast([...past.slice(-29), { scene, selection }]);
     setFuture([]);
   }
 
@@ -123,13 +128,13 @@ function BoardPane({ library, projects, onProject, workspaceId, sessionId, activ
     if (!active) return;
     return bindCanvas(async (request) => {
       const result = tools.run(request, {
-        board: library.current, sessionId, workspaceId, frames, selected,
-        busy: !!(storage.failed || warning || managing || playback === "focus" ||
-          pane.current?.querySelector("button:active, :active[aria-label='设计画布']")),
+        board: library.current, sessionId, workspaceId, frames, drawings, selected,
+        busy: !!(storage.failed || warning || managing || editor || playing ||
+          pane.current?.querySelector("button:active, [data-canvas-editing]")),
         commit: (next, id) => {
           // Publish the next revision before another call can see the old React snapshot.
           flushSync(() => {
-            commit(next, [id], true);
+            commit({ frames: next, drawings }, [id], true);
             if (next.length > frames.length) setFitKey((n) => n + 1);
           });
         },
@@ -141,21 +146,43 @@ function BoardPane({ library, projects, onProject, workspaceId, sessionId, activ
 
   function deleteSelection() {
     const ids = new Set(selection);
-    const remaining = frames.filter(frame => !ids.has(frame.id));
-    if (remaining.length !== frames.length) commit(remaining, []);
+    commit({
+      frames: frames.filter((frame) => !ids.has(frame.id)),
+      drawings: drawings.filter((item) => !ids.has(item.id)),
+    }, []);
   }
 
   function history(redo: boolean) {
     const stack = redo ? future : past;
     const next = stack.at(-1);
     if (!next) return;
-    setPast(redo ? [...past, { frames, selection }] : past.slice(0, -1));
-    setFuture(redo ? future.slice(0, -1) : [...future, { frames, selection }]);
-    apply(next.frames, next.selection);
+    setPast(redo ? [...past, { scene, selection }] : past.slice(0, -1));
+    setFuture(redo ? future.slice(0, -1) : [...future, { scene, selection }]);
+    apply(next.scene, next.selection);
   }
 
   function choosePreview(previewScripts: boolean) {
-    commit(frames.map((frame) => pending.includes(frame) ? { ...frame, previewScripts } : frame), selection);
+    commit({ drawings, frames: frames.map((frame) =>
+      pending.includes(frame) ? { ...frame, previewScripts } : frame) }, selection);
+  }
+
+  function savePage(page: Page) {
+    if (!editor) return;
+    if (editor === "new") {
+      const next = appendPages(frames, [page], drawings);
+      commit({ frames: next, drawings }, [next.at(-1)!.id]);
+      setFitKey((n) => n + 1);
+    } else {
+      const next = frames.map((frame) => {
+        if (frame.id === editor.id) return { ...frame, ...page };
+        if (editor.shareId && frame.shareId === editor.shareId && page.html !== editor.html) {
+          return { ...frame, previewScripts: page.previewScripts };
+        }
+        return frame;
+      });
+      commit({ frames: next, drawings }, [editor.id]);
+    }
+    setEditor(undefined);
   }
 
   function navigate(link: Connection) {
@@ -195,7 +222,8 @@ function BoardPane({ library, projects, onProject, workspaceId, sessionId, activ
       {warning && <p className="px-3 py-2 text-status-error" role="alert">{warning}</p>}
       <div className="canvas-workspace">
         <CanvasStage
-          onAsk={() => onInsertIntoChat({ text: chatPrompt(selected) })}
+          onAsk={() => onInsertIntoChat({ text: chatPrompt(selected, drawings.filter((d) => selection.includes(d.id))) })}
+          onEditHtml={(frame) => setEditor(frame ?? "new")}
           onPlay={() => {
             setTransition("instant");
             setTrail([]);
@@ -204,7 +232,7 @@ function BoardPane({ library, projects, onProject, workspaceId, sessionId, activ
           viewKey={JSON.stringify([workspaceId, library.current.id])}
           themeCss={library.css} transition={transition} navigate={navigate}
           showFlow={showFlow} toggleFlow={() => setShowFlow(!showFlow)}
-          frames={frames} fitKey={fitKey} selected={selected} visible={active} playing={playing && active}
+          scene={scene} fitKey={fitKey} selected={selected} visible={active} playing={playing && active}
           focused={playback === "focus" && active} onActivate={activate}
           selection={selection} onSelect={select} onChange={commit}
           onDelete={selection.length ? deleteSelection : undefined}
@@ -214,6 +242,8 @@ function BoardPane({ library, projects, onProject, workspaceId, sessionId, activ
         <CanvasSwitcher projects={projects} onProject={onProject} workspaceId={workspaceId}
           library={library} blocked={blocked} onCreate={() => setManaging(true)} />
       </div>
+      {editor && <HtmlFrameDialog frame={editor === "new" ? undefined : editor}
+        onSave={savePage} onClose={() => setEditor(undefined)} />}
       {managing && <CreateCanvasDialog library={library} onClose={() => setManaging(false)} />}
     </section>
   );

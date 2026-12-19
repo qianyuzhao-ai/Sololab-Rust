@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
-import { fit, initialCamera, zoomAt, type Camera, type Frame, type Size } from "./model";
+import { fit, initialCamera, zoomAt, type Bounds, type Camera, type Frame, type Size } from "./model";
 import { recenter, wheelScale } from "./cameraMath";
 
 // Session-local views are independent of the project document and undo history.
@@ -7,7 +7,7 @@ const views = new Map<string, { camera: Camera; size: Size }>();
 
 export function useCanvasCamera(
   viewport: RefObject<HTMLDivElement | null>, drag: RefObject<unknown>,
-  viewKey: string, frames: Frame[], focus: Frame | undefined, fitKey: number, visible: boolean,
+  viewKey: string, items: Bounds[], focus: Frame | undefined, fitKey: number, visible: boolean,
 ) {
   const world = useRef<HTMLDivElement>(null);
   const percentage = useRef<HTMLButtonElement>(null);
@@ -18,8 +18,8 @@ export function useCanvasCamera(
   const overview = useRef<Camera | null>(null);
   const animation = useRef<{ from: Camera; target: Camera; time: number; duration: number } | null>(null);
   const size = useRef<Size | undefined>(undefined);
-  const bounds = useRef(frames);
-  useLayoutEffect(() => { bounds.current = frames; }, [frames]);
+  const bounds = useRef(items);
+  useLayoutEffect(() => { bounds.current = items; }, [items]);
 
   // Keep the latest input synchronously available for hit testing. Only the
   // world, grid and zoom readout need DOM writes when the camera moves.
@@ -36,7 +36,10 @@ export function useCanvasCamera(
       el.style.backgroundSize = `${step}px ${step}px`;
       layer.style.setProperty("--canvas-scale", String(zoom));
       const label = Math.round(zoom * 100) + "%";
-      if (percentage.current && percentage.current.textContent !== label) percentage.current.textContent = label;
+      if (percentage.current && percentage.current.textContent !== label) {
+        percentage.current.textContent = label;
+        percentage.current.setAttribute("aria-label", `当前缩放 ${label}，恢复 100%`);
+      }
     }
     painted.current = next;
   }
@@ -87,8 +90,10 @@ export function useCanvasCamera(
   function fitAll(targets = focus ? [focus] : bounds.current, duration = 210) {
     const { width, height } = viewport.current!.getBoundingClientRect();
     if (!width || !height) return;
-    const top = Math.min(44, height * 0.1);
-    const view = fit(targets, { width, height: height - top });
+    // Reserve the drawing rail and the contextual row, including the frame
+    // heading. Focused playback has neither and can use the full width.
+    const top = Math.min(focus ? 44 : 92, height * 0.25);
+    const view = fit(targets, { width: width - (focus ? 0 : 44), height: height - top });
     setCamera({ ...view, y: view.y + top }, duration);
   }
 

@@ -347,6 +347,40 @@ mod tests {
     }
 
     #[test]
+    fn drawing_edits_round_trip_without_creating_or_replacing_html_sources() {
+        let root = Scratch::new();
+        let mut scene = project();
+        let mut rev = save(&root.0, None, project()).unwrap();
+        let dir = root.0.join(".sololab/canvas/main");
+        let points: Vec<_> = (0..256)
+            .map(|i| json!([i as f64 / 0.73, i as f64 / 1.21]))
+            .collect();
+        scene.boards.get_mut("main").unwrap()["drawings"] = json!([{
+            "kind":"pen", "id":"stroke", "color":"ink", "size":"m",
+            "x":-3.25, "y":90.5, "width":350, "height":211, "points":points
+        }]);
+        // Mirror the webview's JSON boundary before the first filesystem write.
+        let scene: Project = serde_json::from_str(&serde_json::to_string(&scene).unwrap()).unwrap();
+        rev = save(&root.0, Some(rev), scene).unwrap();
+        let mut restored = load(&root.0).unwrap().unwrap();
+        assert_eq!(rev, revision(&restored));
+        assert_eq!(restored.boards["main"]["drawings"][0]["id"], "stroke");
+        assert!(!dir.join("frames/stroke.html").exists());
+        assert_eq!(
+            required(&dir.join("frames/one.html")).unwrap(),
+            "<p>首页</p>"
+        );
+        restored.boards.get_mut("main").unwrap()["frames"] = json!([]);
+        save(&root.0, Some(rev), restored).unwrap();
+        let only_sketch = load(&root.0).unwrap().unwrap();
+        assert!(only_sketch.boards["main"]["frames"]
+            .as_array()
+            .unwrap()
+            .is_empty());
+        assert_eq!(only_sketch.boards["main"]["drawings"][0]["x"], -3.25);
+    }
+
+    #[test]
     fn external_edits_and_missing_files_are_never_overwritten() {
         let root = Scratch::new();
         let rev = save(&root.0, None, project()).unwrap();

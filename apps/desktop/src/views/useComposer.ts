@@ -26,6 +26,12 @@ function blank(): PromptDraft {
   return { text: "", files: [] };
 }
 
+function focusComposer() {
+  requestAnimationFrame(() => {
+    document.querySelector<HTMLElement>('[data-prompt-composer] [role="textbox"][contenteditable="true"]')?.focus();
+  });
+}
+
 function restoreDraft(prev: BufferState, value: PromptDraft) {
   const busy = prev.draft.text || prev.draft.files.length;
   return busy ? { recovery: value } : { draft: value };
@@ -382,11 +388,7 @@ export function useComposer(
         text: [current.draft.text, value].filter(Boolean).join("\n\n"),
       },
     });
-    requestAnimationFrame(() =>
-      document
-        .querySelector<HTMLTextAreaElement>('textarea[aria-label="输入消息"]')
-        ?.focus(),
-    );
+    focusComposer();
   }
 
   function insert(payload: { text?: string; attachments?: PromptAttachment[] }) {
@@ -408,11 +410,7 @@ export function useComposer(
         },
       };
     });
-    requestAnimationFrame(() =>
-      document
-        .querySelector<HTMLTextAreaElement>('textarea[aria-label="输入消息"]')
-        ?.focus(),
-    );
+    focusComposer();
   }
 
   return {

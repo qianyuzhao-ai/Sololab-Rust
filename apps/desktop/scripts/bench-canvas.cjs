@@ -1,9 +1,10 @@
 // Run against a local Vite dev server with playwright-core and Chrome installed.
-// node apps/desktop/scripts/bench-canvas.cjs http://localhost:1420
+// node apps/desktop/scripts/bench-canvas.cjs http://localhost:1420 [--drawings]
 const { chromium } = require("playwright-core");
 const assert = require("node:assert/strict");
 const path = require("node:path");
 const tokens = path.resolve(__dirname, "../../../packages/ui/src/styles/tokens.css").replaceAll("\\", "/");
+const strokes = process.argv.includes("--drawings") ? 320 : 0;
 
 async function measure(browser, count) {
   const page = await browser.newPage({ viewport: { width: 1100, height: 850 } });
@@ -22,7 +23,13 @@ async function measure(browser, count) {
       const frames = appendPages([], Array.from({length:${count}}, (_, i) => ({
         name:"Page " + i, width:440, height:680, html, previewScripts:true
       })))
-      localStorage.setItem("sololab:canvas:v1:local", writeFrames(frames))
+      const drawings = Array.from({length:${strokes}}, (_, i) => ({
+        id:"stroke" + i, kind:"pen", color:i % 2 ? "mint" : "ink", size:"m",
+        x:i * 41 % (frames.length * 490), y:i % 25 * 24, width:93, height:22,
+        points:Array.from({length:32}, (_, j) => [j * 3, 11 + Math.cos(j) * 10])
+      }))
+      localStorage.setItem("sololab:canvas:v1:local",
+        drawings.length ? JSON.stringify({ version:1, frames, drawings }) : writeFrames(frames))
       const root = document.getElementById("root")
       root.style.cssText = "display:flex;height:100vh"
       window.commits = []
@@ -31,8 +38,9 @@ async function measure(browser, count) {
         React.createElement(CanvasPane,{active:true,projects:[],workspaceId:null,onProject(){},onInsertIntoChat(){}})))
     ` });
   });
-  await page.goto(process.argv[2] ?? "http://localhost:1420");
+  await page.goto(process.argv.slice(2).find(arg => arg !== "--drawings") ?? "http://localhost:1420");
   await page.waitForFunction(n => document.querySelectorAll("iframe[data-snapshot]").length === n, count);
+  assert.equal(await page.locator('[data-kind="pen"]').count(), strokes);
   await page.waitForTimeout(600);
   // Verify movement before sampling so a dropped event cannot look fast.
   await page.evaluate(async () => {
@@ -85,12 +93,12 @@ async function measure(browser, count) {
   await page.waitForTimeout(750);
   const mounted = await page.locator("iframe").count();
   assert.ok(mounted > 0 && mounted < count);
-  await page.getByRole("button", { name:"展示全部画板" }).click();
+  await page.getByRole("button", { name:strokes ? "展示全部内容" : "展示全部画板" }).click();
   await page.waitForFunction(n => document.querySelectorAll("iframe[data-snapshot]").length === n &&
     document.querySelector(".canvas-frame").getBoundingClientRect().width < 200, count);
   await Promise.all(page.frames().filter(f => f.parentFrame()).map(f =>
     f.waitForFunction(() => document.querySelectorAll("main p").length === 20)));
-  console.log(JSON.stringify({ count, ...results, mounted }));
+  console.log(JSON.stringify({ count, strokes, ...results, mounted }));
   await page.close();
 }
 

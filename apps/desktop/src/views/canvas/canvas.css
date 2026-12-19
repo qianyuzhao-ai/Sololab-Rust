@@ -22,13 +22,13 @@
   transform: translateZ(0);
 }
 
-.canvas-switcher, .canvas-toolbar, .canvas-bottom {
+.canvas-switcher, .canvas-actions, .canvas-options, .canvas-toolbar, .canvas-bottom {
   position: absolute;
   z-index: 30;
   transform: translateZ(0);
 }
 
-.canvas-switcher, .canvas-toolbar, .canvas-bottom > div {
+.canvas-switcher, .canvas-actions, .canvas-options, .canvas-toolbar, .canvas-bottom > div {
   display: flex;
   background: var(--color-surface-panel);
   border: 1px solid var(--color-line-subtle);
@@ -39,16 +39,30 @@
 .canvas-switcher {
   top: var(--canvas-inset);
   left: var(--canvas-inset);
-  max-width: calc(100% - 2 * var(--canvas-inset) - 54px);
+  max-width: calc(100% - 2 * var(--canvas-inset) - 146px);
   align-items: center;
   gap: 3px;
   padding: 4px;
   border-radius: var(--radius-card);
 }
 
-.canvas-toolbar, .canvas-bottom > div {
+.canvas-actions, .canvas-options, .canvas-toolbar, .canvas-bottom > div {
   align-items: center;
   padding: 4px;
+}
+
+.canvas-actions {
+  right: var(--canvas-inset);
+  top: var(--canvas-inset);
+  height: 42px;
+}
+
+.canvas-options {
+  top: calc(var(--canvas-inset) + 50px);
+  left: var(--canvas-inset);
+  gap: 4px;
+  flex-wrap: wrap;
+  max-width: calc(100% - 2 * var(--canvas-inset) - 50px);
 }
 
 .canvas-toolbar {
@@ -76,11 +90,12 @@
   .canvas-workspace { --canvas-inset: 10px; }
 }
 
-@container (max-height: 360px) {
+@container (max-width: 390px) {
+  .canvas-project-name, .canvas-board-icon { display: none; }
+  .canvas-options { max-width: calc(100% - 2 * var(--canvas-inset)); }
   .canvas-toolbar {
-    top: 10px;
-    transform: translateZ(0);
-    max-height: calc(100% - 80px);
+    top: calc(50% + 20px);
+    max-height: calc(100% - 172px);
   }
 }
 
@@ -105,10 +120,6 @@
   --frame-selection: var(--color-canvas-selection);
 }
 
-.canvas-frame[data-selectable]:not([data-selected]):hover {
-  outline: calc(1px / var(--canvas-scale)) solid var(--frame-selection);
-}
-
 /* Keep chrome in screen pixels while the HTML and links scale together. */
 .canvas-frame-heading, .canvas-frame-outline {
   width: calc(100% * var(--canvas-scale));
@@ -126,14 +137,15 @@
   gap: 8px;
   font-size: var(--text-meta);
   color: var(--color-content-secondary);
-  cursor: grab;
 }
 
 @container frame-label (max-width: 165px) {
   .canvas-dimensions { display: none; }
 }
 
-.canvas-frame-heading:active {
+.canvas-frame[data-selectable] .canvas-frame-heading { cursor: grab; }
+
+.canvas-frame[data-selectable] .canvas-frame-heading:active {
   cursor: grabbing;
 }
 
@@ -176,3 +188,93 @@
 .canvas-frame-outline i:nth-child(even) { right: -5px; }
 .canvas-frame-outline i:nth-child(-n+2) { top: -5px; }
 .canvas-frame-outline i:nth-child(n+3) { bottom: -5px; }
+
+.canvas-surface:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
+}
+
+/* An active prototype owns its input and covers annotations until playback stops. */
+.canvas-drawings { z-index: 11; }
+.canvas-frame.canvas-playing { z-index: 12; }
+
+.canvas-drawings:is([data-mode="select"], [data-mode="eraser"]) .canvas-ink-target {
+  stroke-width: max(6px, calc(12px / var(--canvas-scale)));
+  pointer-events: stroke;
+}
+
+.canvas-drawings:is([data-mode="select"], [data-mode="eraser"]) .canvas-ink-target[data-solid] {
+  pointer-events: all;
+}
+
+.canvas-drawings:is([data-mode="select"], [data-mode="eraser"]) .canvas-label,
+.canvas-text-entry, .canvas-handle {
+  pointer-events: auto;
+}
+
+.canvas-drawings[data-mode="select"] :is(.canvas-ink-target, .canvas-label) {
+  cursor: move;
+}
+
+.canvas-drawing[data-erasing] { opacity: 0.2; }
+
+.canvas-drawing[data-annotation] .canvas-label {
+  paint-order: stroke fill;
+  -webkit-text-stroke: 2px var(--color-surface-base);
+}
+
+.canvas-drawing-outline, .canvas-text-entry {
+  outline: calc(1.5px / var(--canvas-scale)) solid var(--color-canvas-selection);
+  outline-offset: calc(4px / var(--canvas-scale));
+}
+
+.canvas-drawing-outline {
+  position: absolute;
+  inset: 0;
+}
+
+.canvas-text-entry {
+  cursor: text;
+  min-width: 1em;
+  width: max-content;
+  background: var(--color-surface-raised);
+}
+
+.canvas-handle {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  width: 20px;
+  height: 20px;
+  transform: translate(-50%, -50%) scale(calc(1 / var(--canvas-scale)));
+  cursor: crosshair;
+}
+
+.canvas-handle::after {
+  content: "";
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--color-canvas-selection);
+  background: var(--color-surface-base);
+  border-radius: var(--radius-pill);
+}
+
+.canvas-handle:is([data-handle="nw"], [data-handle="se"]) { cursor: nwse-resize; }
+.canvas-handle:is([data-handle="ne"], [data-handle="sw"]) { cursor: nesw-resize; }
+
+@media (hover: hover) and (pointer: fine) {
+  .canvas-frame[data-selectable]:not([data-selected]):hover {
+    outline: calc(1px / var(--canvas-scale)) solid var(--frame-selection);
+  }
+  .canvas-drawings[data-mode="select"] .canvas-drawing:not([data-selected]):hover {
+    outline: calc(1px / var(--canvas-scale)) solid var(--color-canvas-selection);
+    outline-offset: calc(4px / var(--canvas-scale));
+  }
+  .canvas-handle:hover::after { background: var(--color-canvas-selection); }
+}
+
+.canvas-anchor { r: calc(3.5px / var(--canvas-scale)); }
+[data-handles="drawing"] [data-handle="nw"]::after { transform: translate(-4px, -4px); }
+[data-handles="drawing"] [data-handle="ne"]::after { transform: translate(4px, -4px); }
+[data-handles="drawing"] [data-handle="sw"]::after { transform: translate(-4px, 4px); }
+[data-handles="drawing"] [data-handle="se"]::after { transform: translate(4px, 4px); }

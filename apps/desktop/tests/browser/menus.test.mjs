@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { chromium, webkit } from "playwright-core";
 import { createServer } from "vite";
 import { streamTests } from "./stream.mjs";
+import { canvasTests } from "./canvas.mjs";
 import { notesTests } from "./notes.mjs";
 
 let server;
@@ -12,7 +13,7 @@ before(async () => {
   server = await createServer({
     root: fileURLToPath(new URL("../../", import.meta.url)),
     cacheDir: "node_modules/.vite-a11y",
-    server: { host: "127.0.0.1", port: 0, hmr: false, ws: false, watch: null },
+    server: { host: "127.0.0.1", port: 0, strictPort: false, hmr: false, ws: false, watch: null },
   });
   await server.listen();
   base = `http://127.0.0.1:${server.httpServer.address().port}`;
@@ -140,6 +141,7 @@ for (const engine of [chromium, webkit]) {
 
     streamTests({ open, workspace, checkAccessibility, focused });
     notesTests({ open, workspace, checkAccessibility, engine });
+    canvasTests({ open, checkAccessibility });
 
     test("sidebar context menus have a name and respect the next focus target", async (t) => {
       const page = await open(t, "/", workspace);

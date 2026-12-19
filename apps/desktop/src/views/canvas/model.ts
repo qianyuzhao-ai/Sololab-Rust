@@ -1,5 +1,9 @@
+import type { Drawing } from "./drawing";
+
 export interface Point { x: number; y: number }
 export interface Size { width: number; height: number }
+export type Bounds = Point & Size;
+export type Corner = "nw" | "ne" | "sw" | "se";
 export interface Camera extends Point { zoom: number }
 export interface Connection {
   trigger: "click" | "submit" | "hash";
@@ -33,8 +37,9 @@ export interface Page extends Size {
 export interface Frame extends Page, Point { id: string }
 
 export const defaultPage: Page = { name: "", width: 390, height: 844, html: "" };
-const maxSize = 4096;
-const minSize = 100;
+export const maxSize = 4096;
+export const minSize = 100;
+export const maxSource = 524288;
 export const initialCamera: Camera = { x: 0, y: 0, zoom: 1 };
 
 export function zoomAt(view: Camera, point: Point, scale: number): Camera {
@@ -46,12 +51,35 @@ export function zoomAt(view: Camera, point: Point, scale: number): Camera {
   };
 }
 
-export function fit(frames: Frame[], size: Size): Camera {
-  if (!frames.length || !size.width || !size.height) return initialCamera;
-  const left = Math.min(...frames.map((f) => f.x));
-  const top = Math.min(...frames.map((f) => f.y));
-  const width = Math.max(...frames.map((f) => f.x + f.width)) - left;
-  const height = Math.max(...frames.map((f) => f.y + f.height)) - top;
+// Resize the viewport, keeping the opposite corner at its world position.
+// HTML uses integer CSS pixels even when the canvas is zoomed out.
+export function resizeFrame(frame: Frame, corner: Corner, delta: Point, proportional: boolean): Frame {
+  const left = corner.endsWith("w"), top = corner.startsWith("n");
+  let w = frame.width + delta.x * (left ? -1 : 1);
+  let h = frame.height + delta.y * (top ? -1 : 1);
+  if (proportional) {
+    const lower = minSize / Math.min(frame.width, frame.height);
+    const upper = maxSize / Math.max(frame.width, frame.height);
+    const scale = Math.min(upper, Math.max(lower, w / frame.width, h / frame.height));
+    w = frame.width * scale;
+    h = frame.height * scale;
+  }
+  const clamp = (n: number) => Math.max(minSize, Math.min(maxSize, Math.round(n)));
+  const width = clamp(w), height = clamp(h);
+  if (width === frame.width && height === frame.height) return frame;
+  return {
+    ...frame, width, height,
+    x: left ? frame.x + frame.width - width : frame.x,
+    y: top ? frame.y + frame.height - height : frame.y,
+  };
+}
+
+export function fit(items: Bounds[], size: Size): Camera {
+  if (!items.length || !size.width || !size.height) return initialCamera;
+  const left = Math.min(...items.map((f) => f.x));
+  const top = Math.min(...items.map((f) => f.y));
+  const width = Math.max(1, Math.max(...items.map((f) => f.x + f.width)) - left);
+  const height = Math.max(1, Math.max(...items.map((f) => f.y + f.height)) - top);
   const zoom = Math.max(0.02, Math.min(1, (size.width - 64) / width, (size.height - 132) / height));
   return {
     zoom,
@@ -60,12 +88,14 @@ export function fit(frames: Frame[], size: Size): Camera {
   };
 }
 
-export function appendPages(frames: Frame[], pages: Page[]): Frame[] {
-  let x = frames.length ? Math.max(...frames.map((f) => f.x + f.width)) + 80 : 0;
+export function appendPages(frames: Frame[], pages: Page[], drawings: Bounds[] = []): Frame[] {
+  const items = [...frames, ...drawings];
+  let x = items.length ? Math.max(...items.map((f) => f.x + f.width)) + 80 : 0;
+  const y = frames[0]?.y ?? (drawings.length ? Math.min(...drawings.map((d) => d.y)) : 0);
   const next = [...frames];
   for (const page of pages) {
     next.push({
-      ...page, id: crypto.randomUUID(), x, y: 0,
+      ...page, id: crypto.randomUUID(), x, y,
       name: page.name.trim() || `画板 ${next.length + 1}`,
     });
     x += page.width + 80;
@@ -73,10 +103,10 @@ export function appendPages(frames: Frame[], pages: Page[]): Frame[] {
   return next;
 }
 
-function shareState(frames: Frame[], source: Frame, state: Page) {
+function shareState(frames: Frame[], source: Frame, state: Page, drawings?: Bounds[]) {
   const shareId = source.shareId ?? crypto.randomUUID();
   const linked = frames.map((f) => f.id === source.id ? { ...source, shareId } : f);
-  return appendPages(linked, [{ ...state, shareId }]);
+  return appendPages(linked, [{ ...state, shareId }], drawings);
 }
 
 export function writeFrames(frames: Frame[]) {
@@ -85,24 +115,42 @@ export function writeFrames(frames: Frame[]) {
 
 export function readFrames(raw: string | null): Frame[] {
   if (raw === null) return [];
-  const doc = JSON.parse(raw);
-  if (doc?.version !== 1 || !Array.isArray(doc.frames) || !doc.frames.every((f: Frame) =>
+  return frameRecords(JSON.parse(raw));
+}
+
+export function frameRecords(doc: { version: number; frames: Frame[] }): Frame[] {
+  const frames = doc?.frames;
+  if (doc?.version !== 1 || !Array.isArray(frames) || !frames.every((f) =>
     f && typeof f.id === "string" && typeof f.name === "string" && typeof f.html === "string" &&
     (f.route === undefined || validRoute(f.route)) && (f.links === undefined || validLinks(f.links)) &&
     (f.shareId === undefined || typeof f.shareId === "string") &&
     (f.previewScripts === undefined || typeof f.previewScripts === "boolean") &&
     Number.isFinite(f.x) && Number.isFinite(f.y) &&
     [f.width, f.height].every((n) => Number.isInteger(n) && n >= minSize && n <= maxSize)
-  ) || new Set(doc.frames.map((f: Frame) => f.id)).size !== doc.frames.length) {
+  ) || new Set(frames.map((f) => f.id)).size !== frames.length) {
     throw new Error("无法读取画布数据");
   }
   // Old mixed documents can contain opaque component records. Keep them
   // out of the renderer, selection, prompts and MCP responses.
-  return doc.frames.filter((frame: object) => !Object.hasOwn(frame, "react"));
+  return frames.filter((frame) => !Object.hasOwn(frame, "react"));
 }
 
-export function chatPrompt(frame?: Frame) {
+export function chatPrompt(frame?: Frame, drawings: Drawing[] = []) {
   const format = "请用 SoloLab 画布工具 canvas_list 查看画板，调用 frame_create 并排创建新方案，保留原稿。使用单文件 HTML，包含 title、内嵌 CSS 和必要的原生 JS。首屏尽量直接写成可编辑的 HTML 和 CSS，JS 用于交互。不依赖外部资源，不写入项目文件。";
+  if (drawings.length) {
+    // Only an explicit draft insertion shares sketch contents with the chat.
+    const sketch = drawings.map((item) => {
+      const { kind, x, y, width, height, color, size } = item;
+      const geometry = { kind, x, y, width, height, color, size };
+      if (item.kind === "text") return { ...geometry, text: item.text };
+      if ("filled" in item) return { ...geometry, filled: item.filled, text: item.text };
+      const points = item.points.length <= 64 ? item.points
+        : Array.from({ length: 64 }, (_, i) => item.points[Math.round(i * (item.points.length - 1) / 63)]);
+      return { ...geometry, points };
+    });
+    const json = JSON.stringify(sketch, (_, value) => typeof value === "number" ? Math.round(value * 10) / 10 : value);
+    return `请根据我在画布上选中的草图制作可交互的 HTML 原型。${format}\n草图数据（x、y 为左上角，points 相对此位置，长笔迹已采样）：\n${json}\n补充需求：`;
+  }
   if (!frame) return `我要在 SoloLab 画布上比较页面原型。${format}\n设计需求：`;
   const fence = "`".repeat(Math.max(3, (frame.html.match(/`+/g) ?? []).reduce((n, s) => Math.max(n, s.length + 1), 0)));
   return `请修改画板「${frame.name}」(${frame.width} × ${frame.height})。${format}\n${fence}html\n${frame.html}\n${fence}\n修改需求：`;
@@ -162,6 +210,7 @@ type ToolContext = {
   sessionId?: string;
   workspaceId: string | null;
   frames: Frame[];
+  drawings?: Bounds[];
   selected?: Frame;
   busy: boolean;
   commit: (frames: Frame[], selection: string) => void;
@@ -182,7 +231,7 @@ function pageFromArgs(args: unknown, base?: Frame): Page {
   object(args, base ? updateKeys : pageKeys);
   const { name, html, width, height } = { ...(base ?? defaultPage), ...args };
   if (typeof name !== "string" || !name.trim() || name.length > 120 ||
-    typeof html !== "string" || html.length > 524288 || (!base && !("html" in args)) ||
+    typeof html !== "string" || html.length > maxSource || (!base && !("html" in args)) ||
     ![width, height].every((n) => Number.isInteger(n) && n >= minSize && n <= maxSize)) {
     throw new Error("Expected a named HTML page, at most 524288 characters, dimensions 100–4096");
   }
@@ -247,7 +296,7 @@ export class CanvasTools {
       if (!Array.isArray(args.pages) || !args.pages.length || args.pages.length > 8) throw new Error("Expected 1–8 pages");
       next = appendPages(frames, args.pages.map((page) => ({
         ...pageFromArgs(page), previewScripts: true,
-      })));
+      })), context.drawings);
       changed = next.slice(frames.length);
     } else {
       identifier(args.frameId);
@@ -281,10 +330,10 @@ export class CanvasTools {
       if (args.state === "share") {
         if (!("name" in args)) updated.name = (frame.name.slice(0, 117) + " 状态");
         if (!("links" in args)) updated.links = [];
-        next = shareState(frames, frame, updated);
+        next = shareState(frames, frame, updated, context.drawings);
         changed = [next[next.length - 1]];
       } else if (args.duplicate) {
-        next = appendPages(frames, [{ ...updated, shareId: undefined }]);
+        next = appendPages(frames, [{ ...updated, shareId: undefined }], context.drawings);
         changed = [next[next.length - 1]];
       } else {
         if (args.state === "fork") updated.shareId = undefined;

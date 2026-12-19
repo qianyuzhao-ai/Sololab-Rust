@@ -44,7 +44,7 @@ export function CanvasSwitcher({ projects, workspaceId, onProject, library, bloc
           }] : []),
         ]}>
         <Button variant="ghost" className="min-w-0 max-w-50 shrink" type="button" title={project?.rootPath ?? "无项目"} aria-label={`切换项目，当前为${project?.name ?? "无项目"}`}>
-          <FolderIcon /><span className="truncate">{project?.name ?? "无项目"}</span><ChevronDownIcon className="size-3" />
+          <FolderIcon /><span className="canvas-project-name truncate">{project?.name ?? "无项目"}</span><ChevronDownIcon className="size-3" />
         </Button>
       </ActionMenu>
       <span className="h-4 shrink-0 border-l border-line" />
@@ -61,7 +61,7 @@ export function CanvasSwitcher({ projects, workspaceId, onProject, library, bloc
           })),
         ]}>
         <Button variant="ghost" className="min-w-0 max-w-50 shrink" type="button" title={current.name} aria-label={`切换画布，当前为${current.name}`}>
-          <PanelsTopLeftIcon /><span className="truncate">{current.name}</span><ChevronDownIcon className="size-3" />
+          <PanelsTopLeftIcon className="canvas-board-icon" /><span className="truncate">{current.name}</span><ChevronDownIcon className="size-3" />
         </Button>
       </ActionMenu>
     </div>

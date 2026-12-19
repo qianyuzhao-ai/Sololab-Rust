@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
-import { readFrames, writeFrames, type Frame } from "./model";
+import { frameRecords, type Frame } from "./model";
+import { validateDrawings, type Drawing, type Scene } from "./drawing";
 
 export interface Board {
   id: string;
@@ -16,9 +17,16 @@ export function validateTokens(value: unknown): asserts value is Board["tokens"]
   }
 }
 
-type StoredBoard = { version: number; frames: object[] };
+type StoredBoard = { version: number; frames: Frame[]; drawings?: Drawing[] };
 type Project = { library: Library & { version: number }; boards: Record<string, StoredBoard> };
 type Snapshot = { revision: string | null; project: Project | null };
+
+function readScene(board: StoredBoard): Scene {
+  const frames = frameRecords(board);
+  const { drawings = [] } = board;
+  validateDrawings(drawings, board.frames);
+  return { frames, drawings };
+}
 
 function validateLibrary(data: Library) {
   if (!data.boards.some((b) => b.id === data.active) ||
@@ -49,9 +57,10 @@ export async function openCanvasStorage(workspaceId: string | null, onError: (me
       : JSON.parse(raw);
     validateLibrary(library);
     const boards = Object.fromEntries(library.boards.map(({ id }) => {
-      const raw = localStorage.getItem(key(id)) ?? writeFrames([]);
-      readFrames(raw);
-      return [id, JSON.parse(raw)];
+      const raw = localStorage.getItem(key(id));
+      const board = raw === null ? { version: 1, frames: [] } : JSON.parse(raw);
+      readScene(board);
+      return [id, board];
     }));
     project = { library: { ...library, version: 1 }, boards };
     if (workspaceId !== null && (raw !== null || localStorage.getItem(root) !== null)) {
@@ -63,7 +72,7 @@ export async function openCanvasStorage(workspaceId: string | null, onError: (me
     }
   }
   validateLibrary(project.library);
-  for (const { id } of project.library.boards) readFrames(JSON.stringify(project.boards[id]));
+  for (const { id } of project.library.boards) readScene(project.boards[id]);
 
   let data = project;
   let failure: string | undefined;
@@ -85,22 +94,23 @@ export async function openCanvasStorage(workspaceId: string | null, onError: (me
   return {
     get library() { return data.library; },
     get failed() { return !!failure; },
-    frames(id: string) { return readFrames(JSON.stringify(data.boards[id])); },
-    saveFrames(id: string, frames: Frame[]) {
+    scene(id: string) { return readScene(data.boards[id]); },
+    saveScene(id: string, { frames, drawings }: Scene) {
       // Round-trip old records without evaluating their code or repacking their assets.
       const previous = data.boards[id];
-      const saved: StoredBoard = JSON.parse(writeFrames(frames));
+      const board: StoredBoard = { ...previous, frames: [...frames] };
       previous.frames.forEach((record, index) => {
-        if (Object.hasOwn(record, "react")) saved.frames.splice(index, 0, record);
+        if (Object.hasOwn(record, "react")) board.frames.splice(index, 0, record);
       });
-      const board = saved.frames.length === frames.length ? saved : { ...previous, ...saved };
+      if (drawings.length) board.drawings = drawings;
+      else delete board.drawings;
       if (workspaceId === null) localStorage.setItem(key(id), JSON.stringify(board));
       enqueue({ ...data, boards: { ...data.boards, [id]: board } });
     },
     saveLibrary(library: Library) {
       validateLibrary(library);
       const boards = Object.fromEntries(library.boards.map(({ id }) => [
-        id, Object.hasOwn(data.boards, id) ? data.boards[id] : JSON.parse(writeFrames([])),
+        id, Object.hasOwn(data.boards, id) ? data.boards[id] : { version: 1, frames: [] },
       ]));
       if (workspaceId === null) {
         localStorage.setItem(index, JSON.stringify(library));

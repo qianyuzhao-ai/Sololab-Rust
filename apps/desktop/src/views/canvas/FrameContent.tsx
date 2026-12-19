@@ -109,8 +109,7 @@ export const FrameContent = memo(function FrameContent({ frame, observe, visible
           srcDoc={frozen ?? documentProps?.srcDoc}
           inert={!play} tabIndex={play ? 0 : -1}
           data-snapshot={!!frozen || undefined}
-          className={cn("block origin-top-left border-0", !play && "pointer-events-none", play && "canvas-enter-" + transition)}
-          style={{ width: frame.width, height: frame.height }}
+          className={cn("block size-full origin-top-left border-0", !play && "pointer-events-none", play && "canvas-enter-" + transition)}
         />
       )}
     </div>
