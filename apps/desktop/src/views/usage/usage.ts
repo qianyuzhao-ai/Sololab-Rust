@@ -49,7 +49,7 @@ export function percent(v: number) {
 }
 export const tone = (v: number) =>
   v > 50
-    ? "var(--color-status-success)"
+    ? "var(--color-content-secondary)"
     : v >= 20
       ? "var(--color-status-warning)"
       : "var(--color-status-error)";

@@ -384,7 +384,7 @@ export function UsageSettings() {
       </div>
     ) : (
       <div className="overflow-x-auto">
-        <table className="w-full border-collapse text-caption">
+        <table className="w-full border-collapse whitespace-nowrap text-caption">
           <thead>
             <tr className="usage-hairline-b bg-surface-panel text-meta font-medium text-content-tertiary">
               <th className="px-3.5 py-2 text-left font-medium">
@@ -408,8 +408,8 @@ export function UsageSettings() {
                 >
                   {pivotTab === "models" ? (
                     <Button variant="ghost" size="xs" onClick={() => setSortCol(col)}>
+                      <ArrowDown className={cn("size-3", sortCol !== col && "invisible")} aria-hidden="true" />
                       <span>{label}</span>
-                      {sortCol === col && <ArrowDown className="size-3" aria-hidden="true" />}
                     </Button>
                   ) : (
                     label
@@ -568,7 +568,6 @@ export function UsageSettings() {
 
   return (
     <div className="usage-console flex flex-col gap-4 pt-2 text-ui text-content-primary tabular-nums">
-      {/* Unified Command Bar */}
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-baseline gap-2.5">
           <h1 className="text-title text-balance text-content-primary">
@@ -580,26 +579,6 @@ export function UsageSettings() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {/* Multi-select CLI Filter Chips */}
-          <div
-            className="flex flex-wrap items-center gap-1"
-            role="group"
-            aria-label="多选 CLI 数据源"
-          >
-            {providers.map((p) => {
-              const on = enabled.has(p);
-              return (
-                <Chip key={p} size="sm" selected={on} onClick={() => toggleProvider(p)}>
-                  <CliBrandLogo provider={p} size={13} />
-                  <span>{names[p]}</span>
-                  <Check className={cn("size-3", !on && "invisible")} aria-hidden="true" />
-                </Chip>
-              );
-            })}
-          </div>
-
-          <span className="hidden h-4 w-px bg-line-subtle @3xl/prefs:block" aria-hidden="true" />
-
           <SegmentedControl
             label="统计周期"
             size="sm"
@@ -618,7 +597,7 @@ export function UsageSettings() {
             aria-label="刷新统计数据"
           >
             <RefreshCw
-              className={cn("size-3.5", pending.length > 0 && "animate-spin")}
+              className={cn("size-3.5", pending.length > 0 && "motion-safe:animate-spin")}
               strokeWidth={1.75}
               aria-hidden="true"
             />
@@ -626,6 +605,22 @@ export function UsageSettings() {
           </Button>
         </div>
       </header>
+      <div
+        className="flex flex-wrap items-center gap-1"
+        role="group"
+        aria-label="多选 CLI 数据源"
+      >
+        {providers.map((p) => {
+          const on = enabled.has(p);
+          return (
+            <Chip key={p} size="sm" selected={on} onClick={() => toggleProvider(p)}>
+              <CliBrandLogo provider={p} size={13} />
+              <span>{names[p]}</span>
+              <Check className={cn("size-3", !on && "invisible")} aria-hidden="true" />
+            </Chip>
+          );
+        })}
+      </div>
 
       {/* Inline Warnings Strip */}
       {scopedWarnings.length > 0 && (
@@ -658,7 +653,7 @@ export function UsageSettings() {
           </p>
           <Button disabled={pending.length > 0} onClick={refresh} className="mt-4">
             <RefreshCw
-              className={cn("size-3.5", pending.length > 0 && "animate-spin")}
+              className={cn("size-3.5", pending.length > 0 && "motion-safe:animate-spin")}
               aria-hidden="true"
             />
             <span>扫描本地日志</span>
@@ -667,116 +662,113 @@ export function UsageSettings() {
       ) : (
         <>
           {/* 5-Column KPI Ribbon */}
-          <section aria-label="核心 Token 指标" className="grid grid-cols-6 gap-2.5 @3xl/prefs:grid-cols-5">
-            <KpiTile
-              label="总消耗 Token"
-              value={compact(totals.total)}
-              sub={
-                totals.turns > 0
-                  ? `${formatInt(totals.turns)} 轮 · 均 ${compact(totals.avgTokensPerTurn)}`
-                  : `${formatInt(totals.calls)} 次调用`
-              }
-            />
-            <KpiTile
-              label="输入"
-              value={compact(totals.input)}
-              sub={
-                totals.total > 0
-                  ? `占比 ${percent(Math.min(100, (totals.input / totals.total) * 100))}`
-                  : "0%"
-              }
-            />
-            <KpiTile
-              label="缓存读取"
-              value={compact(totals.cacheRead)}
-              sub={
-                totals.cacheHitRate != null
-                  ? `命中率 ${percent(totals.cacheHitRate)}`
-                  : "无缓存记录"
-              }
-              highlight={totals.cacheRead != null && totals.cacheRead > 0}
-            />
-            <KpiTile
-              label="输出"
-              value={compact(totals.output)}
-              sub={
-                totals.reasoning != null
-                  ? `含推理 ${compact(totals.reasoning)}`
-                  : "无独立推理计数"
-              }
-            />
-            <KpiTile
-              label="调用 / 估算费用"
-              value={formatCostCell(totals.cost, totals.estimatedCost, totals.partialCost)}
-              sub={
-                totals.tools > 0
-                  ? `${formatInt(totals.calls)} 次 · ${formatInt(totals.tools)} 工具`
-                  : `${formatInt(totals.calls)} 次调用`
-              }
-            />
-          </section>
-
-          {/* Dual Sparkstrip: Velocity + Provider Share */}
-          <section
-            aria-label="趋势速览"
-            className="grid grid-cols-1 gap-2.5 @3xl/prefs:grid-cols-2"
-          >
-            <div className="usage-card flex flex-col justify-between gap-2 rounded-panel px-3.5 py-3">
-              <div className="flex items-center justify-between gap-2 text-meta text-content-tertiary">
-                <span className="font-medium text-content-primary">每日速率走势</span>
-                <span className="truncate">
-                  {activeSparkDay
-                    ? `${activeSparkDay.day} · ${compact(activeSparkDay.total)} Token · ${formatInt(activeSparkDay.calls)} 次`
-                    : `${formatShortDate(sparkDays[0]?.day ?? "")} – ${formatShortDate(sparkDays[sparkDays.length - 1]?.day ?? "")}`}
-                </span>
+          <section aria-label="核心 Token 指标" className="usage-card overflow-hidden rounded-panel">
+            <div className="usage-summary">
+              <div className="flex min-w-0 flex-col justify-between gap-3">
+                <div>
+                  <div className="text-caption font-medium text-content-secondary">Token 总消耗</div>
+                  <div className="mt-1 flex flex-wrap items-baseline gap-x-3">
+                    <strong className="text-metric">{compact(totals.total)}</strong>
+                    <span className="text-caption text-content-secondary">
+                      {totals.turns > 0
+                        ? `${formatInt(totals.turns)} 轮 · 平均每轮 ${compact(totals.avgTokensPerTurn)}`
+                        : `${formatInt(totals.calls)} 次调用`}
+                    </span>
+                  </div>
+                </div>
+                <div>
+                  <Sparkline
+                    aria-label="每日消耗柱状图"
+                    points={sparkDays.map((day) => ({
+                      id: day.day,
+                      value: day.total,
+                      label: `${day.day}，消耗 ${compact(day.total)} Token，${formatInt(day.calls)} 次`,
+                    }))}
+                    value={inspectedDay}
+                    onValueChange={setInspectedDay}
+                  />
+                  <div className="mt-2 flex justify-between gap-2 text-meta text-content-tertiary" aria-live="polite">
+                    {activeSparkDay ? (
+                      <span>{activeSparkDay.day} · {compact(activeSparkDay.total)} Token · {formatInt(activeSparkDay.calls)} 次</span>
+                    ) : (
+                      <>
+                        <span>{formatShortDate(sparkDays[0]?.day ?? "")}</span>
+                        <span>近 {sparkDays.length} 天趋势</span>
+                        <span>{formatShortDate(sparkDays[sparkDays.length - 1]?.day ?? "")}</span>
+                      </>
+                    )}
+                  </div>
+                </div>
               </div>
-              <Sparkline
-                aria-label="每日消耗柱状图"
-                points={sparkDays.map((day) => ({
-                  id: day.day,
-                  value: day.total,
-                  label: `${day.day}，消耗 ${compact(day.total)} Token，${formatInt(day.calls)} 次`,
-                }))}
-                value={inspectedDay}
-                onValueChange={setInspectedDay}
+              <div className="flex min-w-0 flex-col gap-4">
+                <h2 className="text-caption font-medium text-content-secondary">各 CLI 用量占比</h2>
+                <div className="flex flex-col gap-3">
+                  {providerSummary.map((row) => {
+                    const share = totals.total > 0 ? (row.total / totals.total) * 100 : 0;
+                    return (
+                      <div key={row.provider} className="flex items-center gap-2 text-caption">
+                        <span className="flex w-24 items-center gap-1.5 text-content-primary">
+                          <CliBrandLogo provider={row.provider} size={14} />
+                          {names[row.provider]}
+                        </span>
+                        <Progress
+                          size="sm"
+                          className="flex-1"
+                          aria-label={`${names[row.provider]} 份额`}
+                          value={share}
+                        />
+                        <span className="w-14 text-right font-medium text-content-primary">
+                          {compact(row.total)}
+                        </span>
+                        <span className="w-12 text-right text-content-tertiary">
+                          {percent(share)}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+            <div className="usage-metrics usage-hairline-t">
+              <KpiTile
+                label="输入"
+                value={compact(totals.input)}
+                sub={
+                  totals.total > 0
+                    ? `占比 ${percent(Math.min(100, (totals.input / totals.total) * 100))}`
+                    : "0%"
+                }
+              />
+              <KpiTile
+                label="缓存读取"
+                value={compact(totals.cacheRead)}
+                sub={
+                  totals.cacheHitRate != null
+                    ? `命中率 ${percent(totals.cacheHitRate)}`
+                    : "无缓存记录"
+                }
+              />
+              <KpiTile
+                label="输出"
+                value={compact(totals.output)}
+                sub={
+                  totals.reasoning != null
+                    ? `含推理 ${compact(totals.reasoning)}`
+                    : "无独立推理计数"
+                }
+              />
+              <KpiTile
+                label="估算费用"
+                value={formatCostCell(totals.cost, totals.estimatedCost, totals.partialCost)}
+                sub={
+                  totals.tools > 0
+                    ? `${formatInt(totals.calls)} 次 · ${formatInt(totals.tools)} 工具`
+                    : `${formatInt(totals.calls)} 次调用`
+                }
               />
             </div>
-
-            <div className="usage-card flex flex-col justify-between gap-2 rounded-panel px-3.5 py-3">
-              <div className="flex items-center justify-between text-meta">
-                <span className="font-medium text-content-primary">已选 CLI 份额</span>
-                <span className="text-content-tertiary">
-                  {enabled.size} / {providers.length} 已选
-                </span>
-              </div>
-              <div className="flex flex-col gap-1.5">
-                {providerSummary.map((row) => {
-                  const share = totals.total > 0 ? (row.total / totals.total) * 100 : 0;
-                  return (
-                    <div key={row.provider} className="flex items-center gap-2 text-meta">
-                      <span className="w-20 truncate text-content-secondary">
-                        {names[row.provider]}
-                      </span>
-                      <Progress
-                        size="sm"
-                        className="flex-1"
-                        aria-label={`${names[row.provider]} 份额`}
-                        value={share}
-                      />
-                      <span className="w-12 text-right font-medium text-content-primary">
-                        {compact(row.total)}
-                      </span>
-                      <span className="w-10 text-right text-content-tertiary">
-                        {percent(share)}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
           </section>
 
-          {/* Full-Width Multi-Dimension Pivot Table */}
           <section aria-label="多维透视表" className="usage-card overflow-hidden rounded-panel">
             <Tabs value={pivotTab} onValueChange={(value) => setPivotTab(value as PivotTab)}>
               <div className="usage-hairline-b flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5">
@@ -831,22 +823,15 @@ function KpiTile({
   label,
   value,
   sub,
-  highlight = false,
 }: {
   label: string;
   value: string;
   sub: string;
-  highlight?: boolean;
 }) {
   return (
-    <div className="usage-card col-span-2 min-w-0 rounded-panel px-3 py-2.5 nth-last-[-n+2]:col-span-3 @3xl/prefs:col-span-1 @3xl/prefs:nth-last-[-n+2]:col-span-1">
-      <div className="text-meta text-content-tertiary">{label}</div>
-      <div
-        className={cn(
-          "mt-1 text-lead tabular-nums",
-          highlight ? "text-status-success" : "text-content-primary",
-        )}
-      >
+    <div className="min-w-0">
+      <div className="text-caption text-content-secondary">{label}</div>
+      <div className="mt-1 truncate text-lead" title={value}>
         {value}
       </div>
       <div className="mt-1 truncate text-meta text-content-tertiary" title={sub}>
@@ -859,20 +844,18 @@ function KpiTile({
 function UsageSkeleton() {
   return (
     <div className="flex flex-col gap-4" aria-busy="true" aria-label="正在加载用量统计">
-      <div className="grid grid-cols-6 gap-2.5 @3xl/prefs:grid-cols-5">
-        {Array.from({ length: 5 }).map((_, i) => (
-          <div key={i} className="usage-card h-19 animate-pulse rounded-panel px-3 py-2.5">
-            <div className="h-2.5 w-14 rounded-tiny bg-surface-muted" />
-            <div className="mt-2.5 h-5 w-20 rounded-tiny bg-surface-muted" />
-            <div className="mt-2 h-2 w-24 rounded-tiny bg-surface-muted" />
-          </div>
-        ))}
+      <div className="usage-card rounded-panel motion-safe:animate-pulse">
+        <div className="usage-summary">
+          <div className="h-36 rounded-control bg-surface-faint" />
+          <div className="h-36 rounded-control bg-surface-faint" />
+        </div>
+        <div className="usage-metrics usage-hairline-t">
+          {Array.from({ length: 4 }, (_, i) => (
+            <div key={i} className="h-17 rounded-control bg-surface-faint" />
+          ))}
+        </div>
       </div>
-      <div className="grid grid-cols-1 gap-2.5 @3xl/prefs:grid-cols-2">
-        <div className="usage-card h-23.5 animate-pulse rounded-panel" />
-        <div className="usage-card h-23.5 animate-pulse rounded-panel" />
-      </div>
-      <div className="usage-card h-60 animate-pulse rounded-panel" />
+      <div className="usage-card h-60 motion-safe:animate-pulse rounded-panel" />
     </div>
   );
 }

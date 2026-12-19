@@ -160,20 +160,25 @@ html.usage-window,
   gap: var(--spacing-step-1);
 }
 
-.notch-overview-head {
+.notch-overview-head,
+.notch-overview-row {
   display: grid;
-  grid-template-columns: 112px 92px 1fr;
+  grid-template-columns: minmax(92px, 1fr) repeat(2, minmax(0, 1.12fr));
   align-items: center;
-  gap: var(--spacing-step-4);
-  padding: 0 var(--spacing-step-3) var(--spacing-step-1);
-  font-size: var(--text-micro);
-  color: var(--color-content-tertiary);
-  white-space: nowrap;
+  gap: var(--spacing-step-6);
+  width: 100%;
+  font-size: var(--text-caption);
+  text-align: right;
 }
 
-.notch-overview-head span:nth-child(2),
-.notch-overview-head span:nth-child(3) {
-  text-align: right;
+.notch-overview-head {
+  padding: 0 var(--spacing-step-10);
+  font-size: var(--text-meta);
+  color: var(--color-content-secondary);
+}
+
+.notch-overview-head span:first-child {
+  text-align: left;
 }
 
 .notch-overview-rows {
@@ -181,254 +186,182 @@ html.usage-window,
   min-height: 0;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
   gap: var(--spacing-step-1);
   overflow-y: auto;
-  scrollbar-width: none;
-}
-
-.notch-overview-rows::-webkit-scrollbar {
-  display: none;
-}
-
-.notch-overview-row {
-  display: grid;
-  grid-template-columns: 112px 92px 1fr;
-  align-items: center;
-  gap: var(--spacing-step-4);
-  width: 100%;
-  min-width: 0;
-  color: var(--color-content-primary);
+  padding: 4px;
+  scrollbar-width: thin;
 }
 
 .notch-overview-name {
   display: flex;
   align-items: center;
   gap: var(--spacing-step-3);
-  font-size: var(--text-caption);
-  font-weight: 500;
-  white-space: nowrap;
+  color: var(--color-content-primary);
+}
+
+.notch-overview-name > span:last-child {
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.notch-overview-pair {
-  display: inline-flex;
-  align-items: baseline;
+.notch-quota {
+  display: flex;
+  align-items: center;
   justify-content: flex-end;
-  gap: 3px;
-  font-size: var(--text-caption);
+  gap: var(--spacing-step-3);
+  color: var(--color-content-primary);
+}
+
+.notch-quota > span:last-child {
+  min-width: 46px;
+}
+
+.notch-provider {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  gap: 10px;
+}
+
+.notch-provider-head,
+.notch-account,
+.notch-limit-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.notch-reset-count {
+  margin-left: auto;
+  font-size: var(--text-meta);
+  color: var(--color-content-secondary);
+}
+
+.notch-provider-head strong {
+  font-size: var(--text-lead);
   font-weight: 600;
 }
 
-.notch-overview-pair small {
-  color: var(--color-content-disabled);
+.notch-limits,
+.notch-models {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
 }
 
-.notch-overview-bar {
-  width: 100%;
-  text-align: right;
-}
-
-/* Single-CLI split: stacked quotas on left + 3D metallic account badge on right */
-.notch-provider-split {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 152px;
-  gap: var(--spacing-step-6);
-  height: 100%;
-  min-width: 0;
-}
-
-.notch-provider-stack {
+.notch-limits {
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
-  min-width: 0;
-  height: 100%;
-  padding: var(--spacing-step-1) 0;
-}
-
-.notch-limit-stack {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-step-6);
-}
-
-.notch-limit-row {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  min-width: 0;
+  gap: 10px;
+  justify-content: safe center;
 }
 
 .notch-limit-head {
-  display: flex;
   align-items: baseline;
-  gap: var(--spacing-step-3);
+  margin-bottom: 4px;
+  color: var(--color-content-secondary);
   font-size: var(--text-caption);
-  color: var(--color-content-primary);
 }
 
-.notch-limit-head span {
+.notch-limit-head strong {
+  color: var(--color-content-primary);
+  font-size: var(--text-heading);
   font-weight: 600;
-  white-space: nowrap;
 }
 
 .notch-limit-head small {
-  margin-right: auto;
-  font-size: var(--text-micro);
-  color: var(--color-content-tertiary);
+  margin-left: auto;
+  font-size: var(--text-caption);
+}
+
+.notch-limits[data-single="true"] .notch-limit-head {
+  margin-bottom: 10px;
+}
+
+.notch-limits[data-single="true"] strong {
+  font-size: var(--text-metric);
+  line-height: var(--text-metric--line-height);
+  letter-spacing: var(--text-metric--letter-spacing);
+}
+
+.notch-limits[data-single="true"] .quota-track {
+  height: 7px;
+}
+
+.notch-account {
+  border-top: var(--notch-hairline) solid var(--color-line-subtle);
+  padding: 10px 0 4px;
+  font-size: var(--text-caption);
+  color: var(--color-content-secondary);
+}
+
+.notch-account b {
+  margin-left: 4px;
+  color: var(--color-content-primary);
+  font-size: var(--text-ui);
+  font-weight: 600;
+}
+
+.notch-models {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 24px;
+  border-top: var(--notch-hairline) solid var(--color-line-subtle);
+  padding-top: 12px;
+}
+
+.notch-model:only-child {
+  grid-column: 1 / -1;
+}
+
+.notch-model h3 {
+  font-size: var(--text-ui);
+  font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.notch-limit-head strong {
-  font-size: var(--text-ui);
-  font-weight: 600;
-}
-
-.notch-token-strip {
+.notch-model-limit {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--spacing-step-3);
-  padding-top: var(--spacing-step-4);
-  border-top: var(--notch-hairline) solid var(--color-line-subtle);
-}
-
-.notch-token-strip small {
-  display: block;
-  font-size: var(--text-micro);
-  color: var(--color-content-tertiary);
-  white-space: nowrap;
-}
-
-.notch-token-strip b {
-  display: block;
-  margin-top: var(--spacing-step-1);
-  font-size: var(--text-ui);
-  font-weight: 600;
-  color: var(--color-content-primary);
-}
-
-.notch-agy-group {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-
-.notch-agy-group + .notch-agy-group {
-  padding-top: var(--spacing-step-4);
-  border-top: var(--notch-hairline) solid var(--color-line-subtle);
-}
-
-.notch-agy-title {
+  grid-template-columns: 1fr auto;
+  row-gap: 5px;
+  margin-top: 10px;
   font-size: var(--text-caption);
-  font-weight: 600;
-  color: var(--color-content-primary);
-}
-
-.notch-agy-rows {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-
-.notch-agy-row {
-  display: grid;
-  grid-template-columns: 38px 1fr 44px;
-  align-items: center;
-  gap: var(--spacing-step-4);
-}
-
-.notch-agy-period {
-  font-size: var(--text-meta);
   color: var(--color-content-secondary);
-  white-space: nowrap;
 }
 
-.notch-agy-row strong {
-  text-align: right;
-  font-size: var(--text-caption);
-  font-weight: 600;
+.notch-model-limit .quota-track {
+  grid-column: 1 / -1;
 }
 
-/* Single-CLI Account Badge Card */
-.notch-badge-card {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  padding: 10px 11px;
-  border-radius: var(--radius-card);
-  border: 1px solid color-mix(in srgb, var(--badge-metal) 22%, transparent);
-  background: linear-gradient(
-    color-mix(in srgb, var(--badge-metal) 10%, transparent),
-    var(--color-surface-faint)
-  );
-  min-width: 0;
+@media (max-width: 700px) {
+  .notch-overview-head,
+  .notch-overview-row {
+    gap: var(--spacing-step-3);
+  }
 }
 
-.account-card--gold,
 .sub-badge--gold {
   --badge-metal: var(--color-badge-gold);
 }
-.account-card--silver,
 .sub-badge--silver {
   --badge-metal: var(--color-badge-silver);
 }
-.account-card--bronze,
 .sub-badge--bronze {
   --badge-metal: var(--color-badge-bronze);
 }
 
-.notch-badge-top b {
-  display: block;
-  font-size: var(--text-meta);
-  font-weight: 600;
-  color: var(--color-content-secondary);
-}
-
-.account-plan {
-  display: block;
-  margin-top: var(--spacing-step-1);
-  font-size: var(--text-heading);
-  font-weight: 600;
-  line-height: 20px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--badge-metal);
-}
-
-.notch-badge-metric {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: auto;
-  margin-bottom: var(--spacing-step-4);
-  font-size: var(--text-meta);
-  color: var(--color-content-tertiary);
-}
-
-.notch-badge-metric b {
-  font-size: var(--text-caption);
-  font-weight: 600;
-  color: var(--color-content-primary);
-}
-
-/* Interactive 3D Metallic Subscription Badge */
 .sub-badge-stage {
   position: relative;
-  width: 100%;
-  height: 40px;
-  margin-top: auto;
+  width: fit-content;
+  min-width: 90px;
+  max-width: 56%;
+  height: 32px;
   perspective: 500px;
-  flex-shrink: 0;
-}
-
-.notch-badge-metric + .sub-badge-stage {
-  margin-top: 0;
 }
 
 .sub-badge {
@@ -494,7 +427,7 @@ html.usage-window,
     calc((var(--my, 50%) - 50%) * 0.25),
     0
   );
-  opacity: calc(0.75 + var(--sheen-alpha, 0) * 0.25);
+  opacity: calc(0.2 + var(--sheen-alpha, 0) * 0.5);
   background: linear-gradient(
     125deg,
     transparent 32%,
@@ -540,7 +473,7 @@ html.usage-window,
   align-items: center;
   justify-content: center;
   gap: 5px;
-  padding: 0 7px;
+  padding: 0 14px;
   max-width: 100%;
 }
 
@@ -564,7 +497,7 @@ html.usage-window,
 .sub-badge-label {
   font-size: var(--text-meta);
   font-weight: 700;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.02em;
   line-height: 14px;
   white-space: nowrap;
   overflow: hidden;
@@ -601,9 +534,10 @@ html.usage-window,
   margin-bottom: var(--spacing-step-3);
 }
 
+.notch-heat-caption,
 .notch-activity-stats small {
   display: block;
-  font-size: var(--text-micro);
+  font-size: var(--text-meta);
   color: var(--color-content-tertiary);
 }
 
@@ -619,11 +553,47 @@ html.usage-window,
   text-align: right;
 }
 
+.notch-week {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  flex: 1;
+  margin-top: 10px;
+  font-size: var(--text-meta);
+  color: var(--color-content-secondary);
+}
+
+.notch-week > div {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.notch-week-track {
+  display: flex;
+  align-items: end;
+  width: 56%;
+  flex: 1;
+  background: var(--color-line-subtle);
+  border-radius: var(--radius-tiny);
+}
+
+.notch-week-track > span {
+  width: 100%;
+  min-height: 2px;
+  border-radius: inherit;
+  background: var(--color-content-secondary);
+}
+
+.notch-week > div:last-child .notch-week-track > span {
+  background: var(--color-content-primary);
+}
+
 .notch-bars {
   display: flex;
   align-items: flex-end;
   gap: 2px;
-  height: 34px;
+  height: 28px;
   margin-bottom: var(--spacing-step-4);
 }
 
@@ -647,7 +617,41 @@ html.usage-window,
   background: var(--color-highlight);
 }
 
-/* Shared UsageSettings console styles (kept intact) */
+@media (prefers-reduced-motion: reduce) {
+  .quota-track > span {
+    transition: none;
+  }
+}
+
+/* Usage settings */
+.usage-summary,
+.usage-metrics {
+  display: grid;
+  gap: 24px;
+  padding: 20px;
+}
+
+.usage-metrics {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  row-gap: 16px;
+}
+
+@container prefs (min-width: 48rem) {
+  .usage-summary {
+    grid-template-columns: minmax(0, 1.35fr) minmax(280px, 1fr);
+    gap: 32px;
+  }
+
+  .usage-metrics {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .usage-metrics > div + div {
+    border-left: var(--usage-hairline) solid var(--color-line-subtle);
+    padding-left: 20px;
+  }
+}
+
 .usage-console {
   --usage-hairline: 1px;
 }
@@ -661,7 +665,6 @@ html.usage-window,
 .usage-card {
   border: var(--usage-hairline) solid var(--color-line-subtle);
   background: var(--color-surface-raised);
-  box-shadow: var(--shadow-control);
 }
 
 .usage-hairline-b {
