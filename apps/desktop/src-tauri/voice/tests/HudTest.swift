@@ -1,5 +1,6 @@
 // Run from src-tauri in a macOS desktop session:
-// swiftc macos/Theme*.swift macos/NotchChrome.swift voice/*.swift voice/tests/HudTest.swift -o /tmp/solo-hud && /tmp/solo-hud
+// d=$(mktemp -d) && cp voice/VoiceOrb.png "$d/"
+// swiftc macos/Theme*.swift macos/NotchChrome.swift voice/*.swift voice/tests/HudTest.swift -o "$d/solo-hud" && "$d/solo-hud"
 import AppKit
 
 @_cdecl("sololab_hide_usage_panel")
@@ -17,6 +18,11 @@ func sololabHideUsagePanelStub() {}
         let panel = app.windows.first { $0.contentView is NotchSurfaceView && $0.isVisible }!
         let frame = panel.frame
         let views = panel.contentView!.subviews.flatMap(\.subviews)
+        let orb = views.compactMap { $0 as? VoiceOrbView }.first!
+        let sphere = orb.layer!.sublayers!.first!
+        precondition(sphere.contents != nil && sphere.masksToBounds)
+        precondition(sphere.cornerRadius > 0 && sphere.cornerRadius * 2 == sphere.bounds.width)
+        precondition(sphere.contentsRect.width < 1 && sphere.contentsRect.midX == 0.5)
         let scroll = views.compactMap { $0 as? NSScrollView }.first!
         let body = scroll.documentView as! NSTextView
         func button(_ title: String) -> NSButton {

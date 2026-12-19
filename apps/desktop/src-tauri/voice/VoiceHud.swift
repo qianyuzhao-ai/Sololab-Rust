@@ -33,122 +33,18 @@ enum OrbMood: Equatable {
     case warning
 }
 
-// MARK: - Pre-baked Soft Internal Silk Sprites
+// MARK: - Voice orb
 
-private func makeRadialGlowImage(r: CGFloat, g: CGFloat, b: CGFloat, alpha: CGFloat = 1.0, size: Int = 128) -> CGImage? {
-    let colorSpace = CGColorSpaceCreateDeviceRGB()
-    guard let ctx = CGContext(
-        data: nil,
-        width: size,
-        height: size,
-        bitsPerComponent: 8,
-        bytesPerRow: size * 4,
-        space: colorSpace,
-        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-    ) else { return nil }
-
-    let colors: [CGColor] = [
-        CGColor(colorSpace: colorSpace, components: [r, g, b, alpha])!,
-        CGColor(colorSpace: colorSpace, components: [r, g, b, alpha * 0.50])!,
-        CGColor(colorSpace: colorSpace, components: [r, g, b, alpha * 0.12])!,
-        CGColor(colorSpace: colorSpace, components: [r, g, b, 0.0])!,
-    ]
-    let locations: [CGFloat] = [0.0, 0.34, 0.68, 1.0]
-    guard let gradient = CGGradient(colorsSpace: colorSpace, colors: colors as CFArray, locations: locations) else {
-        return nil
-    }
-    let center = CGPoint(x: CGFloat(size) / 2.0, y: CGFloat(size) / 2.0)
-    ctx.drawRadialGradient(
-        gradient,
-        startCenter: center,
-        startRadius: 0,
-        endCenter: center,
-        endRadius: CGFloat(size) / 2.0,
-        options: .drawsAfterEndLocation
-    )
-    return ctx.makeImage()
-}
-
-private func makeGlassDomeImage(size: Int = 384) -> CGImage? {
-    let colorSpace = CGColorSpaceCreateDeviceRGB()
-    guard let ctx = CGContext(
-        data: nil,
-        width: size,
-        height: size,
-        bitsPerComponent: 8,
-        bytesPerRow: size * 4,
-        space: colorSpace,
-        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-    ) else { return nil }
-
-    let s = CGFloat(size)
-    // Bake the edge refraction and reflected light once, independently of
-    // the moving color underneath. Coordinates are normalized to the sphere.
-    ctx.scaleBy(x: s, y: s)
-    let center = CGPoint(x: 0.5, y: 0.5)
-    func light(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ a: CGFloat) -> CGColor {
-        CGColor(colorSpace: colorSpace, components: [r, g, b, a])!
-    }
-    let clear = light(1, 1, 1, 0)
-    let edge = [clear, light(0, 0, 0.07, 0.30), light(0.56, 0.76, 1, 0.14),
-                light(0.20, 0.30, 0.46, 0.06), light(0.83, 0.92, 1, 0.62)]
-    if let gradient = CGGradient(colorsSpace: colorSpace, colors: edge as CFArray,
-                                 locations: [0, 0.62, 0.89, 0.96, 1]) {
-        ctx.drawRadialGradient(gradient, startCenter: center, startRadius: 0,
-                               endCenter: center, endRadius: 0.5, options: [])
-    }
-    func reflection(_ from: CGPoint, _ to: CGPoint, _ color: CGColor) {
-        ctx.saveGState()
-        ctx.clip()
-        if let gradient = CGGradient(colorsSpace: colorSpace, colors: [color, clear] as CFArray, locations: [0, 1]) {
-            ctx.drawLinearGradient(gradient, start: from, end: to, options: .drawsBeforeStartLocation)
-        }
-        ctx.restoreGState()
-    }
-    ctx.move(to: CGPoint(x: 0.06, y: 0.60))
-    ctx.addCurve(to: CGPoint(x: 0.91, y: 0.69), control1: CGPoint(x: 0.14, y: 1.05),
-                 control2: CGPoint(x: 0.72, y: 1.10))
-    ctx.addQuadCurve(to: CGPoint(x: 0.06, y: 0.60), control: CGPoint(x: 0.45, y: 0.38))
-    reflection(CGPoint(x: 0.30, y: 0.96), CGPoint(x: 0.39, y: 0.71), light(0.93, 0.97, 1, 0.81))
-    ctx.addEllipse(in: CGRect(x: 0.035, y: 0.035, width: 0.93, height: 0.93))
-    reflection(CGPoint(x: 0.62, y: 0.035), CGPoint(x: 0.56, y: 0.24), light(0.54, 0.79, 1, 0.56))
-    ctx.setLineCap(.round)
-    for (angle, length, thickness, opacity) in [(1.95, 0.41, 0.012, 0.85), (2.43, 0.06, 0.014, 0.76),
-                                                 (4.67, 0.58, 0.008, 0.60)] {
-        ctx.setLineWidth(thickness)
-        ctx.setStrokeColor(light(0.94, 0.98, 1, opacity))
-        ctx.addArc(center: center, radius: 0.466, startAngle: angle, endAngle: angle + length, clockwise: false)
-        ctx.strokePath()
-    }
-
-    return ctx.makeImage()
-}
-
-// MARK: - Restrained Glass Siri Orb (Pure Physical Scale Breathing, ProMotion 120Hz)
-
-private final class SiriOrbView: NSView {
+final class VoiceOrbView: NSView {
     private let sphereLayer = CALayer()
-    private let baseGradient = CAGradientLayer()
-    private let blobLayers: [CALayer] = (0..<4).map { _ in CALayer() }
-    private let glassOverlay = CALayer()
-    private let rimLayer = CAShapeLayer()
     private let orbitLayer = CALayer()
     private let orbitPrimaryArc = CAShapeLayer()
     private let orbitSecondaryArc = CAShapeLayer()
     private let glyphLayer = CAShapeLayer()
 
-    private let spriteCyan = makeRadialGlowImage(r: 0.09, g: 0.73, b: 0.86, alpha: 0.88)
-    private let spriteViolet = makeRadialGlowImage(r: 0.50, g: 0.29, b: 0.91, alpha: 0.90)
-    private let spriteMagenta = makeRadialGlowImage(r: 0.87, g: 0.31, b: 0.60, alpha: 0.80)
-    private let spriteMint = makeRadialGlowImage(r: 0.36, g: 0.84, b: 0.55, alpha: 0.90)
-    private let spriteRuby = makeRadialGlowImage(r: 0.88, g: 0.28, b: 0.39, alpha: 0.90)
-    private let spriteAmber = makeRadialGlowImage(r: 0.90, g: 0.66, b: 0.29, alpha: 0.90)
-    private let glassDomeImage = makeGlassDomeImage()
-
     private var mood: OrbMood = .waking
     private var targetLevel: CGFloat = 0
     private var smoothLevel: CGFloat = 0
-    private var phase: CGFloat = 0
     private var breathPhase: CGFloat = 0
     private var orbitAngle: CGFloat = 0
     private var lastTick: CFTimeInterval = 0
@@ -170,26 +66,17 @@ private final class SiriOrbView: NSView {
         guard let root = layer else { return }
 
         sphereLayer.masksToBounds = true
-        sphereLayer.shadowColor = NSColor.black.cgColor
-        sphereLayer.shadowOffset = CGSize(width: 0, height: -2)
-        sphereLayer.shadowRadius = 5
-        sphereLayer.shadowOpacity = 0.42
-        root.addSublayer(sphereLayer)
-
-        baseGradient.type = .radial
-        baseGradient.startPoint = CGPoint(x: 0.5, y: 0.5)
-        baseGradient.endPoint = CGPoint(x: 1.0, y: 1.0)
-        sphereLayer.addSublayer(baseGradient)
-
-        for blob in blobLayers {
-            blob.contentsGravity = .resizeAspect
-            blob.compositingFilter = "screenBlendMode"
-            sphereLayer.addSublayer(blob)
+        // The 512 px icon contains a 330 px glass sphere on a square tile.
+        // Inset one pixel inside the rim to exclude the tile from sampling.
+        let inset: CGFloat = 92 / 512
+        sphereLayer.contentsRect = CGRect(x: inset, y: inset, width: 1 - 2 * inset, height: 1 - 2 * inset)
+        sphereLayer.minificationFilter = .trilinear
+        sphereLayer.backgroundColor = SoloLabTheme.dark.bgRaised.cgColor
+        if let url = Bundle.main.url(forResource: "VoiceOrb", withExtension: "png"),
+           let image = NSImage(contentsOf: url) {
+            sphereLayer.contents = image.cgImage(forProposedRect: nil, context: nil, hints: nil)
         }
-
-        glassOverlay.contents = glassDomeImage
-        glassOverlay.contentsGravity = .resizeAspect
-        sphereLayer.addSublayer(glassOverlay)
+        root.addSublayer(sphereLayer)
 
         glyphLayer.fillColor = NSColor.clear.cgColor
         glyphLayer.strokeColor = NSColor.white.cgColor
@@ -197,11 +84,6 @@ private final class SiriOrbView: NSView {
         glyphLayer.lineJoin = .round
         glyphLayer.isHidden = true
         sphereLayer.addSublayer(glyphLayer)
-
-        rimLayer.fillColor = NSColor.clear.cgColor
-        rimLayer.strokeColor = NSColor.white.withAlphaComponent(0.38).cgColor
-        rimLayer.lineWidth = 0.75
-        sphereLayer.addSublayer(rimLayer)
 
         orbitPrimaryArc.fillColor = NSColor.clear.cgColor
         orbitPrimaryArc.strokeColor = NSColor.white.withAlphaComponent(0.88).cgColor
@@ -231,12 +113,6 @@ private final class SiriOrbView: NSView {
         sphereLayer.transform = CATransform3DIdentity
         sphereLayer.frame = sphereFrame
         sphereLayer.cornerRadius = s / 2
-        baseGradient.frame = sphereLayer.bounds
-        glassOverlay.frame = sphereLayer.bounds
-
-        let inset = rimLayer.lineWidth / 2
-        rimLayer.frame = sphereLayer.bounds
-        rimLayer.path = CGPath(ellipseIn: sphereLayer.bounds.insetBy(dx: inset, dy: inset), transform: nil)
 
         let orbitSize = s + 6
         orbitLayer.frame = CGRect(
@@ -258,7 +134,7 @@ private final class SiriOrbView: NSView {
         orbitSecondaryArc.path = arc2
 
         updateGlyphPath(size: s)
-        layoutBlobs(size: s)
+        updateMotion()
 
         CATransaction.commit()
     }
@@ -277,62 +153,15 @@ private final class SiriOrbView: NSView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
 
-        switch next {
-        case .waking, .listening, .speaking:
-            baseGradient.colors = [
-                NSColor(calibratedRed: 0.10, green: 0.12, blue: 0.23, alpha: 0.94).cgColor,
-                NSColor(calibratedRed: 0.03, green: 0.04, blue: 0.08, alpha: 0.98).cgColor,
-            ]
-            setBlobSprites(
-                [spriteCyan, spriteViolet, spriteMagenta, spriteCyan],
-                opacities: next == .waking ? [0.60, 0.56, 0.42, 0.26] : [0.86, 0.88, 0.78, 0.42]
-            )
-            orbitLayer.isHidden = true
-            glyphLayer.isHidden = true
-        case .transcribing:
-            baseGradient.colors = [
-                NSColor(calibratedRed: 0.09, green: 0.13, blue: 0.24, alpha: 0.94).cgColor,
-                NSColor(calibratedRed: 0.04, green: 0.05, blue: 0.11, alpha: 0.98).cgColor,
-            ]
-            setBlobSprites([spriteCyan, spriteViolet, spriteCyan, spriteViolet], opacities: [0.84, 0.78, 0.55, 0.36])
-            orbitLayer.isHidden = false
-            glyphLayer.isHidden = true
-        case .copied:
-            baseGradient.colors = [
-                NSColor(calibratedRed: 0.08, green: 0.22, blue: 0.14, alpha: 0.96).cgColor,
-                NSColor(calibratedRed: 0.03, green: 0.10, blue: 0.06, alpha: 0.98).cgColor,
-            ]
-            setBlobSprites([spriteMint, spriteCyan, spriteMint, spriteMint], opacities: [0.78, 0.34, 0.45, 0.22])
-            orbitLayer.isHidden = true
-            glyphLayer.isHidden = true
-        case .error:
-            baseGradient.colors = [
-                NSColor(calibratedRed: 0.29, green: 0.07, blue: 0.12, alpha: 0.96).cgColor,
-                NSColor(calibratedRed: 0.12, green: 0.02, blue: 0.05, alpha: 0.98).cgColor,
-            ]
-            setBlobSprites([spriteRuby, spriteMagenta, spriteRuby, spriteRuby], opacities: [0.85, 0.52, 0.45, 0.25])
-            orbitLayer.isHidden = true
-            glyphLayer.isHidden = false
-            updateGlyphPath(size: min(bounds.width, bounds.height))
-        case .warning:
-            baseGradient.colors = [
-                NSColor(calibratedRed: 0.29, green: 0.16, blue: 0.03, alpha: 0.96).cgColor,
-                NSColor(calibratedRed: 0.12, green: 0.06, blue: 0.02, alpha: 0.98).cgColor,
-            ]
-            setBlobSprites([spriteAmber, spriteAmber, spriteAmber, spriteAmber], opacities: [0.85, 0.58, 0.42, 0.24])
-            orbitLayer.isHidden = true
-            glyphLayer.isHidden = false
+        updateMotion()
+        orbitLayer.isHidden = next != .transcribing
+        glyphLayer.isHidden = next != .error && next != .warning
+        if !glyphLayer.isHidden {
+            let tint = next == .error ? SoloLabTheme.dark.statusError : SoloLabTheme.dark.statusWarning
+            glyphLayer.backgroundColor = tint.blended(withFraction: 0.65, of: .black)?.withAlphaComponent(0.8).cgColor
             updateGlyphPath(size: min(bounds.width, bounds.height))
         }
-
         CATransaction.commit()
-    }
-
-    private func setBlobSprites(_ sprites: [CGImage?], opacities: [Float]) {
-        for i in 0..<blobLayers.count {
-            blobLayers[i].contents = sprites[i]
-            blobLayers[i].opacity = opacities[i]
-        }
     }
 
     private func updateGlyphPath(size s: CGFloat) {
@@ -362,37 +191,8 @@ private final class SiriOrbView: NSView {
         glyphLayer.path = p
     }
 
-    private func layoutBlobs(size s: CGFloat) {
-        guard s > 0 else { return }
+    private func updateMotion() {
         let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        let energy: CGFloat
-        switch mood {
-        case .waking: energy = 0.22
-        case .listening: energy = 0.36 + smoothLevel * 0.46
-        case .speaking: energy = 0.50 + smoothLevel * 0.58
-        case .transcribing: energy = 0.44
-        case .copied, .error, .warning: energy = 0.18
-        }
-
-        let center = CGPoint(x: s / 2, y: s / 2)
-        let configs: [(radiusRatio: CGFloat, orbitRatio: CGFloat, speed: CGFloat, offset: CGFloat)] = [
-            (0.86, 0.22, 1.00, 0.0),
-            (0.84, 0.20, -1.16, 2.05),
-            (0.78, 0.21, 0.88, 4.10),
-            (0.68, 0.16, -1.32, 1.15),
-        ]
-
-        for (i, cfg) in configs.enumerated() {
-            let blob = blobLayers[i]
-            let angle = phase * cfg.speed + cfg.offset
-            let orb = s * cfg.orbitRatio * (0.76 + energy * 0.32)
-            let bx = center.x + cos(angle) * orb
-            let by = center.y + sin(angle * 1.12 + cfg.offset) * orb
-            let d = s * cfg.radiusRatio * (0.90 + energy * 0.20)
-            blob.bounds = CGRect(x: 0, y: 0, width: d, height: d)
-            blob.position = CGPoint(x: bx, y: by)
-        }
-
         // Pure physical scale breathing (no outer neon glow)
         let breathScale: CGFloat
         if reduced {
@@ -425,7 +225,7 @@ private final class SiriOrbView: NSView {
         lastTick = CACurrentMediaTime()
 
         if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            layoutBlobs(size: min(bounds.width, bounds.height))
+            updateMotion()
             return
         }
 
@@ -470,29 +270,17 @@ private final class SiriOrbView: NSView {
         let dt = CGFloat(min(max(now - lastTick, 0.001), 0.05))
         lastTick = now
 
+        if mood == .copied || mood == .warning || mood == .error { return }
         let rate: CGFloat = targetLevel > smoothLevel ? 18.0 : 6.5
         smoothLevel += (targetLevel - smoothLevel) * (1.0 - exp(-dt * rate))
 
-        let angularSpeed: CGFloat
         let breathSpeed: CGFloat
         switch mood {
-        case .waking:
-            angularSpeed = 1.15
-            breathSpeed = (.pi * 2) / 2.4
-        case .listening:
-            angularSpeed = 1.5 + smoothLevel * 2.4
-            breathSpeed = (.pi * 2) / 1.9
-        case .speaking:
-            angularSpeed = 2.1 + smoothLevel * 3.2
-            breathSpeed = (.pi * 2) / 1.2
-        case .transcribing:
-            angularSpeed = 2.4
-            breathSpeed = 0
-        case .copied, .error, .warning:
-            angularSpeed = 0.6
-            breathSpeed = 0
+        case .waking: breathSpeed = (.pi * 2) / 2.4
+        case .listening: breathSpeed = (.pi * 2) / 1.9
+        case .speaking: breathSpeed = (.pi * 2) / 1.2
+        case .transcribing, .copied, .error, .warning: breathSpeed = 0
         }
-        phase += dt * angularSpeed
         breathPhase += dt * breathSpeed
         if mood == .transcribing {
             orbitAngle += dt * 2.5
@@ -500,7 +288,7 @@ private final class SiriOrbView: NSView {
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        layoutBlobs(size: min(bounds.width, bounds.height))
+        updateMotion()
         CATransaction.commit()
     }
 }
@@ -563,7 +351,7 @@ final class VoiceHud {
     private let panel: NSPanel
     private let surface: NotchSurfaceView
     private let content = NSView()
-    private let orb = SiriOrbView(frame: .zero)
+    private let orb = VoiceOrbView(frame: .zero)
     private let heading = NSTextField(labelWithString: "")
     private let timerLabel = NSTextField(labelWithString: "00:00")
     private let scroll = NSScrollView()
