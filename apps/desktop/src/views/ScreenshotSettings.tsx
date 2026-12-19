@@ -10,7 +10,10 @@ import {
 import {
   binding,
   Button,
-  cn,
+  Chip,
+  Kbd,
+  SettingRow,
+  SettingsGroup,
   formatKeys,
   getKeys,
   Input,
@@ -186,73 +189,70 @@ export function ScreenshotSettings({ onOpenShortcuts }: ScreenshotSettingsProps)
     <div className="space-y-6">
       <form
         onSubmit={(e) => void handleSave(e)}
-        className="space-y-5 border-b border-oreo-border pb-6"
+        className="space-y-5 border-b border-line pb-6"
       >
         <div>
-          <p className="font-medium text-foreground">截图翻译视觉模型</p>
-          <p className="mt-1 text-xs leading-5 text-oreo-secondary">
+          <p className="font-medium text-content-primary">截图翻译视觉模型</p>
+          <p className="mt-1 text-caption leading-5 text-content-secondary">
             支持 OpenAI 兼容协议的多模态视觉模型，默认使用 DeepSeek Flash（
             <code className="font-mono">deepseek-flash</code>）。框选区域后点击工具栏左侧「译」按钮或按{" "}
-            <kbd>⌘ T</kbd> 即可识别并翻译。
+            <Kbd>⌘ T</Kbd> 即可识别并翻译。
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="mr-1 text-xs text-oreo-secondary">快速预设</span>
+          <span className="mr-1 text-caption text-content-secondary">快速预设</span>
           {MODEL_PRESETS.map((preset) => {
             const active =
               baseUrl.trim() === preset.baseUrl && model.trim() === preset.model;
             return (
-              <button
+              <Chip
                 key={preset.label}
-                type="button"
+                selected={active}
+                size="sm"
                 onClick={() => applyPreset(preset.baseUrl, preset.model)}
-                className={cn(
-                  "cursor-pointer rounded-md border px-2.5 py-1 text-xs transition-colors",
-                  active
-                    ? "border-foreground/40 bg-oreo-subtle font-medium text-foreground"
-                    : "border-oreo-border bg-oreo-surface text-oreo-secondary hover:bg-oreo-hover hover:text-foreground",
-                )}
               >
                 {preset.label}
-              </button>
+              </Chip>
             );
           })}
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-4 @lg/prefs:grid-cols-2">
           <label className="flex flex-col gap-1.5">
-            <span className="text-xs font-medium text-foreground">模型名称</span>
+            <span className="text-caption font-medium text-content-primary">模型名称</span>
             <Input
               value={model}
               onChange={(e) => setModel(e.target.value)}
               placeholder="deepseek-flash"
               spellCheck={false}
               autoComplete="off"
-              className="h-9 font-mono text-xs"
+              fieldSize="lg"
+              variant="code"
             />
           </label>
 
           <label className="flex flex-col gap-1.5">
-            <span className="text-xs font-medium text-foreground">API Base URL</span>
+            <span className="text-caption font-medium text-content-primary">API Base URL</span>
             <Input
               value={baseUrl}
               onChange={(e) => setBaseUrl(e.target.value)}
               placeholder="https://api.deepseek.com/v1"
               spellCheck={false}
               autoComplete="off"
-              className="h-9 font-mono text-xs"
+              fieldSize="lg"
+              variant="code"
             />
           </label>
         </div>
 
         <div className="flex flex-col gap-1.5">
           <div className="flex items-center justify-between gap-2">
-            <label htmlFor="screenshot-api-key" className="text-xs font-medium text-foreground">
+            <label htmlFor="screenshot-api-key" className="text-caption font-medium text-content-primary">
               API Key
             </label>
             {loaded?.hasApiKey && (
-              <span className="inline-flex items-center gap-1 text-xs text-oreo-secondary">
+              <span className="inline-flex items-center gap-1 text-caption text-content-secondary">
                 <KeyRound className="size-3" aria-hidden="true" />
                 已保存于 macOS 钥匙串（{loaded.apiKeyHint}）
               </span>
@@ -270,14 +270,15 @@ export function ScreenshotSettings({ onOpenShortcuts }: ScreenshotSettingsProps)
                   : "输入对应服务商的 API Key（仅存于本机钥匙串）"
               }
               autoComplete="off"
-              className="h-9 flex-1 font-mono text-xs"
+              fieldSize="lg"
+              variant="code"
+              className="flex-1"
             />
             {loaded?.hasApiKey && (
               <Button
                 type="button"
                 variant="outline"
-                size="sm"
-                className="h-9 shrink-0"
+                size="lg"
                 disabled={saving}
                 onClick={() => void handleClearKey()}
               >
@@ -289,29 +290,23 @@ export function ScreenshotSettings({ onOpenShortcuts }: ScreenshotSettingsProps)
         </div>
 
         <div className="flex flex-col gap-1.5">
-          <span className="text-xs font-medium text-foreground">默认目标语言</span>
+          <span className="text-caption font-medium text-content-primary">默认目标语言</span>
           <div className="flex flex-wrap gap-1.5">
             {TARGET_LANGUAGES.map((item) => {
               const selected = targetLang === item.value;
               return (
-                <button
+                <Chip
                   key={item.value}
-                  type="button"
-                  aria-pressed={selected}
+                  selected={selected}
+                  size="sm"
                   onClick={() => setTargetLang(item.value)}
-                  className={cn(
-                    "cursor-pointer rounded-md border px-3 py-1.5 text-xs transition-colors",
-                    selected
-                      ? "border-foreground bg-foreground text-background font-medium"
-                      : "border-oreo-border bg-oreo-surface text-oreo-secondary hover:bg-oreo-hover hover:text-foreground",
-                  )}
                 >
                   {item.label}
-                </button>
+                </Chip>
               );
             })}
           </div>
-          <p className="text-xs text-oreo-tertiary">
+          <p className="text-caption text-content-tertiary">
             「自动互译」会将非中文内容译为简体中文，中文内容译为英文；也可在翻译结果浮窗中随时切换。
           </p>
         </div>
@@ -336,7 +331,7 @@ export function ScreenshotSettings({ onOpenShortcuts }: ScreenshotSettingsProps)
             恢复默认
           </Button>
           {savedNotice && (
-            <span className="inline-flex items-center gap-1 text-xs text-foreground">
+            <span className="inline-flex items-center gap-1 text-caption text-content-primary">
               <Check className="size-3.5" aria-hidden="true" />
               {savedNotice}
             </span>
@@ -344,23 +339,18 @@ export function ScreenshotSettings({ onOpenShortcuts }: ScreenshotSettingsProps)
         </div>
 
         {error && (
-          <p role="alert" className="text-xs text-destructive">
+          <p role="alert" className="text-caption text-status-error">
             {error}
           </p>
         )}
       </form>
 
       <div className="space-y-4">
-        <div className="flex items-center justify-between gap-3">
-          <div>
-            <p className="font-medium text-foreground">
-              全局截屏快捷键　<kbd>{formatKeys(binding("screenshot", shortcutKeys))}</kbd>
-            </p>
-            <p className="mt-1 text-xs text-oreo-secondary">
-              可在任意应用中呼出截屏，支持窗口自动吸附、放大镜取色、标注、贴图与文字翻译。
-            </p>
-          </div>
-          <div className="flex shrink-0 items-center gap-2">
+        <SettingsGroup>
+          <SettingRow
+            label={<>全局截屏快捷键　<Kbd>{formatKeys(binding("screenshot", shortcutKeys))}</Kbd></>}
+            description="可在任意应用中呼出截屏，支持窗口自动吸附、放大镜取色、标注、贴图与文字翻译。"
+          >
             <Button variant="ghost" size="sm" onClick={() => void handleOpenPermissions()}>
               录屏权限设置
               <ExternalLink className="size-3.5" aria-hidden="true" />
@@ -369,10 +359,10 @@ export function ScreenshotSettings({ onOpenShortcuts }: ScreenshotSettingsProps)
               <Keyboard className="size-3.5" aria-hidden="true" />
               修改快捷键
             </Button>
-          </div>
-        </div>
+          </SettingRow>
+        </SettingsGroup>
 
-        <p className="text-xs leading-5 text-oreo-tertiary">
+        <p className="text-caption leading-5 text-content-tertiary">
           仅在您主动点击「译」按钮时，选中区域的截图才会发送至上述模型接口进行识别与翻译。SoloLab 不会保存您的截图内容，API Key 仅保存在本机 macOS 钥匙串中。
         </p>
       </div>

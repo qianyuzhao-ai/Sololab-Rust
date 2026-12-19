@@ -1,12 +1,14 @@
-import * as React from "react"
+import type { UiProps } from "../component-meta"
 import { cn } from "../lib/utils"
 
-function Card({ className, ...props }: React.ComponentProps<"div">) {
+function Card({ className, variant = "default", ...props }: UiProps<"div"> & { variant?: "default" | "flat" }) {
   return (
     <div
       data-slot="card"
+      data-variant={variant}
       className={cn(
-        "flex flex-col gap-4 rounded-oreo-card-sm border border-oreo-border-subtle bg-card py-4 text-card-foreground shadow-oreo-default",
+        "flex flex-col gap-4 rounded-card border border-line-subtle bg-surface-raised py-4 text-content-primary",
+        variant === "default" && "shadow-panel",
         className
       )}
       {...props}
@@ -14,7 +16,7 @@ function Card({ className, ...props }: React.ComponentProps<"div">) {
   )
 }
 
-function CardHeader({ className, ...props }: React.ComponentProps<"div">) {
+function CardHeader({ className, ...props }: UiProps<"div">) {
   return (
     <div
       data-slot="card-header"
@@ -27,27 +29,27 @@ function CardHeader({ className, ...props }: React.ComponentProps<"div">) {
   )
 }
 
-function CardTitle({ className, ...props }: React.ComponentProps<"div">) {
+function CardTitle({ className, ...props }: UiProps<"div">) {
   return (
     <div
       data-slot="card-title"
-      className={cn("leading-none font-semibold", className)}
+      className={cn("text-heading", className)}
       {...props}
     />
   )
 }
 
-function CardDescription({ className, ...props }: React.ComponentProps<"div">) {
+function CardDescription({ className, ...props }: UiProps<"div">) {
   return (
     <div
       data-slot="card-description"
-      className={cn("text-xs text-oreo-secondary", className)}
+      className={cn("text-caption text-balance text-content-secondary", className)}
       {...props}
     />
   )
 }
 
-function CardAction({ className, ...props }: React.ComponentProps<"div">) {
+function CardAction({ className, ...props }: UiProps<"div">) {
   return (
     <div
       data-slot="card-action"
@@ -60,21 +62,21 @@ function CardAction({ className, ...props }: React.ComponentProps<"div">) {
   )
 }
 
-function CardContent({ className, ...props }: React.ComponentProps<"div">) {
+function CardContent({ className, ...props }: UiProps<"div">) {
   return (
     <div
       data-slot="card-content"
-      className={cn("px-4", className)}
+      className={cn("flex min-w-0 flex-col gap-1.5 px-4 wrap-break-word", className)}
       {...props}
     />
   )
 }
 
-function CardFooter({ className, ...props }: React.ComponentProps<"div">) {
+function CardFooter({ className, ...props }: UiProps<"div">) {
   return (
     <div
       data-slot="card-footer"
-      className={cn("flex items-center px-4 [.border-t]:pt-4", className)}
+      className={cn("flex flex-wrap items-center justify-end gap-2 px-4 [.border-t]:pt-4", className)}
       {...props}
     />
   )

@@ -38,9 +38,15 @@ SoloLab 通过各 CLI 的 ACP 接口列出、恢复和继续会话。聊天内�
 - `crates/sololab-env`：macOS 登录环境变量补全、CLI 并发探测与隔离适配器安装器
 - `crates/sololab-storage`：工作区、自定义 Agent 与偏好设置原子持久化
 - `packages/shared-types`：跨宿主协议类型与 `HostBridge` 抽象接口
-- `packages/ui`：OKLCH 语义色彩令牌与核心会话/工具/权限/Diff UI 组件
+- `packages/ui`：浅深色主题、共享交互控件与核心会话/工具/权限/Diff UI 组件
 - `apps/desktop`：macOS 桌面工作台应用（Tauri v2 + React 19 + Vite + Tailwind v4）
 - `docs/architecture-plan.md`：详细架构设计与实施路线
+
+## 设计系统
+
+[DESIGN.md](DESIGN.md) 维护 SoloLab 的颜色、排版、间距、圆角、层级与动效。查看[组件说明](docs/components/README.md) 了解已有控件和校验流程。修改主题后运行 `pnpm ds:theme`，同步生成桌面端和 macOS 原生配色。运行 `pnpm ds:check` 检查代码和生成文件。
+
+运行 `pnpm dev:web` 后，打开[设计系统预览](http://localhost:1420/kitchen-sink) 查看实际控件、键盘状态与浅深色对比度。预览只在开发环境加载，切换外观和菜单样式不会写入应用偏好。
 
 ## 本地开发与构建
 

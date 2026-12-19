@@ -1,14 +1,15 @@
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   AlertTriangle,
   ArrowDown,
   Check,
   RefreshCw,
-  Search,
   SlidersHorizontal,
-  X,
 } from "lucide-react";
-import { CliBrandLogo, cn } from "@sololab/ui";
+import {
+  Button, Chip, CliBrandLogo, cn, Progress, SearchField, SegmentedControl, Sparkline,
+  Tabs, TabsContent, TabsList, TabsTrigger,
+} from "@sololab/ui";
 import type { UsageProvider as Provider } from "@sololab/shared-types";
 import {
   compact,
@@ -29,7 +30,8 @@ import {
 } from "./pricing";
 
 type TimeRange = "1d" | "7d" | "30d" | "90d" | "all";
-type PivotTab = "models" | "providers" | "days";
+const pivotTabs = ["models", "providers", "days"] as const;
+type PivotTab = (typeof pivotTabs)[number];
 type SortCol =
   | "input"
   | "cacheRead"
@@ -254,7 +256,6 @@ export function UsageSettings() {
   const [unitMode, setUnitMode] = useState<"count" | "share">("count");
   const [query, setQuery] = useState("");
   const [inspectedDay, setInspectedDay] = useState<string | null>(null);
-  const searchRef = useRef<HTMLInputElement>(null);
 
   const toggleProvider = (provider: Provider) => {
     setEnabled((prev) => {
@@ -293,11 +294,6 @@ export function UsageSettings() {
       range === "1d" ? 7 : range === "7d" ? 7 : range === "30d" ? 30 : 42;
     return buildDailySeries(providerRows, days(count, now));
   }, [providerRows, range, now]);
-
-  const maxSpark = useMemo(
-    () => Math.max(1, ...sparkDays.map((d) => d.total)),
-    [sparkDays],
-  );
 
   const activeSparkDay = useMemo(
     () =>
@@ -381,15 +377,204 @@ export function UsageSettings() {
     return `${prefix}${dollars(cost)}${suffix}`;
   };
 
+  const renderTable = () =>
+    scopedRows.length === 0 ? (
+      <div className="px-4 py-10 text-center text-caption text-content-secondary">
+        所选周期与 CLI 组合下暂无 Token 消耗记录。
+      </div>
+    ) : (
+      <div className="overflow-x-auto">
+        <table className="w-full border-collapse text-caption">
+          <thead>
+            <tr className="usage-hairline-b bg-surface-panel text-meta font-medium text-content-tertiary">
+              <th className="px-3.5 py-2 text-left font-medium">
+                {pivotTab === "models" ? "模型" : pivotTab === "providers" ? "CLI" : "日期"}
+              </th>
+              {(
+                [
+                  ["input", "输入"],
+                  ["cacheRead", "缓存读取"],
+                  ["output", "输出"],
+                  ["reasoning", "推理"],
+                  ["calls", "调用"],
+                  ["total", "合计"],
+                  ["cost", "估算费用"],
+                ] as const
+              ).map(([col, label]) => (
+                <th
+                  key={col}
+                  className="px-2.5 py-2 text-right font-medium"
+                  aria-sort={pivotTab === "models" && sortCol === col ? "descending" : undefined}
+                >
+                  {pivotTab === "models" ? (
+                    <Button variant="ghost" size="xs" onClick={() => setSortCol(col)}>
+                      <span>{label}</span>
+                      {sortCol === col && <ArrowDown className="size-3" aria-hidden="true" />}
+                    </Button>
+                  ) : (
+                    label
+                  )}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-line-subtle">
+            {pivotTab === "models" &&
+              (sortedModels.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={8}
+                    className="px-3.5 py-8 text-center text-content-secondary"
+                  >
+                    没有匹配「{query}」的模型记录。
+                  </td>
+                </tr>
+              ) : (
+                sortedModels.map((m) => (
+                  <tr key={m.key} className="hover:bg-hover">
+                    <td className="max-w-75 px-3.5 py-2">
+                      <div className="flex items-center gap-2">
+                        <CliBrandLogo provider={m.provider} size={13} />
+                        <span
+                          className="truncate font-mono text-caption font-medium text-content-primary"
+                          title={m.model}
+                        >
+                          {m.model}
+                        </span>
+                      </div>
+                    </td>
+                    <td className="px-2.5 py-2 text-right text-content-secondary">
+                      {formatMetricCell(m.input, m.total)}
+                    </td>
+                    <td className="px-2.5 py-2 text-right text-content-secondary">
+                      {formatMetricCell(m.cacheRead, m.total)}
+                    </td>
+                    <td className="px-2.5 py-2 text-right text-content-secondary">
+                      {formatMetricCell(m.output, m.total)}
+                    </td>
+                    <td className="px-2.5 py-2 text-right text-content-secondary">
+                      {formatMetricCell(m.reasoning, m.total)}
+                    </td>
+                    <td className="px-2.5 py-2 text-right text-content-secondary">
+                      {formatInt(m.calls)}
+                    </td>
+                    <td className="px-2.5 py-2 text-right font-semibold text-content-primary">
+                      {compact(m.total)}
+                    </td>
+                    <td
+                      className="px-2.5 py-2 text-right text-content-secondary"
+                      title={
+                        m.estimatedCost && m.rate
+                          ? formatRateHint(m.rate)
+                          : m.cost != null
+                            ? "来自 CLI 原生账单"
+                            : "暂未收录该模型公开单价"
+                      }
+                    >
+                      {formatCostCell(m.cost, m.estimatedCost, m.partialCost)}
+                    </td>
+                  </tr>
+                ))
+              ))}
+
+            {pivotTab === "providers" &&
+              providerSummary.map((row) => (
+                <tr key={row.provider} className="hover:bg-hover">
+                  <td className="px-3.5 py-2.5">
+                    <div className="flex items-center gap-2 font-medium text-content-primary">
+                      <CliBrandLogo provider={row.provider} size={14} />
+                      <span>{names[row.provider]}</span>
+                    </div>
+                  </td>
+                  <td className="px-2.5 py-2.5 text-right text-content-secondary">
+                    {formatMetricCell(row.input, row.total)}
+                  </td>
+                  <td className="px-2.5 py-2.5 text-right text-content-secondary">
+                    {formatMetricCell(row.cacheRead, row.total)}
+                  </td>
+                  <td className="px-2.5 py-2.5 text-right text-content-secondary">
+                    {formatMetricCell(row.output, row.total)}
+                  </td>
+                  <td className="px-2.5 py-2.5 text-right text-content-secondary">
+                    {formatMetricCell(row.reasoning, row.total)}
+                  </td>
+                  <td className="px-2.5 py-2.5 text-right text-content-secondary">
+                    {formatInt(row.calls)}
+                  </td>
+                  <td className="px-2.5 py-2.5 text-right font-semibold text-content-primary">
+                    {compact(row.total)}
+                  </td>
+                  <td className="px-2.5 py-2.5 text-right text-content-secondary">
+                    {formatCostCell(row.cost, row.estimatedCost, row.partialCost)}
+                  </td>
+                </tr>
+              ))}
+
+            {pivotTab === "days" &&
+              activeDaysList.map((d) => (
+                <tr key={d.day} className="hover:bg-hover">
+                  <td className="px-3.5 py-2 font-mono text-caption font-medium text-content-primary">
+                    {d.day}
+                  </td>
+                  <td className="px-2.5 py-2 text-right text-content-secondary">
+                    {formatMetricCell(d.input, d.total)}
+                  </td>
+                  <td className="px-2.5 py-2 text-right text-content-secondary">
+                    {formatMetricCell(d.cacheRead, d.total)}
+                  </td>
+                  <td className="px-2.5 py-2 text-right text-content-secondary">
+                    {formatMetricCell(d.output, d.total)}
+                  </td>
+                  <td className="px-2.5 py-2 text-right text-content-secondary">
+                    {formatMetricCell(d.reasoning, d.total)}
+                  </td>
+                  <td className="px-2.5 py-2 text-right text-content-secondary">
+                    {formatInt(d.calls)}
+                  </td>
+                  <td className="px-2.5 py-2 text-right font-semibold text-content-primary">
+                    {compact(d.total)}
+                  </td>
+                  <td className="px-2.5 py-2 text-right text-content-secondary">
+                    {formatCostCell(d.cost, d.estimatedCost, d.partialCost)}
+                  </td>
+                </tr>
+              ))}
+          </tbody>
+          <tfoot>
+            <tr className="usage-hairline-t bg-surface-panel font-semibold text-content-primary">
+              <td className="px-3.5 py-2.5">合计</td>
+              <td className="px-2.5 py-2.5 text-right">
+                {formatMetricCell(totals.input, totals.total)}
+              </td>
+              <td className="px-2.5 py-2.5 text-right">
+                {formatMetricCell(totals.cacheRead, totals.total)}
+              </td>
+              <td className="px-2.5 py-2.5 text-right">
+                {formatMetricCell(totals.output, totals.total)}
+              </td>
+              <td className="px-2.5 py-2.5 text-right">
+                {formatMetricCell(totals.reasoning, totals.total)}
+              </td>
+              <td className="px-2.5 py-2.5 text-right">{formatInt(totals.calls)}</td>
+              <td className="px-2.5 py-2.5 text-right">{compact(totals.total)}</td>
+              <td className="px-2.5 py-2.5 text-right">
+                {formatCostCell(totals.cost, totals.estimatedCost, totals.partialCost)}
+              </td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    );
+
   return (
-    <div className="usage-console flex flex-col gap-4 pt-2 text-[13px] text-foreground tabular-nums">
+    <div className="usage-console flex flex-col gap-4 pt-2 text-ui text-content-primary tabular-nums">
       {/* Unified Command Bar */}
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-baseline gap-2.5">
-          <h1 className="text-[22px] leading-[1.2] font-semibold tracking-[-0.015em] text-foreground [text-wrap:balance]">
+          <h1 className="text-title text-balance text-content-primary">
             用量统计
           </h1>
-          <span className="text-xs text-oreo-tertiary">
+          <span className="text-caption text-content-tertiary">
             {pending.length > 0 ? "正在同步…" : formatSyncTime(lastUpdated, now)}
           </span>
         </div>
@@ -404,62 +589,33 @@ export function UsageSettings() {
             {providers.map((p) => {
               const on = enabled.has(p);
               return (
-                <button
-                  key={p}
-                  type="button"
-                  aria-pressed={on}
-                  onClick={() => toggleProvider(p)}
-                  className={cn(
-                    "usage-pressable inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md border px-2 text-xs font-medium focus-visible:outline-2 focus-visible:outline-ring",
-                    on
-                      ? "border-foreground/30 bg-oreo-subtle text-foreground"
-                      : "border-oreo-border-subtle bg-transparent text-oreo-tertiary opacity-60 hover:opacity-100",
-                  )}
-                >
+                <Chip key={p} size="sm" selected={on} onClick={() => toggleProvider(p)}>
                   <CliBrandLogo provider={p} size={13} />
                   <span>{names[p]}</span>
-                  {on && <Check className="size-3 text-oreo-secondary" aria-hidden="true" />}
-                </button>
+                  <Check className={cn("size-3", !on && "invisible")} aria-hidden="true" />
+                </Chip>
               );
             })}
           </div>
 
-          <span className="hidden h-4 w-px bg-oreo-border-subtle sm:block" aria-hidden="true" />
+          <span className="hidden h-4 w-px bg-line-subtle @3xl/prefs:block" aria-hidden="true" />
 
-          {/* Period Switcher */}
-          <div
-            role="radiogroup"
-            aria-label="统计周期"
-            className="inline-flex rounded-lg bg-oreo-subtle p-0.5"
-          >
-            {TIME_RANGE_OPTIONS.map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                role="radio"
-                aria-checked={range === opt.id}
-                onClick={() => {
-                  setRange(opt.id);
-                  setInspectedDay(null);
-                }}
-                className={cn(
-                  "usage-pressable h-7 cursor-pointer rounded-[6px] px-2 text-xs font-medium focus-visible:outline-2 focus-visible:outline-ring",
-                  range === opt.id
-                    ? "bg-oreo-surface text-foreground shadow-xs"
-                    : "text-oreo-secondary hover:text-foreground",
-                )}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-
-          <button
-            type="button"
+          <SegmentedControl
+            label="统计周期"
+            size="sm"
+            value={range}
+            onValueChange={(id) => {
+              setRange(id);
+              setInspectedDay(null);
+            }}
+            options={TIME_RANGE_OPTIONS.map(({ id, label }) => [id, label] as const)}
+          />
+          <Button
+            variant="outline"
+            size="sm"
             disabled={pending.length > 0}
             onClick={refresh}
             aria-label="刷新统计数据"
-            className="usage-pressable inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-oreo-border bg-oreo-surface px-2.5 text-xs font-medium text-foreground hover:bg-oreo-hover disabled:cursor-default disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-ring"
           >
             <RefreshCw
               className={cn("size-3.5", pending.length > 0 && "animate-spin")}
@@ -467,7 +623,7 @@ export function UsageSettings() {
               aria-hidden="true"
             />
             <span>刷新</span>
-          </button>
+          </Button>
         </div>
       </header>
 
@@ -475,7 +631,7 @@ export function UsageSettings() {
       {scopedWarnings.length > 0 && (
         <div
           role="status"
-          className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border border-status-warning/30 bg-status-warning-subtle/60 px-3 py-2 text-[11.5px] text-oreo-secondary"
+          className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-panel border border-status-warning/30 bg-status-warning-subtle/60 px-3 py-2 text-caption text-content-secondary"
         >
           <AlertTriangle
             className="size-3.5 shrink-0 text-status-warning"
@@ -490,33 +646,28 @@ export function UsageSettings() {
       {isInitialLoading ? (
         <UsageSkeleton />
       ) : !hasAnyData ? (
-        <section className="usage-card flex min-h-[340px] flex-col items-center justify-center rounded-xl p-10 text-center">
+        <section className="usage-card flex min-h-85 flex-col items-center justify-center rounded-panel p-10 text-center">
           <SlidersHorizontal
-            className="mb-3 size-6 text-oreo-tertiary"
+            className="mb-3 size-6 text-content-tertiary"
             strokeWidth={1.75}
             aria-hidden="true"
           />
-          <h2 className="text-sm font-semibold text-foreground">暂无本地 Token 消耗记录</h2>
-          <p className="mt-1.5 max-w-[44ch] text-xs leading-[1.6] text-oreo-secondary [text-wrap:pretty]">
+          <h2 className="text-body font-semibold text-content-primary">暂无本地 Token 消耗记录</h2>
+          <p className="mt-1.5 max-w-sm text-caption leading-5 text-pretty text-content-secondary">
             SoloLab 会读取本机 Codex、Antigravity、Grok 与 Pi 的对话日志。完成任意一次会话后刷新，即可按模型、日期与 CLI 交叉统计。
           </p>
-          <button
-            type="button"
-            disabled={pending.length > 0}
-            onClick={refresh}
-            className="usage-pressable mt-4 inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-primary px-3.5 text-xs font-medium text-primary-foreground disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-ring"
-          >
+          <Button disabled={pending.length > 0} onClick={refresh} className="mt-4">
             <RefreshCw
               className={cn("size-3.5", pending.length > 0 && "animate-spin")}
               aria-hidden="true"
             />
             <span>扫描本地日志</span>
-          </button>
+          </Button>
         </section>
       ) : (
         <>
           {/* 5-Column KPI Ribbon */}
-          <section aria-label="核心 Token 指标" className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
+          <section aria-label="核心 Token 指标" className="grid grid-cols-6 gap-2.5 @3xl/prefs:grid-cols-5">
             <KpiTile
               label="总消耗 Token"
               value={compact(totals.total)}
@@ -568,54 +719,33 @@ export function UsageSettings() {
           {/* Dual Sparkstrip: Velocity + Provider Share */}
           <section
             aria-label="趋势速览"
-            className="grid grid-cols-1 gap-2.5 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]"
+            className="grid grid-cols-1 gap-2.5 @3xl/prefs:grid-cols-2"
           >
-            <div className="usage-card flex flex-col justify-between gap-2 rounded-xl px-3.5 py-3">
-              <div className="flex items-center justify-between gap-2 text-[11px] text-oreo-tertiary">
-                <span className="font-medium text-foreground">每日速率走势</span>
+            <div className="usage-card flex flex-col justify-between gap-2 rounded-panel px-3.5 py-3">
+              <div className="flex items-center justify-between gap-2 text-meta text-content-tertiary">
+                <span className="font-medium text-content-primary">每日速率走势</span>
                 <span className="truncate">
                   {activeSparkDay
                     ? `${activeSparkDay.day} · ${compact(activeSparkDay.total)} Token · ${formatInt(activeSparkDay.calls)} 次`
                     : `${formatShortDate(sparkDays[0]?.day ?? "")} – ${formatShortDate(sparkDays[sparkDays.length - 1]?.day ?? "")}`}
                 </span>
               </div>
-              <div className="flex h-11 items-end gap-[2px]" role="group" aria-label="每日消耗柱状图">
-                {sparkDays.map((d) => {
-                  const pct = d.total > 0 ? Math.max(8, (d.total / maxSpark) * 100) : 0;
-                  const active = activeSparkDay?.day === d.day;
-                  return (
-                    <button
-                      key={d.day}
-                      type="button"
-                      onClick={() =>
-                        setInspectedDay((cur) => (cur === d.day ? null : d.day))
-                      }
-                      aria-label={`${d.day}，消耗 ${compact(d.total)} Token`}
-                      aria-pressed={active}
-                      title={`${d.day} · ${compact(d.total)} Token`}
-                      className="group flex h-full min-w-0 flex-1 cursor-pointer items-end rounded-xs focus-visible:outline-2 focus-visible:outline-ring"
-                    >
-                      <span
-                        className={cn(
-                          "w-full rounded-t-[2px] transition-colors duration-150",
-                          d.total === 0
-                            ? "h-[1.5px] bg-oreo-border-subtle"
-                            : active
-                              ? "bg-foreground"
-                              : "bg-foreground/50 group-hover:bg-foreground/80",
-                        )}
-                        style={d.total > 0 ? { height: `${pct}%` } : undefined}
-                      />
-                    </button>
-                  );
-                })}
-              </div>
+              <Sparkline
+                aria-label="每日消耗柱状图"
+                points={sparkDays.map((day) => ({
+                  id: day.day,
+                  value: day.total,
+                  label: `${day.day}，消耗 ${compact(day.total)} Token，${formatInt(day.calls)} 次`,
+                }))}
+                value={inspectedDay}
+                onValueChange={setInspectedDay}
+              />
             </div>
 
-            <div className="usage-card flex flex-col justify-between gap-2 rounded-xl px-3.5 py-3">
-              <div className="flex items-center justify-between text-[11px]">
-                <span className="font-medium text-foreground">已选 CLI 份额</span>
-                <span className="text-oreo-tertiary">
+            <div className="usage-card flex flex-col justify-between gap-2 rounded-panel px-3.5 py-3">
+              <div className="flex items-center justify-between text-meta">
+                <span className="font-medium text-content-primary">已选 CLI 份额</span>
+                <span className="text-content-tertiary">
                   {enabled.size} / {providers.length} 已选
                 </span>
               </div>
@@ -623,22 +753,20 @@ export function UsageSettings() {
                 {providerSummary.map((row) => {
                   const share = totals.total > 0 ? (row.total / totals.total) * 100 : 0;
                   return (
-                    <div key={row.provider} className="flex items-center gap-2 text-[11px]">
-                      <span className="w-20 truncate text-oreo-secondary">
+                    <div key={row.provider} className="flex items-center gap-2 text-meta">
+                      <span className="w-20 truncate text-content-secondary">
                         {names[row.provider]}
                       </span>
-                      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-oreo-subtle">
-                        <div
-                          className="usage-bar-fill h-full w-full rounded-full bg-foreground/75"
-                          style={{
-                            transform: `scaleX(${row.total > 0 ? Math.max(0.02, share / 100) : 0})`,
-                          }}
-                        />
-                      </div>
-                      <span className="w-12 text-right font-medium text-foreground">
+                      <Progress
+                        size="sm"
+                        className="flex-1"
+                        aria-label={`${names[row.provider]} 份额`}
+                        value={share}
+                      />
+                      <span className="w-12 text-right font-medium text-content-primary">
                         {compact(row.total)}
                       </span>
-                      <span className="w-10 text-right text-oreo-tertiary">
+                      <span className="w-10 text-right text-content-tertiary">
                         {percent(share)}
                       </span>
                     </div>
@@ -649,293 +777,47 @@ export function UsageSettings() {
           </section>
 
           {/* Full-Width Multi-Dimension Pivot Table */}
-          <section aria-label="多维透视表" className="usage-card overflow-hidden rounded-xl">
-            <div className="usage-hairline-b flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5">
-              <div className="flex flex-wrap items-center gap-2">
-                <div role="tablist" aria-label="数据维度" className="inline-flex gap-1">
-                  {(
-                    [
-                      ["models", `按模型 (${sortedModels.length})`],
-                      ["providers", `按 CLI (${providerSummary.length})`],
-                      ["days", `按日期 (${activeDaysList.length})`],
-                    ] as const
-                  ).map(([id, label]) => (
-                    <button
-                      key={id}
-                      type="button"
-                      role="tab"
-                      aria-selected={pivotTab === id}
-                      onClick={() => setPivotTab(id)}
-                      className={cn(
-                        "usage-pressable h-7 cursor-pointer rounded-md px-2.5 text-xs font-medium focus-visible:outline-2 focus-visible:outline-ring",
-                        pivotTab === id
-                          ? "bg-oreo-subtle text-foreground"
-                          : "text-oreo-secondary hover:text-foreground",
-                      )}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-
-                {/* Display Mode: Count vs Row Share % */}
-                <div className="inline-flex rounded-md bg-oreo-subtle p-0.5 text-[11px]">
-                  <button
-                    type="button"
-                    aria-pressed={unitMode === "count"}
-                    onClick={() => setUnitMode("count")}
-                    className={cn(
-                      "usage-pressable h-6 cursor-pointer rounded-[4px] px-2 font-medium focus-visible:outline-2 focus-visible:outline-ring",
-                      unitMode === "count"
-                        ? "bg-oreo-surface text-foreground shadow-xs"
-                        : "text-oreo-secondary hover:text-foreground",
-                    )}
-                  >
-                    数值
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={unitMode === "share"}
-                    onClick={() => setUnitMode("share")}
-                    className={cn(
-                      "usage-pressable h-6 cursor-pointer rounded-[4px] px-2 font-medium focus-visible:outline-2 focus-visible:outline-ring",
-                      unitMode === "share"
-                        ? "bg-oreo-surface text-foreground shadow-xs"
-                        : "text-oreo-secondary hover:text-foreground",
-                    )}
-                  >
-                    行内占比 %
-                  </button>
-                </div>
-              </div>
-
-              {pivotTab === "models" && (
-                <div className="relative w-full sm:w-48">
-                  <Search
-                    className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-oreo-tertiary"
-                    aria-hidden="true"
+          <section aria-label="多维透视表" className="usage-card overflow-hidden rounded-panel">
+            <Tabs value={pivotTab} onValueChange={(value) => setPivotTab(value as PivotTab)}>
+              <div className="usage-hairline-b flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <TabsList aria-label="数据维度" size="sm">
+                    <TabsTrigger value="models">按模型 ({sortedModels.length})</TabsTrigger>
+                    <TabsTrigger value="providers">按 CLI ({providerSummary.length})</TabsTrigger>
+                    <TabsTrigger value="days">按日期 ({activeDaysList.length})</TabsTrigger>
+                  </TabsList>
+                  <SegmentedControl
+                    label="显示单位"
+                    size="sm"
+                    options={[["count", "数值"], ["share", "行内占比 %"]]}
+                    value={unitMode}
+                    onValueChange={setUnitMode}
                   />
-                  <input
-                    ref={searchRef}
-                    type="search"
+                </div>
+                {pivotTab === "models" && (
+                  <SearchField
+                    className="w-48"
+                    fieldSize="sm"
                     spellCheck={false}
                     autoComplete="off"
                     value={query}
-                    onChange={(e) => setQuery(e.target.value)}
+                    onValueChange={setQuery}
                     placeholder="过滤模型…"
                     aria-label="过滤模型"
-                    className="h-7 w-full rounded-md border border-oreo-border-subtle bg-oreo-elevated pl-8 pr-6 text-base text-foreground placeholder:text-oreo-placeholder focus-visible:outline-2 focus-visible:outline-ring md:text-xs"
+                    clearLabel="清空过滤"
                   />
-                  {query && (
-                    <button
-                      type="button"
-                      aria-label="清空过滤"
-                      onClick={() => {
-                        setQuery("");
-                        searchRef.current?.focus();
-                      }}
-                      className="absolute top-1/2 right-1 inline-flex size-5 -translate-y-1/2 cursor-pointer items-center justify-center rounded text-oreo-tertiary hover:text-foreground"
-                    >
-                      <X className="size-3" aria-hidden="true" />
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
-
-            {scopedRows.length === 0 ? (
-              <div className="px-4 py-10 text-center text-xs text-oreo-secondary">
-                所选周期与 CLI 组合下暂无 Token 消耗记录。
+                )}
               </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full border-collapse text-xs">
-                  <thead>
-                    <tr className="usage-hairline-b bg-oreo-elevated text-[11px] font-medium text-oreo-tertiary">
-                      <th className="px-3.5 py-2 text-left font-medium">
-                        {pivotTab === "models" ? "模型" : pivotTab === "providers" ? "CLI" : "日期"}
-                      </th>
-                      {(
-                        [
-                          ["input", "输入"],
-                          ["cacheRead", "缓存读取"],
-                          ["output", "输出"],
-                          ["reasoning", "推理"],
-                          ["calls", "调用"],
-                          ["total", "合计"],
-                          ["cost", "估算费用"],
-                        ] as const
-                      ).map(([col, label]) => (
-                        <th key={col} className="px-2.5 py-2 text-right font-medium">
-                          {pivotTab === "models" ? (
-                            <button
-                              type="button"
-                              onClick={() => setSortCol(col)}
-                              className={cn(
-                                "inline-flex cursor-pointer items-center gap-0.5 rounded-xs hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring",
-                                sortCol === col && "text-foreground",
-                              )}
-                            >
-                              <span>{label}</span>
-                              {sortCol === col && <ArrowDown className="size-3" aria-hidden="true" />}
-                            </button>
-                          ) : (
-                            label
-                          )}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-oreo-border-subtle">
-                    {pivotTab === "models" &&
-                      (sortedModels.length === 0 ? (
-                        <tr>
-                          <td
-                            colSpan={8}
-                            className="px-3.5 py-8 text-center text-oreo-secondary"
-                          >
-                            没有匹配「{query}」的模型记录。
-                          </td>
-                        </tr>
-                      ) : (
-                        sortedModels.map((m) => (
-                          <tr key={m.key} className="hover:bg-oreo-hover">
-                            <td className="max-w-[300px] px-3.5 py-2">
-                              <div className="flex items-center gap-2">
-                                <CliBrandLogo provider={m.provider} size={13} />
-                                <span
-                                  className="truncate font-mono text-[11.5px] font-medium text-foreground"
-                                  title={m.model}
-                                >
-                                  {m.model}
-                                </span>
-                              </div>
-                            </td>
-                            <td className="px-2.5 py-2 text-right text-oreo-secondary">
-                              {formatMetricCell(m.input, m.total)}
-                            </td>
-                            <td className="px-2.5 py-2 text-right text-oreo-secondary">
-                              {formatMetricCell(m.cacheRead, m.total)}
-                            </td>
-                            <td className="px-2.5 py-2 text-right text-oreo-secondary">
-                              {formatMetricCell(m.output, m.total)}
-                            </td>
-                            <td className="px-2.5 py-2 text-right text-oreo-secondary">
-                              {formatMetricCell(m.reasoning, m.total)}
-                            </td>
-                            <td className="px-2.5 py-2 text-right text-oreo-secondary">
-                              {formatInt(m.calls)}
-                            </td>
-                            <td className="px-2.5 py-2 text-right font-semibold text-foreground">
-                              {compact(m.total)}
-                            </td>
-                            <td
-                              className="px-2.5 py-2 text-right text-oreo-secondary"
-                              title={
-                                m.estimatedCost && m.rate
-                                  ? formatRateHint(m.rate)
-                                  : m.cost != null
-                                    ? "来自 CLI 原生账单"
-                                    : "暂未收录该模型公开单价"
-                              }
-                            >
-                              {formatCostCell(m.cost, m.estimatedCost, m.partialCost)}
-                            </td>
-                          </tr>
-                        ))
-                      ))}
 
-                    {pivotTab === "providers" &&
-                      providerSummary.map((row) => (
-                        <tr key={row.provider} className="hover:bg-oreo-hover">
-                          <td className="px-3.5 py-2.5">
-                            <div className="flex items-center gap-2 font-medium text-foreground">
-                              <CliBrandLogo provider={row.provider} size={14} />
-                              <span>{names[row.provider]}</span>
-                            </div>
-                          </td>
-                          <td className="px-2.5 py-2.5 text-right text-oreo-secondary">
-                            {formatMetricCell(row.input, row.total)}
-                          </td>
-                          <td className="px-2.5 py-2.5 text-right text-oreo-secondary">
-                            {formatMetricCell(row.cacheRead, row.total)}
-                          </td>
-                          <td className="px-2.5 py-2.5 text-right text-oreo-secondary">
-                            {formatMetricCell(row.output, row.total)}
-                          </td>
-                          <td className="px-2.5 py-2.5 text-right text-oreo-secondary">
-                            {formatMetricCell(row.reasoning, row.total)}
-                          </td>
-                          <td className="px-2.5 py-2.5 text-right text-oreo-secondary">
-                            {formatInt(row.calls)}
-                          </td>
-                          <td className="px-2.5 py-2.5 text-right font-semibold text-foreground">
-                            {compact(row.total)}
-                          </td>
-                          <td className="px-2.5 py-2.5 text-right text-oreo-secondary">
-                            {formatCostCell(row.cost, row.estimatedCost, row.partialCost)}
-                          </td>
-                        </tr>
-                      ))}
-
-                    {pivotTab === "days" &&
-                      activeDaysList.map((d) => (
-                        <tr key={d.day} className="hover:bg-oreo-hover">
-                          <td className="px-3.5 py-2 font-mono text-[11.5px] font-medium text-foreground">
-                            {d.day}
-                          </td>
-                          <td className="px-2.5 py-2 text-right text-oreo-secondary">
-                            {formatMetricCell(d.input, d.total)}
-                          </td>
-                          <td className="px-2.5 py-2 text-right text-oreo-secondary">
-                            {formatMetricCell(d.cacheRead, d.total)}
-                          </td>
-                          <td className="px-2.5 py-2 text-right text-oreo-secondary">
-                            {formatMetricCell(d.output, d.total)}
-                          </td>
-                          <td className="px-2.5 py-2 text-right text-oreo-secondary">
-                            {formatMetricCell(d.reasoning, d.total)}
-                          </td>
-                          <td className="px-2.5 py-2 text-right text-oreo-secondary">
-                            {formatInt(d.calls)}
-                          </td>
-                          <td className="px-2.5 py-2 text-right font-semibold text-foreground">
-                            {compact(d.total)}
-                          </td>
-                          <td className="px-2.5 py-2 text-right text-oreo-secondary">
-                            {formatCostCell(d.cost, d.estimatedCost, d.partialCost)}
-                          </td>
-                        </tr>
-                      ))}
-                  </tbody>
-                  <tfoot>
-                    <tr className="usage-hairline-t bg-oreo-elevated font-semibold text-foreground">
-                      <td className="px-3.5 py-2.5">合计</td>
-                      <td className="px-2.5 py-2.5 text-right">
-                        {formatMetricCell(totals.input, totals.total)}
-                      </td>
-                      <td className="px-2.5 py-2.5 text-right">
-                        {formatMetricCell(totals.cacheRead, totals.total)}
-                      </td>
-                      <td className="px-2.5 py-2.5 text-right">
-                        {formatMetricCell(totals.output, totals.total)}
-                      </td>
-                      <td className="px-2.5 py-2.5 text-right">
-                        {formatMetricCell(totals.reasoning, totals.total)}
-                      </td>
-                      <td className="px-2.5 py-2.5 text-right">{formatInt(totals.calls)}</td>
-                      <td className="px-2.5 py-2.5 text-right">{compact(totals.total)}</td>
-                      <td className="px-2.5 py-2.5 text-right">
-                        {formatCostCell(totals.cost, totals.estimatedCost, totals.partialCost)}
-                      </td>
-                    </tr>
-                  </tfoot>
-                </table>
-              </div>
-            )}
+              {pivotTabs.map((value) => (
+                <TabsContent key={value} value={value}>
+                  {pivotTab === value && renderTable()}
+                </TabsContent>
+              ))}
+            </Tabs>
           </section>
 
-          <p className="text-[11px] leading-5 text-oreo-tertiary">
+          <p className="text-meta leading-5 text-content-tertiary">
             仅统计本机可读取的 CLI 对话日志，未上报指标显示「—」。费用优先采用 CLI 原生账单；未带费用记录的模型按主流公开 API 单价换算等价参考值（以 ~ 标示，悬停模型费用可查看对应单价）
             {totals.partialCost ? "；带 * 表示合计未包含未收录单价的模型" : ""}。
           </p>
@@ -957,17 +839,17 @@ function KpiTile({
   highlight?: boolean;
 }) {
   return (
-    <div className="usage-card rounded-xl px-3 py-2.5">
-      <div className="text-[11px] text-oreo-tertiary">{label}</div>
+    <div className="usage-card col-span-2 min-w-0 rounded-panel px-3 py-2.5 nth-last-[-n+2]:col-span-3 @3xl/prefs:col-span-1 @3xl/prefs:nth-last-[-n+2]:col-span-1">
+      <div className="text-meta text-content-tertiary">{label}</div>
       <div
         className={cn(
-          "mt-1 text-lg leading-[1.15] font-semibold tracking-[-0.02em]",
-          highlight ? "text-status-success" : "text-foreground",
+          "mt-1 text-lead tabular-nums",
+          highlight ? "text-status-success" : "text-content-primary",
         )}
       >
         {value}
       </div>
-      <div className="mt-1 truncate text-[10.5px] text-oreo-tertiary" title={sub}>
+      <div className="mt-1 truncate text-meta text-content-tertiary" title={sub}>
         {sub}
       </div>
     </div>
@@ -977,20 +859,20 @@ function KpiTile({
 function UsageSkeleton() {
   return (
     <div className="flex flex-col gap-4" aria-busy="true" aria-label="正在加载用量统计">
-      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
+      <div className="grid grid-cols-6 gap-2.5 @3xl/prefs:grid-cols-5">
         {Array.from({ length: 5 }).map((_, i) => (
-          <div key={i} className="usage-card h-[76px] animate-pulse rounded-xl px-3 py-2.5">
-            <div className="h-2.5 w-14 rounded bg-oreo-subtle" />
-            <div className="mt-2.5 h-5 w-20 rounded bg-oreo-subtle" />
-            <div className="mt-2 h-2 w-24 rounded bg-oreo-subtle" />
+          <div key={i} className="usage-card h-19 animate-pulse rounded-panel px-3 py-2.5">
+            <div className="h-2.5 w-14 rounded-tiny bg-surface-muted" />
+            <div className="mt-2.5 h-5 w-20 rounded-tiny bg-surface-muted" />
+            <div className="mt-2 h-2 w-24 rounded-tiny bg-surface-muted" />
           </div>
         ))}
       </div>
-      <div className="grid grid-cols-1 gap-2.5 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
-        <div className="usage-card h-[94px] animate-pulse rounded-xl" />
-        <div className="usage-card h-[94px] animate-pulse rounded-xl" />
+      <div className="grid grid-cols-1 gap-2.5 @3xl/prefs:grid-cols-2">
+        <div className="usage-card h-23.5 animate-pulse rounded-panel" />
+        <div className="usage-card h-23.5 animate-pulse rounded-panel" />
       </div>
-      <div className="usage-card h-[240px] animate-pulse rounded-xl" />
+      <div className="usage-card h-60 animate-pulse rounded-panel" />
     </div>
   );
 }

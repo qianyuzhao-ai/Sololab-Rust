@@ -32,7 +32,6 @@ export function RenameSessionDialog({ title, custom, onSave, onClose }: Props) {
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent
-        className="w-[420px] gap-0 rounded-[18px] bg-oreo-base p-6"
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           input.current?.focus();
@@ -40,7 +39,7 @@ export function RenameSessionDialog({ title, custom, onSave, onClose }: Props) {
         }}
       >
         <DialogTitle>重命名聊天</DialogTitle>
-        <DialogDescription className="mt-2 text-[13px]">
+        <DialogDescription className="mt-2">
           名称仅在本机生效，不会被模型自动覆盖。
         </DialogDescription>
         <form
@@ -57,9 +56,9 @@ export function RenameSessionDialog({ title, custom, onSave, onClose }: Props) {
             value={value}
             onChange={(event) => setValue(event.target.value)}
             autoComplete="off"
-            className="h-9"
+            fieldSize="lg"
           />
-          {error && <p role="alert" className="mt-2 text-xs text-destructive">{error}</p>}
+          {error && <p role="alert" className="mt-2 text-caption text-status-error">{error}</p>}
           <div className="mt-5 flex items-center justify-end gap-2">
             {custom && (
               <Button className="mr-auto" type="button" size="sm" variant="ghost" onClick={() => save(null)}>

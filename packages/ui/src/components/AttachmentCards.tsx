@@ -16,6 +16,7 @@ import {
   DialogDescription,
   DialogTitle,
 } from "../ui/dialog";
+import { Button } from "../ui/button";
 import { cn } from "../lib/utils";
 import {
   formatFileAttachmentMeta,
@@ -67,77 +68,73 @@ export function ImageLightbox({ item, onClose }: ImageLightboxProps) {
         if (!open) onClose();
       }}
     >
-      <DialogContent
-        showCloseButton={false}
-        className="w-fit max-w-[min(92vw,960px)] min-w-[min(92vw,420px)] gap-0 overflow-hidden rounded-oreo-card-md border border-oreo-border-subtle bg-oreo-surface p-0 shadow-oreo-overlay"
-      >
-        <div className="flex h-10 items-center justify-between gap-3 border-b border-oreo-border-subtle bg-oreo-surface px-3.5">
+      <DialogContent showCloseButton={false} size="preview">
+        <div className="flex h-10 items-center justify-between gap-3 border-b border-line-subtle bg-surface-raised px-3.5">
           <div className="flex min-w-0 items-center gap-2">
             <ImageIcon
-              className="size-3.5 shrink-0 text-oreo-secondary"
+              className="size-3.5 shrink-0 text-content-secondary"
               aria-hidden="true"
             />
-            <DialogTitle className="truncate text-xs leading-4 font-medium text-foreground">
+            <DialogTitle compact>
               {filename}
             </DialogTitle>
             {meta && (
-              <span className="shrink-0 font-mono text-[11px] text-oreo-tertiary tabular-nums">
+              <span className="shrink-0 font-mono text-meta text-content-tertiary tabular-nums">
                 {meta}
               </span>
             )}
           </div>
-          <DialogDescription className="sr-only">
+          <DialogDescription visuallyHidden>
             放大查看图片附件 {filename}
           </DialogDescription>
           <div className="flex shrink-0 items-center gap-1">
-            <button
+            <Button
+              variant="ghost"
+              size="icon-xs"
               type="button"
               aria-label="缩小"
               disabled={zoom <= MIN_ZOOM}
               onClick={() => adjustZoom(-ZOOM_STEP)}
-              className="grid size-6 cursor-pointer place-items-center rounded-full text-oreo-secondary transition-colors hover:bg-oreo-subtle hover:text-foreground disabled:cursor-default disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/25"
             >
               <Minus className="size-3" aria-hidden="true" />
-            </button>
-            <button
+            </Button>
+            <Button
+              variant="secondary"
+              size="xs"
               type="button"
               aria-label="重置缩放为 100%"
               onClick={() => setZoom(1)}
-              className="inline-flex h-6 min-w-11 cursor-pointer items-center justify-center rounded-oreo-tiny bg-oreo-subtle px-1.5 font-mono text-[11px] text-oreo-secondary tabular-nums transition-colors hover:bg-oreo-press hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/25"
+              className="min-w-11"
             >
               {zoomPercent}%
-            </button>
-            <button
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-xs"
               type="button"
               aria-label="放大"
               disabled={zoom >= MAX_ZOOM}
               onClick={() => adjustZoom(ZOOM_STEP)}
-              className="grid size-6 cursor-pointer place-items-center rounded-full text-oreo-secondary transition-colors hover:bg-oreo-subtle hover:text-foreground disabled:cursor-default disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/25"
             >
               <Plus className="size-3" aria-hidden="true" />
-            </button>
+            </Button>
             {item?.src && (
-              <a
-                href={item.src}
-                download={filename}
-                aria-label={`下载 ${filename}`}
-                title="下载图片"
-                className="ml-1 grid size-6 place-items-center rounded-full bg-oreo-subtle text-oreo-secondary transition-colors hover:bg-oreo-press hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/25"
-              >
-                <Download className="size-3" aria-hidden="true" />
-              </a>
+              <Button asChild size="icon-xs" variant="secondary" className="ml-1">
+                <a href={item.src} download={filename} aria-label={`下载 ${filename}`} title="下载图片">
+                  <Download aria-hidden="true" />
+                </a>
+              </Button>
             )}
-            <DialogClose
-              aria-label="关闭预览"
-              className="grid size-6 cursor-pointer place-items-center rounded-full bg-oreo-subtle text-foreground transition-colors hover:bg-oreo-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/25"
-            >
-              <X className="size-3" aria-hidden="true" />
+            <DialogClose asChild>
+              <Button aria-label="关闭预览" variant="secondary" size="icon-xs">
+                <X aria-hidden="true" />
+              </Button>
             </DialogClose>
           </div>
         </div>
 
         <div
-          className="flex max-h-[75vh] min-h-[240px] items-center justify-center overflow-auto bg-oreo-elevated p-4"
+          className="sl-attachment-preview flex min-h-60 items-center justify-center overflow-auto bg-surface-panel p-4"
           onWheel={(e) => {
             if (!(e.ctrlKey || e.metaKey)) return;
             e.preventDefault();
@@ -170,16 +167,16 @@ export function ImageLightbox({ item, onClose }: ImageLightboxProps) {
                     }
               }
               className={cn(
-                "block rounded-lg border border-oreo-border-subtle object-contain select-none",
+                "block rounded-card border border-line-subtle object-contain select-none",
                 zoom === 1
-                  ? "max-h-[70vh] max-w-[84vw] cursor-zoom-in"
+                  ? "cursor-zoom-in"
                   : "cursor-zoom-out",
               )}
             />
           )}
         </div>
 
-        <div className="flex h-7 items-center justify-center border-t border-oreo-border-subtle bg-oreo-surface px-3 text-[11px] text-oreo-tertiary">
+        <div className="flex h-7 items-center justify-center border-t border-line-subtle bg-surface-raised px-3 text-meta text-content-tertiary">
           点击遮罩或按 Esc 关闭预览 · 双击或顶部按钮缩放
         </div>
       </DialogContent>
@@ -206,12 +203,13 @@ export function ImageAttachmentTile({
 }: ImageAttachmentTileProps) {
   return (
     <div className={cn("group/img relative size-14 shrink-0", className)}>
-      <button
+      <Button
+        size="preview"
+        variant="outline"
         type="button"
         title={name}
         aria-label={`放大预览 ${name}`}
         onClick={onPreview}
-        className="relative block size-full cursor-zoom-in overflow-hidden rounded-oreo-card-sm border border-oreo-border bg-oreo-surface transition-[border-color,transform] duration-150 hover:border-oreo-border-focus focus-visible:border-oreo-border-focus focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/25 active:scale-[0.98]"
       >
         <img
           src={src}
@@ -222,25 +220,28 @@ export function ImageAttachmentTile({
         />
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/25 opacity-0 transition-opacity duration-150 group-hover/img:opacity-100 group-focus-within/img:opacity-100"
+          className="pointer-events-none absolute inset-0 flex items-center justify-center bg-overlay opacity-0 transition-opacity duration-toggle group-hover/img:opacity-100 group-focus-within/img:opacity-100"
         >
-          <span className="grid size-6 place-items-center rounded-full bg-black/60 text-white ring-1 ring-inset ring-white/25">
-            <ZoomIn className="size-[13px]" strokeWidth={2} />
+          <span className="grid size-6 place-items-center rounded-pill bg-overlay-strong text-on-overlay ring-1 ring-inset ring-on-overlay/25">
+            <ZoomIn className="size-3.25" strokeWidth={2} />
           </span>
         </span>
-      </button>
+      </Button>
       {onRemove && (
-        <button
-          type="button"
-          aria-label={`移除 ${name}`}
-          onClick={(e) => {
-            e.stopPropagation();
-            onRemove();
-          }}
-          className="absolute -top-[5px] -right-[5px] z-10 grid size-[18px] cursor-pointer place-items-center rounded-full bg-oreo-inverse text-oreo-on-inverse opacity-90 ring-[1.5px] ring-oreo-base transition-[opacity,transform] duration-150 hover:opacity-100 active:scale-90 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <X className="size-2.5" strokeWidth={2.5} aria-hidden="true" />
-        </button>
+        <span className="absolute -top-1 -right-1 z-10 flex">
+          <Button
+            size="dismiss"
+            variant="default"
+            type="button"
+            aria-label={`移除 ${name}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              onRemove();
+            }}
+          >
+            <X className="size-2.5" strokeWidth={2.5} aria-hidden="true" />
+          </Button>
+        </span>
       )}
     </div>
   );
@@ -266,36 +267,39 @@ export function FileAttachmentCard({
     <div
       title={name}
       className={cn(
-        "group/file relative flex h-14 max-w-[220px] shrink-0 items-center gap-2.5 rounded-oreo-card-sm border border-oreo-border bg-oreo-surface pr-3.5 pl-2.5",
+        "group/file relative flex h-14 max-w-55 shrink-0 items-center gap-2.5 rounded-card border border-line bg-surface-raised pr-3.5 pl-2.5",
         className,
       )}
     >
       <span
         aria-hidden="true"
-        className="grid size-[34px] shrink-0 place-items-center rounded-oreo-control bg-oreo-subtle text-oreo-secondary"
+        className="grid size-nav-row shrink-0 place-items-center rounded-control bg-surface-muted text-content-secondary"
       >
         <Icon className="size-4" strokeWidth={1.75} />
       </span>
       <div className="flex min-w-0 flex-col justify-center gap-0.5 text-left">
-        <span className="truncate text-xs leading-4 font-semibold text-foreground">
+        <span className="truncate text-caption leading-4 font-semibold text-content-primary">
           {name}
         </span>
-        <span className="truncate font-mono text-[10.5px] leading-[14px] text-oreo-tertiary tabular-nums">
+        <span className="truncate font-mono text-meta leading-3.5 text-content-tertiary tabular-nums">
           {meta}
         </span>
       </div>
       {onRemove && (
-        <button
-          type="button"
-          aria-label={`移除 ${name}`}
-          onClick={(e) => {
-            e.stopPropagation();
-            onRemove();
-          }}
-          className="absolute -top-[5px] -right-[5px] z-10 grid size-[18px] cursor-pointer place-items-center rounded-full bg-oreo-inverse text-oreo-on-inverse opacity-90 ring-[1.5px] ring-oreo-base transition-[opacity,transform] duration-150 hover:opacity-100 active:scale-90 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <X className="size-2.5" strokeWidth={2.5} aria-hidden="true" />
-        </button>
+        <span className="absolute -top-1 -right-1 z-10 flex">
+          <Button
+            size="dismiss"
+            variant="default"
+            type="button"
+            aria-label={`移除 ${name}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              onRemove();
+            }}
+          >
+            <X className="size-2.5" strokeWidth={2.5} aria-hidden="true" />
+          </Button>
+        </span>
       )}
     </div>
   );

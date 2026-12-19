@@ -55,7 +55,7 @@ export function MessageImage({ loadImage, ...props }: ImageProps) {
   if (result?.path !== path) return <span role="status">正在加载图片…</span>;
   if (!result.url)
     return (
-      <span className="text-muted-foreground text-sm" title={path}>
+      <span className="text-content-secondary text-body" title={path}>
         {result.error || "无法加载图片"} · {props.alt || path.split("/").pop()}
       </span>
     );
@@ -124,7 +124,7 @@ export function ImagePreview({
     return <span role="status">正在加载图片…</span>;
   if (!url || url === failed)
     return (
-      <span className="text-xs text-muted-foreground">
+      <span className="text-caption text-content-secondary">
         {result?.error || "无法加载图片"} · {alt}
       </span>
     );
@@ -135,7 +135,7 @@ export function ImagePreview({
       title={alt}
       loading="lazy"
       onError={() => setFailed(url)}
-      className="block max-h-80 max-w-full rounded-lg object-contain"
+      className="block max-h-80 max-w-full rounded-card object-contain"
     />
   );
 }

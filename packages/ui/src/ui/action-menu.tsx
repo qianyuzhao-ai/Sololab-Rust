@@ -1,10 +1,10 @@
+import type { UiProps } from "../component-meta";
 import {
   createContext,
   useContext,
   useEffect,
   useRef,
   useState,
-  type ComponentProps,
   type ReactElement,
   type ReactNode,
 } from "react";
@@ -34,7 +34,6 @@ export type MenuEntry = null | {
   disabled?: boolean;
   title?: string;
   content?: ReactNode;
-  className?: string;
 };
 
 type MenuPresenter = (
@@ -74,7 +73,6 @@ export function MenuItems({ items }: { items: MenuEntry[] }) {
     const props = {
       disabled: item.disabled || !action,
       title: item.title,
-      className: item.className,
       onSelect: action,
     };
     return checked !== undefined ? (
@@ -103,7 +101,7 @@ export function MenuItems({ items }: { items: MenuEntry[] }) {
 }
 
 type ActionMenuProps = Pick<
-  ComponentProps<typeof DropdownMenuContent>,
+  UiProps<typeof DropdownMenuContent>,
   "align" | "side" | "sideOffset" | "className"
 > & {
   children: ReactElement;

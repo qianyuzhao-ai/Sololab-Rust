@@ -1,17 +1,28 @@
-import * as React from "react"
-import { cn } from "../lib/utils"
+import type { UiProps } from "../component-meta";
+import { cn } from "../lib/utils";
+import { fieldStyles } from "./field-styles";
 
-function Textarea({ className, ...props }: React.ComponentProps<"textarea">) {
+export function Textarea({
+  className, size, variant = "default", ...props
+}: UiProps<"textarea"> & {
+  size?: "sm" | "default" | "lg";
+  variant?: "default" | "capture";
+}) {
   return (
     <textarea
       data-slot="textarea"
-      className={cn(
-        "flex field-sizing-content min-h-16 w-full rounded-md border border-input bg-transparent px-3 py-2 text-base shadow-xs transition-[color,box-shadow] outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 md:text-sm dark:bg-input/30 dark:aria-invalid:ring-destructive/40",
-        className
+      data-variant={variant}
+      className={variant === "capture" ? cn(
+        "pointer-events-none absolute top-0 left-0 size-px resize-none p-0 opacity-0",
+        className,
+      ) : cn(
+        fieldStyles({ fieldSize: null }),
+        "block field-sizing-content min-h-16 w-full resize-y px-3 py-2 text-body",
+        size === "sm" && "min-h-control-lg",
+        size === "lg" && "min-h-24",
+        className,
       )}
       {...props}
     />
-  )
+  );
 }
-
-export { Textarea }

@@ -1,7 +1,6 @@
-import { matchesKey } from "@sololab/ui";
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { CliBrandLogo } from "@sololab/ui";
+import { Button, CliBrandLogo, matchesKey, SegmentedControl } from "@sololab/ui";
 import type {
   UsageLimit,
   UsageProvider,
@@ -165,31 +164,33 @@ function Overview({
         {providers.slice(0, 3).flatMap((p) => {
           const limits = data[p]?.limits ?? [];
           return [...new Set(limits.map((l) => l.group))].map((group) => (
-            <button key={p + group} onClick={() => select(p)} style={grid}>
-              <b>
-                <span className="overview-logo">
-                  <CliBrandLogo provider={p} size={15} className="!invert-0" />
-                </span>
-                {p === "agy" ? groupName(group) : names[p]}
-              </b>
-              {columns.map((minutes) => {
-                const l = limits.find(
-                  (x) => x.group === group && x.minutes === minutes,
-                );
-                return l ? (
-                  <span
-                    key={minutes}
-                    title={reset(l, now)}
-                    style={{ color: tone(l.remaining) }}
-                  >
-                    <Meter limit={l} />
-                    <span>{percent(l.remaining)}</span>
+            <Button variant="ghost" key={p + group} onClick={() => select(p)}>
+              <span className="quota-detail" style={grid}>
+                <b>
+                  <span className="overview-logo">
+                    <CliBrandLogo provider={p} size={15} />
                   </span>
-                ) : (
-                  <small key={minutes}>—</small>
-                );
-              })}
-            </button>
+                  {p === "agy" ? groupName(group) : names[p]}
+                </b>
+                {columns.map((minutes) => {
+                  const l = limits.find(
+                    (x) => x.group === group && x.minutes === minutes,
+                  );
+                  return l ? (
+                    <span
+                      key={minutes}
+                      title={reset(l, now)}
+                      style={{ color: tone(l.remaining) }}
+                    >
+                      <Meter limit={l} />
+                      <span>{percent(l.remaining)}</span>
+                    </span>
+                  ) : (
+                    <small key={minutes}>—</small>
+                  );
+                })}
+              </span>
+            </Button>
           ));
         })}
       </div>
@@ -389,7 +390,7 @@ function Activity({
               {[0.08, 0.22, 0.42, 0.68, 0.94].map((alpha, idx) => (
                 <i
                   key={idx}
-                  style={{ background: `rgba(228, 229, 240, ${alpha})` }}
+                  style={{ opacity: alpha }}
                 />
               ))}
             </div>
@@ -407,7 +408,7 @@ function Activity({
               <i
                 key={d}
                 title={d + " · " + compact(value)}
-                style={{ background: `rgba(228, 229, 240, ${alpha.toFixed(3)})` }}
+                style={{ opacity: alpha }}
               />
             );
           })}
@@ -444,24 +445,25 @@ export function UsagePanel() {
 
   return (
     <main className="usage-panel">
-      <nav className="usage-segments" aria-label="服务切换">
-        {tabs.map((t) => (
-          <button key={t} aria-pressed={t === tab} onClick={() => select(t)}>
-            {t === "all" ? (
-              <>
-                <AlignCenter size={14} />
-                总览
-              </>
+      <nav aria-label="服务切换">
+        <SegmentedControl
+          label="服务"
+          value={tab}
+          onValueChange={select}
+          options={tabs.map((t) => [
+            t,
+            t === "all" ? (
+              <><AlignCenter size={14} aria-hidden="true" />总览</>
             ) : (
               <>
                 <span className="segment-logo">
-                  <CliBrandLogo provider={t} size={13} className="!invert-0" />
+                  <CliBrandLogo provider={t} size={13} />
                 </span>
                 {names[t]}
               </>
-            )}
-          </button>
-        ))}
+            ),
+          ] as const)}
+        />
       </nav>
 
       <div className="quota-slot">
@@ -505,11 +507,13 @@ export function UsagePanel() {
         </small>
         <div className="usage-footer-actions">
           {!!warnings.length && (
-            <span className="usage-warning" title={warnings.join("\n")}>
+            <span className="usage-warning" role="img" aria-label={warnings.join("，")} title={warnings.join("\n")}>
               <TriangleAlert size={14} />
             </span>
           )}
-          <button
+          <Button
+            size="icon-sm"
+            variant="ghost"
             title="刷新"
             aria-label="刷新"
             disabled={!!pending.length}
@@ -519,14 +523,16 @@ export function UsagePanel() {
               size={16}
               className={pending.length ? "animate-spin" : ""}
             />
-          </button>
-          <button
+          </Button>
+          <Button
+            size="icon-sm"
+            variant="ghost"
             title="打开用量统计设置"
             aria-label="打开用量统计设置"
             onClick={() => void invoke("open_usage_settings")}
           >
             <Settings size={18} />
-          </button>
+          </Button>
         </div>
       </footer>
     </main>

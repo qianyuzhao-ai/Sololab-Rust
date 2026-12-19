@@ -3,7 +3,6 @@ import {
   useState,
   useRef,
   useLayoutEffect,
-  type ReactNode,
   type RefObject,
 } from "react";
 import type { AvailableCommandInfo } from "@sololab/shared-types";
@@ -19,11 +18,11 @@ import {
   pastePrompt,
   serializePrompt,
 } from "./promptMarkdown";
-import { cn } from "../../lib/utils";
+import { Button } from "../../ui/button";
+import { NavigationItem } from "../../ui/navigation-item";
 import { ScrollShadow } from "../../ui/scroll-shadow";
 
 type EditorProps = {
-  children: ReactNode;
   editor: RefObject<Editor | null>;
   text: string;
   setText: (text: string) => void;
@@ -36,7 +35,6 @@ type EditorProps = {
 };
 
 export function PromptEditor({
-  children,
   editor,
   text,
   setText,
@@ -243,61 +241,41 @@ export function PromptEditor({
         <div
           role="listbox"
           aria-label={slash ? "指令" : "项目文件"}
-          className="absolute bottom-[calc(100%+8px)] left-0 z-40 max-h-[35vh] w-[404px] max-w-full overflow-y-auto rounded-[14px] border bg-popover p-1.5 text-[13px] shadow-oreo-floating"
+          className="absolute bottom-full left-0 z-(--z-dropdown) mb-2 max-h-48 w-101 max-w-full overflow-y-auto rounded-group border bg-surface-raised p-1.5 text-ui shadow-floating"
         >
-          <div className="px-2.5 py-1.5 text-xs text-oreo-secondary">
+          <div className="px-2.5 py-1.5 text-caption text-content-secondary">
             {slash ? "命令与工作流" : "引用项目路径"}
           </div>
           {!options.length && (
-            <div className="px-2.5 py-2 text-oreo-secondary">
+            <div className="px-2.5 py-2 text-content-secondary">
               没有匹配项 · {formatKeys(binding("collapse"))} 关闭
             </div>
           )}
           {options.map((o, i) => (
-            <button
-              type="button"
+            <NavigationItem
               key={o.label}
               role="option"
               id={"suggestion-" + i}
               aria-selected={i === index}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => choose(i)}
-              className={cn(
-                "flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left hover:bg-oreo-hover",
-                i === index && "bg-oreo-subtle",
-              )}
             >
               {slash ? <Command size={15} /> : <FileCode2 size={15} />}
               <span className="min-w-0 flex-1 truncate" title={o.label}>
                 {o.label}
               </span>
-              <span className="max-w-[45%] truncate text-xs text-oreo-secondary">
+              <span className="max-w-2/5 truncate text-caption text-content-secondary">
                 {o.hint || o.detail}
               </span>
-            </button>
+            </NavigationItem>
           ))}
         </div>
       )}
-      <div className="flex w-8 shrink-0 flex-col items-center justify-end self-stretch">
-        {(long || expanded) && (
-          <button
-            type="button"
-            aria-label={expanded ? "收起编辑器" : "展开编辑器"}
-            title={expanded ? "收起编辑器" : "展开编辑器"}
-            className="grid size-8 cursor-pointer place-items-center rounded-full text-oreo-secondary hover:bg-oreo-hover"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => expand(!expanded)}
-          >
-            {expanded ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
-          </button>
-        )}
-        <div className="mt-auto">{children}</div>
-      </div>
-      <div className="relative min-w-0 flex-1 self-center">
+      <div className="relative min-w-0 flex-1">
         {!text && (
           <span
             aria-hidden
-            className="pointer-events-none absolute top-0 left-0 w-full truncate text-sm leading-5 text-oreo-placeholder"
+            className="pointer-events-none absolute top-0 left-0 w-full truncate text-body leading-5 text-content-placeholder"
           >
             {placeholder}
           </span>
@@ -310,14 +288,23 @@ export function PromptEditor({
             if (event.target === event.currentTarget)
               editor.current?.commands.focus("end");
           }}
-          className={cn(
-            "overscroll-contain",
-            expanded ? "h-[min(44vh,480px)]" : "max-h-[180px]",
-          )}
+          viewport={expanded ? "expanded" : "editor"}
         >
           <div ref={host} />
         </ScrollShadow>
       </div>
+      {(long || expanded) && (
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          aria-label={expanded ? "收起编辑器" : "展开编辑器"}
+          title={expanded ? "收起编辑器" : "展开编辑器"}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => expand(!expanded)}
+        >
+          {expanded ? <Minimize2 /> : <Maximize2 />}
+        </Button>
+      )}
     </>
   );
 }

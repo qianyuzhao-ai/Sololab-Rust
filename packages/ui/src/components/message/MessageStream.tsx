@@ -179,7 +179,7 @@ export function MessageStream({
                     />
                   );
                 return (
-                  <p key={e.id} className="text-xs text-muted-foreground">
+                  <p key={e.id} className="text-caption text-content-secondary">
                     {e.decision ?? "授权请求已失效"}
                   </p>
                 );
@@ -273,7 +273,7 @@ export function MessageStream({
               {latest && stopped && !turn.answer && (
                 <p
                   role="status"
-                  className="mt-4 text-[13px] text-muted-foreground"
+                  className="mt-4 text-ui text-content-secondary"
                 >
                   已停止生成
                 </p>
@@ -281,7 +281,7 @@ export function MessageStream({
               {live && (
                 <p
                   role="status"
-                  className="mt-4 w-fit text-[13px] text-muted-foreground"
+                  className="mt-4 w-fit text-ui text-content-secondary"
                 >
                   {permissions?.length ? (
                     "等待审批"

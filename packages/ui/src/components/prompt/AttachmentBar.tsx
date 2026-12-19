@@ -25,37 +25,37 @@ export function AttachmentBar({ files, busy, remove }: AttachmentBarProps) {
         horizontalWheel
         aria-label="附件"
         role="group"
-        className="overscroll-x-contain"
-        contentClassName="items-center gap-2.5 pt-2 pr-2 pb-0.5 pl-2.5"
       >
-        {files.map((file) => {
-          const sizeBytes = estimateAttachmentBytes(file);
-          if (file.content.type === "image") {
-            const src = `data:${file.content.mimeType};base64,${file.content.data}`;
+        <div className="flex items-center gap-2.5 pt-2 pr-2 pb-0.5 pl-2.5">
+          {files.map((file) => {
+            const sizeBytes = estimateAttachmentBytes(file);
+            if (file.content.type === "image") {
+              const src = `data:${file.content.mimeType};base64,${file.content.data}`;
+              return (
+                <ImageAttachmentTile
+                  key={file.name}
+                  src={src}
+                  name={file.name}
+                  onPreview={() => setLightbox({ src, name: file.name, sizeBytes })}
+                  onRemove={() => remove(file)}
+                />
+              );
+            }
             return (
-              <ImageAttachmentTile
+              <FileAttachmentCard
                 key={file.name}
-                src={src}
                 name={file.name}
-                onPreview={() => setLightbox({ src, name: file.name, sizeBytes })}
+                sizeBytes={sizeBytes}
                 onRemove={() => remove(file)}
               />
             );
-          }
-          return (
-            <FileAttachmentCard
-              key={file.name}
-              name={file.name}
-              sizeBytes={sizeBytes}
-              onRemove={() => remove(file)}
-            />
-          );
-        })}
-        {busy && (
-          <span className="px-1 text-xs text-oreo-secondary">
-            正在读取附件…
-          </span>
-        )}
+          })}
+          {busy && (
+            <span className="px-1 text-caption text-content-secondary">
+              正在读取附件…
+            </span>
+          )}
+        </div>
       </ScrollShadow>
       <ImageLightbox item={lightbox} onClose={() => setLightbox(null)} />
     </>

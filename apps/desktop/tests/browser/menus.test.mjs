@@ -1,0 +1,175 @@
+import assert from "node:assert/strict";
+import { after, before, describe, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { chromium, webkit } from "playwright-core";
+import { createServer } from "vite";
+
+let server;
+let base;
+before(async () => {
+  server = await createServer({
+    root: fileURLToPath(new URL("../../", import.meta.url)),
+    cacheDir: "node_modules/.vite-a11y",
+    server: { host: "127.0.0.1", port: 0, hmr: false, ws: false, watch: null },
+  });
+  await server.listen();
+  base = `http://127.0.0.1:${server.httpServer.address().port}`;
+});
+after(() => server?.close());
+
+const axe = fileURLToPath(import.meta.resolve("axe-core/axe.min.js"));
+async function checkAccessibility(page) {
+  const issues = await page.evaluate(async () => {
+    const result = await window.axe.run(document, {
+      runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] },
+      resultTypes: ["violations"],
+    });
+    return result.violations.map(({ id, nodes }) => [id, nodes.map((node) => node.target)]);
+  });
+  assert.deepEqual(issues, []);
+}
+
+function focused(locator) {
+  return locator.and(locator.page().locator(":focus")).waitFor();
+}
+
+for (const engine of [chromium, webkit]) {
+  describe(engine.name(), () => {
+    let browser;
+    before(async () => { browser = await engine.launch(); });
+    after(() => browser?.close());
+
+    async function open(t, path, fixture) {
+      const page = await browser.newPage({ reducedMotion: "reduce" });
+      page.setDefaultTimeout(10_000);
+      t.after(() => page.close());
+      const errors = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      t.after(() => assert.deepEqual(errors, []));
+      await fixture?.(page);
+      await page.goto(base + path);
+      await page.addScriptTag({ path: axe });
+      return page;
+    }
+
+    for (const [component, role] of [["Select", "listbox"], ["DropdownMenu", "menu"], ["ActionMenu", "menu"]]) {
+      test(`${component} isolates the background and restores keyboard focus`, async (t) => {
+        const page = await open(t, "/kitchen-sink#components");
+        const trigger = page.locator(`[data-example="${component}"] button`).first();
+        await trigger.waitFor();
+        // Simulate other application-owned regions outside this portal.
+        await page.evaluate(() => {
+          const inactive = document.createElement("div");
+          inactive.inert = true;
+          inactive.id = "inactive";
+          const live = document.createElement("div");
+          live.setAttribute("aria-live", "polite");
+          live.id = "updates";
+          document.body.append(inactive, live);
+        });
+
+        await trigger.press("Enter");
+        const popup = page.getByRole(role);
+        await popup.waitFor();
+        await page.locator(`[role="${role}"] :focus`).waitFor();
+        assert.ok(await trigger.evaluate((button) => Boolean(button.closest("[inert]"))));
+        assert.equal(await page.locator("#updates").evaluate((el) => el.closest("[inert],[aria-hidden=true]") === null), true);
+        await checkAccessibility(page);
+        for (const key of ["Tab", "Shift+Tab"]) {
+          await page.keyboard.press(key);
+          assert.ok(await popup.evaluate((el) => el.contains(document.activeElement)));
+        }
+
+        if (component === "DropdownMenu") {
+          await page.keyboard.press("ArrowDown");
+          await focused(page.getByRole("menuitemcheckbox"));
+          await page.keyboard.press("ArrowDown");
+          const sub = page.getByRole("menuitem", { name: "会话排序" });
+          await focused(sub);
+          await page.keyboard.press("ArrowRight");
+          await focused(page.getByRole("menuitemradio").first());
+          await checkAccessibility(page);
+          await page.keyboard.press("ArrowLeft");
+          await focused(sub);
+        }
+
+        await page.keyboard.press("Escape");
+        await focused(trigger);
+        assert.deepEqual(await page.locator("[inert]").evaluateAll((nodes) => nodes.map((el) => el.id)), ["inactive"]);
+      });
+    }
+
+    // The web bridge normally returns no projects or session history.
+    async function workspace(page) {
+      await page.route("**/src/bridge/tauriBridge.ts*", async (route) => {
+        const response = await route.fetch();
+        const fixture = `
+          tauriBridge.listWorkspaces = async () => [{ id: "sample", name: "演示项目", rootPath: "/sample" }];
+          tauriBridge.listAgentPresets = async () => [{
+            provider: "codex", displayName: "Codex", acpReady: true, cliInstalled: true,
+            acpCommand: "example", acpArgs: [], handshakeOk: false,
+          }];
+          tauriBridge.listSessions = async () => [{
+            sessionId: "test", cwd: "/elsewhere", title: "示例会话", updatedAt: "2026-01-01T00:00:00Z",
+          }];
+        `;
+        await route.fulfill({ response, body: (await response.text()) + fixture });
+      });
+    }
+
+    test("sidebar context menus have a name and respect the next focus target", async (t) => {
+      const page = await open(t, "/", workspace);
+      const row = page.getByRole("button", { name: "演示项目", exact: true });
+      const context = page.getByRole("menu", { name: "演示项目", exact: true });
+      await row.click({ button: "right" });
+      await context.waitFor();
+      assert.equal(await row.evaluate((el) => el.closest("[inert]") === null), true);
+      await checkAccessibility(page);
+      await page.keyboard.press("Escape");
+      await focused(row);
+
+      await page.keyboard.press("Shift+F10");
+      await focused(context.getByRole("menuitem", { name: "置顶" }));
+      const other = page.getByRole("button", { name: "项目添加方式" });
+      await other.focus();
+      await context.waitFor({ state: "detached" });
+      await focused(other);
+    });
+
+    test("a dialog opened from a menu returns focus to the surviving opener", async (t) => {
+      const page = await open(t, "/", workspace);
+      const actions = page.getByRole("button", { name: "项目 演示项目 操作" });
+      await actions.press("Enter");
+      await page.getByRole("menuitem", { name: "移除项目" }).click();
+      const dialog = page.getByRole("dialog", { name: "移除项目" });
+      await focused(dialog.getByRole("button", { name: "取消" }));
+      await page.keyboard.press("Escape");
+      await focused(actions);
+
+      const session = page.getByRole("button", { name: "示例会话", exact: true });
+      await session.press("Shift+F10");
+      const menu = page.getByRole("menu", { name: "示例会话" });
+      await menu.getByRole("menuitem", { name: "重命名" }).click();
+      await focused(page.getByRole("textbox", { name: "聊天名称" }));
+      await page.keyboard.press("Escape");
+      await focused(session);
+    });
+
+    test("pinning follows the remounted row and unpinning respects a collapsed group", async (t) => {
+      const page = await open(t, "/", workspace);
+      const row = page.getByRole("button", { name: "演示项目", exact: true });
+      await page.getByRole("button", { name: "项目 演示项目 操作" }).press("Enter");
+      await focused(page.getByRole("menuitem", { name: "置顶" }));
+      await page.keyboard.press("Enter");
+      await focused(row);
+
+      const group = page.getByRole("button", { name: "项目", exact: true });
+      await group.click();
+      await row.press("Shift+F10");
+      await focused(page.getByRole("menuitem", { name: "取消置顶" }));
+      await page.keyboard.press("Enter");
+      await focused(group);
+      assert.equal(await group.getAttribute("aria-expanded"), "false");
+    });
+  });
+}

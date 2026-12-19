@@ -1,8 +1,8 @@
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { RotateCcw, Search } from "lucide-react";
+import { RotateCcw } from "lucide-react";
 import {
-  binding, bindingProblem, Button, formatKeys, getKeys, keyCombo,
+  binding, bindingProblem, Button, formatKeys, getKeys, keyCombo, SearchField,
   shortcutIds, shortcuts, subscribeKeys, type Bindings, type RunningSubmitMode, type Shortcut,
 } from "@sololab/ui";
 import { applyShortcuts } from "../bridge/shortcuts";
@@ -109,12 +109,14 @@ export function ShortcutSettings({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="mb-3 flex items-center gap-2">
-        <label className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-lg border border-oreo-border bg-oreo-surface px-3 focus-within:border-oreo-border-focus">
-          <Search size={15} aria-hidden="true" className="text-oreo-secondary" />
-          <input type="search" className="min-w-0 flex-1 outline-none" aria-label="搜索快捷键"
-            placeholder="搜索操作或按键" value={query} onChange={e => search(e.target.value)} />
-        </label>
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <SearchField
+          className="min-w-40 flex-1"
+          aria-label="搜索快捷键"
+          placeholder="搜索操作或按键"
+          value={query}
+          onValueChange={search}
+        />
         {confirm ? <>
           <Button variant="outline" size="sm" onClick={() => ask(false)}>取消</Button>
           <Button size="sm" onClick={() => void save({})}>确认全部恢复</Button>
@@ -123,9 +125,9 @@ export function ShortcutSettings({
             onClick={() => ask(true)}>全部恢复默认</Button>
         )}
       </div>
-      {error && <p role="alert" className="mb-2 text-xs text-destructive">{error}</p>}
+      {error && <p role="alert" className="mb-2 text-caption text-status-error">{error}</p>}
       <div className="min-h-0 flex-1 overflow-y-auto pr-1">
-        {!visible.length && <p className="py-8 text-center text-oreo-secondary">没有匹配的快捷键</p>}
+        {!visible.length && <p className="py-8 text-center text-content-secondary">没有匹配的快捷键</p>}
         {visible.map((id, index) => {
           const [group, , original] = shortcuts[id];
           const title = shortcutTitle(id, runningSubmitMode);
@@ -134,9 +136,9 @@ export function ShortcutSettings({
           return (
             <div key={id}>
               {(!index || shortcuts[visible[index - 1]][0] !== group) && (
-                <h3 className="pt-4 pb-1 text-xs font-medium text-oreo-secondary">{group}</h3>
+                <h3 className="pt-4 pb-1 text-caption font-medium text-content-secondary">{group}</h3>
               )}
-              <div className="flex min-h-11 items-center gap-2 border-b border-oreo-border-subtle">
+              <div className="flex min-h-11 items-center gap-2 border-b border-line-subtle">
                 <span className="mr-auto">{title}</span>
                 <Button variant={active ? "default" : "outline"} size="sm" disabled={busy}
                   aria-label={`${title}，${active ? "录入中" : value}`} aria-pressed={active}
@@ -150,8 +152,8 @@ export function ShortcutSettings({
                   {active ? "按下新组合键 · Esc 取消" : value}
                 </Button>
                 <div className="w-7">
-                  {keys[id] && <Button variant="ghost" size="icon" disabled={busy}
-                    className="size-7" title={`恢复默认 ${formatKeys(original)}`}
+                  {keys[id] && <Button variant="ghost" size="icon-sm" disabled={busy}
+                    title={`恢复默认 ${formatKeys(original)}`}
                     aria-label={`恢复「${title}」默认快捷键`} onClick={() => change(id, original)}>
                     <RotateCcw size={14} />
                   </Button>}

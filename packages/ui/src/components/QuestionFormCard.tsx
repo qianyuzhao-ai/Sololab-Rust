@@ -13,8 +13,9 @@ import {
   Square,
   SquareCheck,
 } from "lucide-react";
-import { Button } from "../ai-elements/ui/button";
-import { Textarea } from "../ai-elements/ui/textarea";
+import { Input } from "../ui/input";
+import { Button } from "../ui/button";
+import { Textarea } from "../ui/textarea";
 import { cn } from "../lib/utils";
 
 export interface QuestionFormCardProps {
@@ -30,6 +31,21 @@ interface FieldDraft {
   other: string;
   text: string;
   boolValue: boolean | null;
+}
+
+// Preserve optional deselection on click while exposing a single Tab stop per radio group.
+function moveRadio(event: KeyboardEvent<HTMLDivElement>) {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  const step = event.key === "ArrowDown" || event.key === "ArrowRight"
+    ? 1 : event.key === "ArrowUp" || event.key === "ArrowLeft" ? -1 : 0;
+  if (!step) return;
+  const radios = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]:enabled'));
+  const index = radios.findIndex((radio) => radio === event.target);
+  if (index < 0) return;
+  event.preventDefault();
+  const next = radios[(index + step + radios.length) % radios.length];
+  next.focus();
+  if (next.getAttribute("aria-checked") !== "true") next.click();
 }
 
 const BOILERPLATE_MESSAGE_RE = /^The agent has \d+ questions?\.?$/i;
@@ -263,22 +279,22 @@ function ResolvedQuestionCard({
   return (
     <section
       role="status"
-      className="overflow-hidden rounded-xl border border-border bg-background text-sm"
+      className="overflow-hidden rounded-panel border border-line-subtle bg-surface-base text-body"
     >
-      <div className="flex items-center gap-1.5 border-b border-border/60 px-3.5 py-2 text-xs font-medium text-muted-foreground">
+      <div className="flex items-center gap-1.5 border-b border-line-subtle/60 px-3.5 py-2 text-caption font-medium text-content-secondary">
         <CircleHelp className="size-3.5 shrink-0" />
         <span>{header}</span>
       </div>
       {count > 0 ? (
-        <div className="divide-y divide-border/60">
+        <div className="divide-y divide-line-subtle/60">
           {request.fields.map((field, index) => (
             <div key={field.key} className="px-3.5 py-2.5">
-              <p className="font-medium leading-snug text-foreground">
+              <p className="font-medium leading-snug text-content-primary">
                 {count > 1 ? `${index + 1}. ` : ""}
                 {field.label}
               </p>
               {resolution.action === "accept" && (
-                <p className="mt-1 text-[13.5px] leading-relaxed whitespace-pre-wrap text-muted-foreground">
+                <p className="mt-1 text-body leading-relaxed whitespace-pre-wrap text-content-secondary">
                   {formatFieldAnswer(field, resolution.content)}
                 </p>
               )}
@@ -286,7 +302,7 @@ function ResolvedQuestionCard({
           ))}
         </div>
       ) : isCustomMessage(request.message) ? (
-        <div className="px-3.5 py-2.5 text-muted-foreground">
+        <div className="px-3.5 py-2.5 text-content-secondary">
           {request.message}
         </div>
       ) : null}
@@ -413,9 +429,9 @@ function QuestionForm({ request, onSubmit }: QuestionFormCardProps) {
   return (
     <form
       onSubmit={handleFormSubmit}
-      className="overflow-hidden rounded-xl border border-border bg-background text-sm"
+      className="overflow-hidden rounded-panel border border-line-subtle bg-surface-base text-body"
     >
-      <div className="flex items-center justify-between gap-2 border-b border-border/60 px-3.5 py-2.5 text-xs font-medium text-muted-foreground">
+      <div className="flex items-center justify-between gap-2 border-b border-line-subtle/60 px-3.5 py-2.5 text-caption font-medium text-content-secondary">
         <div className="flex min-w-0 items-center gap-1.5">
           <CircleHelp className="size-3.5 shrink-0" />
           <span className="min-w-0 break-words">{headerTitle}</span>
@@ -423,7 +439,7 @@ function QuestionForm({ request, onSubmit }: QuestionFormCardProps) {
         {isMultiStep && (
           <span
             aria-label={`第 ${activeIndex + 1} 题，共 ${count} 题`}
-            className="shrink-0 tabular-nums text-[11px] font-medium text-muted-foreground"
+            className="shrink-0 tabular-nums text-meta font-medium text-content-secondary"
           >
             {activeIndex + 1} / {count}
           </span>
@@ -436,21 +452,21 @@ function QuestionForm({ request, onSubmit }: QuestionFormCardProps) {
           className="flex flex-col gap-2.5 px-3.5 py-3"
         >
           <div className="flex flex-col gap-0.5">
-            <p className="font-medium leading-snug text-foreground">
+            <p className="font-medium leading-snug text-content-primary">
               {activeField.label}
               {isMulti && (
-                <span className="ml-1.5 text-xs font-normal text-muted-foreground">
+                <span className="ml-1.5 text-caption font-normal text-content-secondary">
                   可多选
                 </span>
               )}
               {activeField.required && (
-                <span className="ml-1 text-xs font-normal text-muted-foreground">
+                <span className="ml-1 text-caption font-normal text-content-secondary">
                   *
                 </span>
               )}
             </p>
             {activeField.description && (
-              <p className="text-xs leading-relaxed text-muted-foreground">
+              <p className="text-caption leading-relaxed text-content-secondary">
                 {activeField.description}
               </p>
             )}
@@ -459,10 +475,11 @@ function QuestionForm({ request, onSubmit }: QuestionFormCardProps) {
           {isSelect && options.length > 0 && (
             <div
               role={isMulti ? "group" : "radiogroup"}
+              onKeyDown={isMulti ? undefined : moveRadio}
               aria-label={activeField.label}
               className="flex flex-col gap-1.5"
             >
-              {options.map((option) => {
+              {options.map((option, index) => {
                 const checked = activeDraft.selected.includes(option.id);
                 const Icon = isMulti
                   ? checked
@@ -472,42 +489,40 @@ function QuestionForm({ request, onSubmit }: QuestionFormCardProps) {
                     ? CircleDot
                     : Circle;
                 return (
-                  <button
+                  <Button
+                    variant="option"
+                    size="multiline"
                     key={option.id}
                     type="button"
                     role={isMulti ? "checkbox" : "radio"}
+                    tabIndex={isMulti || checked || (!activeDraft.selected.length && !index) ? 0 : -1}
                     aria-checked={checked}
                     disabled={sending || !onSubmit}
                     onClick={() => toggleOption(activeField, option.id)}
-                    className={cn(
-                      "flex w-full cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2 text-left text-[13.5px] leading-snug transition-colors disabled:cursor-not-allowed disabled:opacity-60",
-                      checked
-                        ? "border-border bg-muted text-foreground"
-                        : "border-transparent bg-transparent text-foreground hover:bg-muted/50",
-                    )}
+                    className="w-full"
                   >
                     <Icon
                       className={cn(
                         "mt-0.5 size-4 shrink-0",
-                        checked ? "text-foreground" : "text-muted-foreground",
+                        checked ? "text-content-primary" : "text-content-secondary",
                       )}
                     />
                     <span className="flex min-w-0 flex-col gap-0.5">
                       <span className="wrap-anywhere">
                         {option.label}
                         {option.recommended && (
-                          <span className="ml-1.5 inline-flex items-center rounded-md bg-green-500/10 px-1.5 py-0.5 text-[11px] font-medium text-green-700 dark:text-green-400">
+                          <span className="ml-1.5 inline-flex items-center rounded-control bg-status-success-subtle px-1.5 py-0.5 text-meta font-medium text-status-success">
                             推荐
                           </span>
                         )}
                       </span>
                       {option.description && (
-                        <span className="text-xs font-normal text-muted-foreground">
+                        <span className="text-caption font-normal text-content-secondary">
                           {option.description}
                         </span>
                       )}
                     </span>
-                  </button>
+                  </Button>
                 );
               })}
             </div>
@@ -515,6 +530,7 @@ function QuestionForm({ request, onSubmit }: QuestionFormCardProps) {
 
           {isSelect && activeField.otherKey && (
             <Textarea
+              size="sm"
               rows={1}
               aria-label={`${activeField.label} - 其他或补充说明`}
               placeholder={
@@ -528,7 +544,6 @@ function QuestionForm({ request, onSubmit }: QuestionFormCardProps) {
                   other: event.currentTarget.value,
                 })
               }
-              className="min-h-9 resize-y text-[13.5px]"
             />
           )}
 
@@ -547,13 +562,13 @@ function QuestionForm({ request, onSubmit }: QuestionFormCardProps) {
                   text: event.currentTarget.value,
                 })
               }
-              className="min-h-16 resize-y text-[13.5px]"
             />
           )}
 
           {activeField.kind === "boolean" && (
             <div
               role="radiogroup"
+              onKeyDown={moveRadio}
               aria-label={activeField.label}
               className="flex items-center gap-2"
             >
@@ -563,10 +578,13 @@ function QuestionForm({ request, onSubmit }: QuestionFormCardProps) {
               ].map(({ label, val }) => {
                 const checked = activeDraft.boolValue === val;
                 return (
-                  <button
+                  <Button
+                    variant="option"
+                    size="default"
                     key={label}
                     type="button"
                     role="radio"
+                    tabIndex={checked || (activeDraft.boolValue === null && val) ? 0 : -1}
                     aria-checked={checked}
                     disabled={sending || !onSubmit}
                     onClick={() =>
@@ -574,12 +592,6 @@ function QuestionForm({ request, onSubmit }: QuestionFormCardProps) {
                         boolValue: checked ? null : val,
                       })
                     }
-                    className={cn(
-                      "inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-[13.5px] transition-colors disabled:cursor-not-allowed disabled:opacity-60",
-                      checked
-                        ? "border-border bg-muted font-medium text-foreground"
-                        : "border-border/60 text-muted-foreground hover:bg-muted/50 hover:text-foreground",
-                    )}
                   >
                     {checked ? (
                       <CircleDot className="size-3.5" />
@@ -587,7 +599,7 @@ function QuestionForm({ request, onSubmit }: QuestionFormCardProps) {
                       <Circle className="size-3.5" />
                     )}
                     {label}
-                  </button>
+                  </Button>
                 );
               })}
             </div>
@@ -595,7 +607,9 @@ function QuestionForm({ request, onSubmit }: QuestionFormCardProps) {
 
           {activeField.kind === "number" && (
             <div className="flex flex-col gap-1">
-              <input
+              <Input
+                fieldSize="lg"
+                aria-invalid={activeNumberBad}
                 type="number"
                 step={activeField.integerOnly ? 1 : "any"}
                 min={activeField.minimum ?? undefined}
@@ -612,10 +626,9 @@ function QuestionForm({ request, onSubmit }: QuestionFormCardProps) {
                 placeholder={
                   activeField.integerOnly ? "请输入整数" : "请输入数字"
                 }
-                className="h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-[13.5px] shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50"
               />
               {activeNumberBad && (
-                <p role="alert" className="text-xs text-destructive">
+                <p role="alert" className="text-caption text-status-error">
                   请输入有效{activeField.integerOnly ? "整数" : "数字"}
                   {activeField.minimum != null || activeField.maximum != null
                     ? `（范围 ${activeField.minimum ?? "-∞"} ~ ${activeField.maximum ?? "+∞"}）`
@@ -628,14 +641,14 @@ function QuestionForm({ request, onSubmit }: QuestionFormCardProps) {
       )}
 
       {error && (
-        <p role="alert" className="px-3.5 pb-2 text-xs text-destructive">
+        <p role="alert" className="px-3.5 pb-2 text-caption text-status-error">
           {error}
         </p>
       )}
 
       <div
         className={cn(
-          "flex items-center gap-2 border-t border-border/60 px-3.5 py-2.5",
+          "flex items-center gap-2 border-t border-line-subtle/60 px-3.5 py-2.5",
           isMultiStep ? "justify-between" : "justify-end",
         )}
       >
@@ -646,7 +659,6 @@ function QuestionForm({ request, onSubmit }: QuestionFormCardProps) {
             variant="outline"
             disabled={sending || isFirst}
             onClick={goPrev}
-            className="gap-1"
           >
             <ChevronLeft className="size-3.5" />
             上一题
@@ -668,7 +680,6 @@ function QuestionForm({ request, onSubmit }: QuestionFormCardProps) {
               size="sm"
               disabled={!canAdvance}
               onClick={goNext}
-              className="gap-1"
             >
               下一题
               <ChevronRight className="size-3.5" />

@@ -48,7 +48,11 @@ export function percent(v: number) {
   return Number(v.toFixed(1)) + "%";
 }
 export const tone = (v: number) =>
-  v > 50 ? "#61e6b1" : v >= 20 ? "#ffb455" : "#ff7278";
+  v > 50
+    ? "var(--color-status-success)"
+    : v >= 20
+      ? "var(--color-status-warning)"
+      : "var(--color-status-error)";
 export function reset(l: UsageLimit, now: number) {
   if (!l.reset) return l.remaining >= 99.9 ? "满额" : "重置时间未知";
   const minutes = Math.ceil((l.reset - now) / 60);

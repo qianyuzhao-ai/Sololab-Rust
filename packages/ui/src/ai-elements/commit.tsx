@@ -1,7 +1,7 @@
 "use client";
 
-import { Avatar, AvatarFallback } from "./ui/avatar";
-import { Button } from "./ui/button";
+import { Avatar, AvatarFallback } from "../ui/avatar";
+import { Button } from "../ui/button";
 import {
   Collapsible,
   CollapsibleContent,
@@ -23,7 +23,8 @@ export type CommitProps = ComponentProps<typeof Collapsible>;
 
 export const Commit = ({ className, children, ...props }: CommitProps) => (
   <Collapsible
-    className={cn("rounded-lg border bg-background", className)}
+    variant="panel"
+    className={className}
     {...props}
   >
     {children}
@@ -56,7 +57,7 @@ export const CommitHash = ({
   children,
   ...props
 }: CommitHashProps) => (
-  <span className={cn("font-mono text-xs", className)} {...props}>
+  <span className={cn("font-mono text-caption", className)} {...props}>
     <GitCommitIcon className="mr-1 inline-block size-3" />
     {children}
   </span>
@@ -69,7 +70,7 @@ export const CommitMessage = ({
   children,
   ...props
 }: CommitMessageProps) => (
-  <span className={cn("font-medium text-sm", className)} {...props}>
+  <span className={cn("font-medium text-body", className)} {...props}>
     {children}
   </span>
 );
@@ -83,7 +84,7 @@ export const CommitMetadata = ({
 }: CommitMetadataProps) => (
   <div
     className={cn(
-      "flex items-center gap-2 text-muted-foreground text-xs",
+      "flex items-center gap-2 text-content-secondary text-caption",
       className
     )}
     {...props}
@@ -137,8 +138,8 @@ export const CommitAuthorAvatar = ({
   className,
   ...props
 }: CommitAuthorAvatarProps) => (
-  <Avatar className={cn("size-8", className)} {...props}>
-    <AvatarFallback className="text-xs">{initials}</AvatarFallback>
+  <Avatar className={className} {...props}>
+    <AvatarFallback>{initials}</AvatarFallback>
   </Avatar>
 );
 
@@ -175,7 +176,7 @@ export const CommitTimestamp = ({
 
   return (
     <time
-      className={cn("text-xs", className)}
+      className={cn("text-caption", className)}
       dateTime={date.toISOString()}
       {...props}
     >
@@ -256,9 +257,9 @@ export const CommitCopyButton = ({
 
   return (
     <Button
-      className={cn("size-7 shrink-0", className)}
+      className={className}
       onClick={copyToClipboard}
-      size="icon"
+      size="icon-sm"
       variant="ghost"
       {...props}
     >
@@ -274,7 +275,7 @@ export const CommitContent = ({
   children,
   ...props
 }: CommitContentProps) => (
-  <CollapsibleContent className={cn("border-t p-3", className)} {...props}>
+  <CollapsibleContent variant="panel" className={className} {...props}>
     {children}
   </CollapsibleContent>
 );
@@ -300,7 +301,7 @@ export const CommitFile = ({
 }: CommitFileProps) => (
   <div
     className={cn(
-      "flex items-center justify-between gap-2 rounded px-2 py-1 text-sm hover:bg-muted/50",
+      "flex items-center justify-between gap-2 rounded-tiny px-2 py-1 text-body hover:bg-surface-panel/50",
       className
     )}
     {...props}
@@ -322,10 +323,10 @@ export const CommitFileInfo = ({
 );
 
 const fileStatusStyles = {
-  added: "text-green-600 dark:text-green-400",
-  deleted: "text-red-600 dark:text-red-400",
-  modified: "text-yellow-600 dark:text-yellow-400",
-  renamed: "text-blue-600 dark:text-blue-400",
+  added: "text-status-success",
+  deleted: "text-status-error",
+  modified: "text-status-warning",
+  renamed: "text-status-progress",
 };
 
 const fileStatusLabels = {
@@ -347,7 +348,7 @@ export const CommitFileStatus = ({
 }: CommitFileStatusProps) => (
   <span
     className={cn(
-      "font-medium font-mono text-xs",
+      "font-medium font-mono text-caption",
       fileStatusStyles[status],
       className
     )}
@@ -364,7 +365,7 @@ export const CommitFileIcon = ({
   ...props
 }: CommitFileIconProps) => (
   <FileIcon
-    className={cn("size-3.5 shrink-0 text-muted-foreground", className)}
+    className={cn("size-3.5 shrink-0 text-content-secondary", className)}
     {...props}
   />
 );
@@ -376,7 +377,7 @@ export const CommitFilePath = ({
   children,
   ...props
 }: CommitFilePathProps) => (
-  <span className={cn("truncate font-mono text-xs", className)} {...props}>
+  <span className={cn("truncate font-mono text-caption", className)} {...props}>
     {children}
   </span>
 );
@@ -390,7 +391,7 @@ export const CommitFileChanges = ({
 }: CommitFileChangesProps) => (
   <div
     className={cn(
-      "flex shrink-0 items-center gap-1 font-mono text-xs",
+      "flex shrink-0 items-center gap-1 font-mono text-caption",
       className
     )}
     {...props}
@@ -415,7 +416,7 @@ export const CommitFileAdditions = ({
 
   return (
     <span
-      className={cn("text-green-600 dark:text-green-400", className)}
+      className={cn("text-status-success", className)}
       {...props}
     >
       {children ?? (
@@ -444,7 +445,7 @@ export const CommitFileDeletions = ({
 
   return (
     <span
-      className={cn("text-red-600 dark:text-red-400", className)}
+      className={cn("text-status-error", className)}
       {...props}
     >
       {children ?? (

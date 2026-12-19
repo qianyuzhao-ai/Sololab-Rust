@@ -7,7 +7,7 @@ import { appendPages, writeFrames } from "../src/views/canvas/model.ts";
 const server = await createServer({
   root: fileURLToPath(new URL("../", import.meta.url)),
   configFile: false,
-  server: { middlewareMode: true, watch: null, hmr: false },
+  server: { middlewareMode: true, ws: false, watch: null, hmr: false },
   optimizeDeps: { noDiscovery: true },
 });
 after(() => server.close());

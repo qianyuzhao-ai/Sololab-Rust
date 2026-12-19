@@ -63,11 +63,11 @@ export function CliBrandLogo({
     const item = logoMap[provider];
     return (
       <img
+        data-sl-monochrome={item.monochrome || undefined}
         alt={item.alt}
         aria-hidden="true"
         className={cn(
           "shrink-0 select-none object-contain",
-          item.monochrome && "dark:invert",
           className,
         )}
         height={size}
@@ -82,7 +82,7 @@ export function CliBrandLogo({
     <span
       aria-hidden="true"
       className={cn(
-        "inline-flex shrink-0 items-center justify-center rounded-oreo-tiny border border-oreo-border-subtle bg-oreo-subtle font-mono text-[9px] font-semibold text-oreo-secondary select-none",
+        "inline-flex shrink-0 items-center justify-center rounded-tiny border border-line-subtle bg-surface-muted font-mono text-micro font-semibold text-content-secondary select-none",
         className,
       )}
       style={{ width: size, height: size }}
@@ -129,25 +129,25 @@ export function AgentStatusBadge({ agent }: AgentStatusBadgeProps) {
       ? "bg-status-success"
       : agent.cliInstalled
         ? "bg-status-warning"
-        : "bg-oreo-disabled";
+        : "bg-content-disabled";
 
   return (
-    <div className="flex items-center justify-between gap-3 rounded-oreo-card-sm border border-oreo-border-subtle bg-oreo-elevated px-3 py-2.5">
+    <div className="flex items-center justify-between gap-3 rounded-card border border-line-subtle bg-surface-panel px-3 py-2.5">
       <div className="flex min-w-0 items-center gap-2.5">
         <CliBrandLogo provider={agent.provider} size={18} />
         <div className="flex min-w-0 flex-col gap-0.5">
-          <span className="truncate text-[13px] font-medium text-foreground">
+          <span className="truncate text-ui font-medium text-content-primary">
             {agent.displayName}
           </span>
-          <code className="truncate font-mono text-[11px] text-oreo-tertiary">
+          <code className="truncate font-mono text-meta text-content-tertiary">
             {[agent.acpCommand, ...agent.acpArgs].join(" ")}
           </code>
         </div>
       </div>
-      <span className="inline-flex shrink-0 items-center gap-1.5 text-xs whitespace-nowrap text-oreo-secondary">
+      <span className="inline-flex shrink-0 items-center gap-1.5 text-caption whitespace-nowrap text-content-secondary">
         <span
           aria-hidden="true"
-          className={cn("size-1.5 rounded-full", dotClass)}
+          className={cn("size-1.5 rounded-pill", dotClass)}
         />
         {statusLabel}
       </span>

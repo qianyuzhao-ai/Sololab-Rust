@@ -1,7 +1,7 @@
 "use client";
 
-import { Alert, AlertDescription } from "./ui/alert";
-import { Button } from "./ui/button";
+import { Alert, AlertDescription } from "../ui/alert";
+import { Button } from "../ui/button";
 import { cn } from "../lib/utils";
 import type { ToolUIPart } from "./types";
 import type { ComponentProps, ReactNode } from "react";
@@ -68,7 +68,7 @@ export const Confirmation = ({
 
   return (
     <ConfirmationContext.Provider value={contextValue}>
-      <Alert className={cn("flex flex-col gap-2", className)} {...props} />
+      <Alert layout="stack" className={className} {...props} />
     </ConfirmationContext.Provider>
   );
 };
@@ -79,7 +79,7 @@ export const ConfirmationTitle = ({
   className,
   ...props
 }: ConfirmationTitleProps) => (
-  <AlertDescription className={cn("inline", className)} {...props} />
+  <AlertDescription inline className={className} {...props} />
 );
 
 export interface ConfirmationRequestProps {
@@ -165,5 +165,5 @@ export const ConfirmationActions = ({
 export type ConfirmationActionProps = ComponentProps<typeof Button>;
 
 export const ConfirmationAction = (props: ConfirmationActionProps) => (
-  <Button className="h-8 px-3 text-sm" type="button" {...props} />
+  <Button type="button" {...props} />
 );

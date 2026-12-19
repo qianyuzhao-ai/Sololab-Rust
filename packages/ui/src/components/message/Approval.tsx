@@ -47,33 +47,33 @@ export function Approval({
       : JSON.stringify(request.rawInput, null, 2);
   return (
     <Card
+      variant="flat"
       aria-label={title}
-      className="gap-3 rounded-xl py-3.5 text-sm shadow-none"
     >
       <CardHeader>
         <CardTitle>{title}</CardTitle>
         {request.title && <CardDescription>{request.title}</CardDescription>}
       </CardHeader>
-      <CardContent className="flex min-w-0 flex-col gap-1.5 wrap-break-word">
+      <CardContent>
         {input && (
-          <pre className="max-h-48 overflow-auto rounded-md bg-muted px-2.5 py-2 font-mono text-xs whitespace-pre-wrap break-all">
+          <pre className="max-h-48 overflow-auto rounded-control bg-surface-panel px-2.5 py-2 font-mono text-caption whitespace-pre-wrap break-all">
             {input}
           </pre>
         )}
         {request.autoReview?.trigger}
         {request.locations.map(({ path, line }, index) => (
-          <p key={index} className="font-mono text-xs text-muted-foreground">
+          <p key={index} className="font-mono text-caption text-content-secondary">
             {path}
             {line ? `:${line}` : ""}
           </p>
         ))}
         {error && (
-          <p role="alert" className="text-xs text-destructive">
+          <p role="alert" className="text-caption text-status-error">
             {error}
           </p>
         )}
       </CardContent>
-      <CardFooter className="flex-wrap justify-end gap-2">
+      <CardFooter>
         {onPreviewChanges && (
           <Button size="sm" variant="ghost" onClick={onPreviewChanges}>
             预览变更

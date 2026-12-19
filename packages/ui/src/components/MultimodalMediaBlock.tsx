@@ -28,7 +28,7 @@ export function MultimodalMediaBlock({
               src={item.dataUrl}
               alt={item.title}
               loading="lazy"
-              className="h-auto max-w-full rounded-lg"
+              className="h-auto max-w-full rounded-card"
             />
           );
         }

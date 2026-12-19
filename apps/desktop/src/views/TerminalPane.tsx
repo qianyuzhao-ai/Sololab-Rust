@@ -20,13 +20,19 @@ export default function TerminalPane({ active, workspaceId }: TerminalProps) {
   useEffect(() => {
     const host = container.current;
     if (!host) return;
+    const styles = getComputedStyle(host);
+    const token = (name: string) => styles.getPropertyValue(name).trim();
+    const fontSize = parseFloat(token("--text-ui"));
     const term = new Terminal({
       cursorBlink: true,
-      fontFamily: 'Menlo, Consolas, "Liberation Mono", monospace',
-      fontSize: 13,
-      lineHeight: 1.2,
+      fontFamily: token("--font-mono"),
+      fontSize,
+      lineHeight: parseFloat(token("--text-ui--line-height")) / fontSize,
       scrollback: 5000,
-      theme: { background: "#141416", foreground: "#e4e4e7" },
+      theme: {
+        background: token("--color-surface-terminal"),
+        foreground: token("--color-content-terminal"),
+      },
     });
     terminal.current = term;
     const fit = new FitAddon();
@@ -98,14 +104,14 @@ export default function TerminalPane({ active, workspaceId }: TerminalProps) {
   }, [active, generation]);
 
   if (!isTauriRuntime()) {
-    return <p className="p-4 text-xs text-oreo-secondary">请在 Sololab 桌面端打开交互式终端。</p>;
+    return <p className="p-4 text-caption text-content-secondary">请在 Sololab 桌面端打开交互式终端。</p>;
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col bg-[#141416] p-3">
+    <div className="flex min-h-0 flex-1 flex-col bg-surface-terminal p-3">
       <div className="min-h-0 flex-1 overflow-hidden" ref={container} />
       {message && (
-        <div className="flex items-center justify-between gap-2 pt-2 text-xs text-zinc-300">
+        <div className="flex items-center justify-between gap-2 pt-2 text-caption text-content-terminal-muted">
           <span className="break-all">{message}</span>
           <Button
             onClick={() => {

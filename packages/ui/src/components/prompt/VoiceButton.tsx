@@ -189,14 +189,19 @@ function AudioWaveLine({
     let smooth = mode === "starting" ? 0.08 : 0.14;
     let last = performance.now();
 
-    function resolveColors() {
-      const dark =
-        document.documentElement.classList.contains("dark") ||
-        document.documentElement.dataset.theme === "dark";
-      return dark
-        ? { primary: "#60a5fa", secondary: "rgba(129, 140, 248, 0.45)" }
-        : { primary: "#3e63dd", secondary: "rgba(62, 99, 221, 0.34)" };
-    }
+    const readInk = () => getComputedStyle(canvas).getPropertyValue("--color-status-progress").trim();
+    let ink = readInk();
+    const themeObserver = new MutationObserver(() => {
+      ink = readInk();
+      if (reduced) {
+        cancelAnimationFrame(raf);
+        raf = requestAnimationFrame(render);
+      }
+    });
+    themeObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["class", "data-theme"],
+    });
 
     function drawCurve(
       stroke: string,
@@ -249,7 +254,6 @@ function AudioWaveLine({
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, width, height);
 
-      const { primary, secondary } = resolveColors();
       const maxAmp = height * 0.42;
       const primaryAmp =
         mode === "starting"
@@ -257,10 +261,12 @@ function AudioWaveLine({
           : Math.max(1.8, (0.16 + smooth * 0.84) * maxAmp);
 
       if (mode === "recording") {
-        drawCurve(secondary, 1.5, primaryAmp * 0.72, 2.15, -phase * 0.78 + 1.3);
+        ctx.globalAlpha = 0.4;
+        drawCurve(ink, 1.5, primaryAmp * 0.72, 2.15, -phase * 0.78 + 1.3);
+        ctx.globalAlpha = 1;
       }
       drawCurve(
-        primary,
+        ink,
         mode === "starting" ? 1.6 : 1.9,
         primaryAmp,
         mode === "starting" ? 1.5 : 2.35,
@@ -274,7 +280,10 @@ function AudioWaveLine({
     }
 
     raf = requestAnimationFrame(render);
-    return () => cancelAnimationFrame(raf);
+    return () => {
+      themeObserver.disconnect();
+      cancelAnimationFrame(raf);
+    };
   }, [levelRef, mode, width, height, synthetic]);
 
   return (
@@ -319,14 +328,14 @@ export function VoiceButton({
     <div
       data-voice-morph={phase}
       className={cn(
-        "flex h-8 shrink-0 items-center overflow-hidden rounded-full transition-[width,background-color,border-color,padding] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
-        phase === "idle" && "w-8 justify-end border border-transparent bg-transparent p-0",
+        "flex h-8 shrink-0 items-center overflow-hidden rounded-pill sl-voice-control has-focus-visible:outline-2 has-focus-visible:outline-focus duration-pane ease-pane motion-reduce:transition-none",
+        phase === "idle" && "w-8 justify-end bg-transparent p-0",
         phase === "starting" &&
-          "w-[152px] justify-between gap-1.5 border border-status-progress/30 bg-status-progress-subtle pr-1 pl-1",
+          "w-38 justify-between gap-1.5 border border-status-progress/30 bg-status-progress-subtle pr-1 pl-1",
         phase === "recording" &&
-          "w-[234px] justify-between gap-1.5 border border-status-progress/30 bg-status-progress-subtle pr-1 pl-1",
+          "w-58.5 justify-between gap-1.5 border border-status-progress/30 bg-status-progress-subtle pr-1 pl-1",
         phase === "transcribing" &&
-          "w-[126px] justify-between gap-1.5 border border-status-progress/30 bg-status-progress-subtle pr-2.5 pl-1",
+          "w-31.5 justify-between gap-1.5 border border-status-progress/30 bg-status-progress-subtle pr-2.5 pl-1",
       )}
     >
       {!active ? (
@@ -338,27 +347,26 @@ export function VoiceButton({
           aria-label="语音输入"
           aria-pressed={false}
           onClick={toggle}
-          className="size-8 rounded-full text-foreground"
         >
           <Mic aria-hidden="true" />
         </Button>
       ) : (
         <>
-          <button
-            type="button"
+          <Button
+            variant="ghost"
+            size="icon-xs"
             aria-label={phase === "transcribing" ? "取消转写" : "取消录音"}
             title="取消 (Esc)"
             onClick={cancel}
-            className="grid size-[22px] shrink-0 cursor-pointer place-items-center rounded-full bg-foreground/5 text-oreo-secondary transition-colors hover:bg-foreground/10 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none"
           >
             <X className="size-3" strokeWidth={2.3} aria-hidden="true" />
-          </button>
+          </Button>
 
           {phase === "starting" && (
             <>
               <span
                 role="status"
-                className="shrink-0 text-xs font-medium whitespace-nowrap text-status-progress"
+                className="shrink-0 text-caption font-medium whitespace-nowrap text-status-progress"
               >
                 启动中…
               </span>
@@ -369,14 +377,13 @@ export function VoiceButton({
                 height={18}
                 synthetic={false}
               />
-              <button
-                type="button"
+              <Button
+                size="icon-xs"
                 disabled
                 aria-label="正在启动麦克风"
-                className="grid size-6 shrink-0 place-items-center rounded-full bg-status-progress/35 text-white"
               >
                 <Check className="size-3.5" strokeWidth={2.5} aria-hidden="true" />
-              </button>
+              </Button>
             </>
           )}
 
@@ -384,11 +391,11 @@ export function VoiceButton({
             <>
               <span
                 role="status"
-                className="inline-flex shrink-0 items-center gap-1.5 text-xs font-medium whitespace-nowrap text-status-progress"
+                className="inline-flex shrink-0 items-center gap-1.5 text-caption font-medium whitespace-nowrap text-status-progress"
               >
                 <span
                   aria-hidden="true"
-                  className="size-1.5 rounded-full bg-status-progress motion-safe:animate-pulse"
+                  className="size-1.5 rounded-pill bg-status-progress motion-safe:animate-pulse"
                 />
                 录制中
               </span>
@@ -399,27 +406,26 @@ export function VoiceButton({
                 height={20}
                 synthetic={!hasNativeLevel}
               />
-              <span className="shrink-0 font-mono text-[11px] text-oreo-secondary tabular-nums">
+              <span className="shrink-0 font-mono text-meta text-content-secondary tabular-nums">
                 {time}
               </span>
-              <button
-                type="button"
+              <Button
+                size="icon-xs"
                 data-dictation-toggle=""
                 aria-label="完成录音"
                 aria-pressed={true}
                 title="完成录音"
                 onClick={toggle}
-                className="grid size-6 shrink-0 cursor-pointer place-items-center rounded-full bg-status-progress text-white transition-transform hover:opacity-92 active:scale-95 focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none"
               >
                 <Check className="size-3.5" strokeWidth={2.6} aria-hidden="true" />
-              </button>
+              </Button>
             </>
           )}
 
           {phase === "transcribing" && (
             <span
               role="status"
-              className="inline-flex min-w-0 flex-1 items-center justify-center gap-1.5 text-xs font-medium whitespace-nowrap text-status-progress"
+              className="inline-flex min-w-0 flex-1 items-center justify-center gap-1.5 text-caption font-medium whitespace-nowrap text-status-progress"
             >
               <LoaderCircle
                 className="size-3.5 shrink-0 motion-safe:animate-spin"

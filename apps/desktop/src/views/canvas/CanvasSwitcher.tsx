@@ -1,6 +1,6 @@
 import { ChevronDownIcon, FolderIcon, FolderOpenIcon, FolderXIcon, PanelsTopLeftIcon, PlusIcon } from "lucide-react";
 import type { WorkspaceProject } from "@sololab/shared-types";
-import { ActionMenu } from "@sololab/ui";
+import { ActionMenu, Button } from "@sololab/ui";
 import { isTauriRuntime } from "../../bridge/tauriBridge";
 import type { useLibrary } from "./CanvasLibrary";
 
@@ -32,7 +32,7 @@ export function CanvasSwitcher({ projects, workspaceId, onProject, library, bloc
   return (
     <div className="canvas-switcher" role="group" aria-label="项目与画布">
       <ActionMenu label="切换项目" align="start" side="bottom" disabled={blocked}
-        className="max-h-72 w-60 overflow-y-auto"
+        className="w-60"
         items={[
           { label: "无项目", icon: FolderXIcon, checked: workspaceId === null, action: () => void switchProject(null) },
           ...projects.map((item) => ({
@@ -43,13 +43,13 @@ export function CanvasSwitcher({ projects, workspaceId, onProject, library, bloc
             label: "打开文件夹…", icon: FolderOpenIcon, action: () => void switchProject(),
           }] : []),
         ]}>
-        <button type="button" title={project?.rootPath ?? "无项目"} aria-label={`切换项目，当前为${project?.name ?? "无项目"}`}>
-          <FolderIcon /><span className="truncate">{project?.name ?? "无项目"}</span><ChevronDownIcon />
-        </button>
+        <Button variant="ghost" className="min-w-0 max-w-50 shrink" type="button" title={project?.rootPath ?? "无项目"} aria-label={`切换项目，当前为${project?.name ?? "无项目"}`}>
+          <FolderIcon /><span className="truncate">{project?.name ?? "无项目"}</span><ChevronDownIcon className="size-3" />
+        </Button>
       </ActionMenu>
-      <span className="h-4 shrink-0 border-l border-oreo-border" />
+      <span className="h-4 shrink-0 border-l border-line" />
       <ActionMenu label="切换画布" align="start" side="bottom" disabled={blocked}
-        className="max-h-72 w-56 overflow-y-auto"
+        className="w-56"
         items={[
           { label: "新建画布", icon: PlusIcon, action: onCreate },
           null,
@@ -60,9 +60,9 @@ export function CanvasSwitcher({ projects, workspaceId, onProject, library, bloc
             },
           })),
         ]}>
-        <button type="button" title={current.name} aria-label={`切换画布，当前为${current.name}`}>
-          <PanelsTopLeftIcon /><span className="truncate">{current.name}</span><ChevronDownIcon />
-        </button>
+        <Button variant="ghost" className="min-w-0 max-w-50 shrink" type="button" title={current.name} aria-label={`切换画布，当前为${current.name}`}>
+          <PanelsTopLeftIcon /><span className="truncate">{current.name}</span><ChevronDownIcon className="size-3" />
+        </Button>
       </ActionMenu>
     </div>
   );

@@ -9,7 +9,7 @@ import {
   CommitFileDeletions,
 } from "../ai-elements/commit";
 import { MessageAction } from "../ai-elements/message";
-import { Badge } from "../ai-elements/ui/badge";
+import { Badge } from "../ui/badge";
 
 export interface FileEditJumpCardProps {
   filePath: string;

@@ -8,7 +8,6 @@ import {
   Minimize2Icon,
   MoreHorizontalIcon,
   PlusIcon,
-  SearchIcon,
   ShapesIcon,
   ShieldAlertIcon,
   TerminalSquareIcon,
@@ -17,6 +16,8 @@ import {
 import {
   Badge,
   Button,
+  NativeSelect,
+  SearchField,
   PermissionApprovalCard,
   UnifiedDiffViewer,
   cn,
@@ -147,14 +148,14 @@ export function Inspector({
       style={{ width: fullscreen ? "100%" : width }}
       className={cn(
         open ? "flex" : "hidden",
-        "sl-inspector relative h-full min-w-[320px] flex-col bg-oreo-base",
-        !fullscreen && "border-l border-oreo-border-subtle",
+        "sl-inspector relative h-full min-w-80 flex-col bg-surface-base",
+        !fullscreen && "border-l border-line-subtle",
       )}
     >
       {!fullscreen && handle}
       {/* Extension Tab Bar (Figma: 02 · 基础框架 三栏扩展工作台) */}
       <div
-        className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-oreo-border-subtle px-3 pb-[3px]"
+        className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-line-subtle px-3 pb-1"
         data-tauri-drag-region
       >
         <div className="flex min-w-0 items-center gap-1">
@@ -174,48 +175,50 @@ export function Inspector({
                   key={id}
                   ref={active ? activeRef : null}
                   className={cn(
-                    "inline-flex h-7 shrink-0 items-center rounded-oreo-control border pr-1 text-xs font-medium transition-colors",
+                    "inline-flex h-7 shrink-0 items-center rounded-control border pr-1 text-caption font-medium transition-colors",
                     active
-                      ? "border-oreo-border-subtle bg-oreo-elevated text-foreground"
-                      : "border-transparent text-oreo-secondary hover:bg-oreo-hover hover:text-foreground",
+                      ? "border-focus/15 bg-selected text-selected-content"
+                      : "border-transparent text-content-secondary hover:bg-hover hover:text-content-primary",
                   )}
                 >
-                  <button
+                  <Button
+                    variant="ghost"
+                    size="xs"
                     title={label}
                     aria-pressed={active}
-                    className="inline-flex h-full cursor-pointer items-center gap-1.5 whitespace-nowrap pr-1.5 pl-2"
                     onClick={() => onSelectTab(id)}
                     type="button"
                   >
                     {Icon && (
                       <Icon
-                        className={cn("size-[13px]", view === "permissions" && badge > 0 && "text-status-warning")}
+                        className={cn("size-3.25", view === "permissions" && badge > 0 && "text-status-warning")}
                         strokeWidth={1.75}
                       />
                     )}
                     <span className="max-w-36 truncate">{label}</span>
                     {badge > 0 && (
-                      <span className="font-mono text-[10.5px] text-oreo-tertiary">{badge}</span>
+                      <span className="font-mono text-meta text-content-tertiary">{badge}</span>
                     )}
-                  </button>
-                  <button
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
                     aria-label={`关闭${label}`}
-                    className="inline-flex size-5 cursor-pointer items-center justify-center rounded text-oreo-tertiary hover:bg-oreo-subtle hover:text-foreground"
                     onClick={() => handleCloseTab(id)}
                     type="button"
                   >
                     <XIcon className="size-3" />
-                  </button>
+                  </Button>
                 </div>
               );
             })}
           </div>
           {overflow && (
-            <label title="所有标签页" className="relative grid size-7 shrink-0 place-items-center rounded-md text-oreo-secondary hover:bg-oreo-subtle">
+            <label title="所有标签页" className="relative grid has-focus-visible:outline-2 has-focus-visible:outline-focus size-7 shrink-0 place-items-center rounded-control text-content-secondary hover:bg-surface-muted">
               <ChevronDownIcon className="size-4" />
-              <select
+              <NativeSelect
+                variant="overlay"
                 aria-label="所有标签页"
-                className="absolute inset-0 size-full cursor-pointer opacity-0"
                 value={activeTabId}
                 onChange={(event) => onSelectTab(Number(event.target.value))}
               >
@@ -225,12 +228,11 @@ export function Inspector({
                     {tab.browserUrl ? ` · ${tab.browserUrl}` : ""}
                   </option>
                 ))}
-              </select>
+              </NativeSelect>
             </label>
           )}
           <Button
             aria-label="打开新标签页"
-            className="size-7 shrink-0 rounded-oreo-control text-oreo-secondary hover:bg-oreo-subtle hover:text-foreground"
             onClick={onNewTab}
             size="icon-sm"
             title="新标签页"
@@ -243,7 +245,6 @@ export function Inspector({
 
         <Button
           aria-label={fullscreen ? "退出右栏全屏" : "右栏全屏"}
-          className="size-6 shrink-0 rounded-[6px] text-oreo-secondary hover:bg-oreo-subtle hover:text-foreground"
           onClick={() => setFullscreen((v) => !v)}
           size="icon-xs"
           title={fullscreen ? "退出右栏全屏" : "右栏全屏"}
@@ -251,9 +252,9 @@ export function Inspector({
           variant="ghost"
         >
           {fullscreen ? (
-            <Minimize2Icon className="size-[13px]" strokeWidth={1.75} />
+            <Minimize2Icon className="size-3.25" strokeWidth={1.75} />
           ) : (
-            <Maximize2Icon className="size-[13px]" strokeWidth={1.75} />
+            <Maximize2Icon className="size-3.25" strokeWidth={1.75} />
           )}
         </Button>
       </div>
@@ -341,30 +342,23 @@ function InspectorContent({
     <div className={cn("sl-code-scroll min-h-0 flex-1 flex-col overflow-y-auto", active ? "flex" : "hidden")}>
       {tab === "launcher" ? (
         /* New Tab Body (Figma: Search or URL Omnibox + "打开" Launcher Cards) */
-        <div className="flex flex-1 flex-col gap-7 px-9 pt-[112px] pb-12">
+        <div className="flex flex-1 flex-col gap-7 px-9 pt-28 pb-12">
           <form onSubmit={handleOmniboxSubmit}>
-            <div className="flex h-[42px] w-full items-center gap-2.5 rounded-[22px] border border-oreo-border bg-oreo-elevated px-4 transition-colors focus-within:border-oreo-border-focus/50">
-              <SearchIcon
-                className="size-[15px] shrink-0 text-oreo-tertiary"
-                strokeWidth={1.75}
-              />
-              <input
-                aria-label={`在 ${readSearchEngine()} 中搜索或输入网址`}
-                className="w-full min-w-0 border-none bg-transparent text-[13px] text-foreground placeholder:text-oreo-tertiary outline-none"
-                onChange={(e) => setLauncherQuery(e.target.value)}
-                placeholder={`在 ${readSearchEngine()} 中搜索或输入网址`}
-                type="text"
-                value={launcherQuery}
-              />
-            </div>
+            <SearchField
+              aria-label={`在 ${readSearchEngine()} 中搜索或输入网址`}
+              fieldSize="lg"
+              placeholder={`在 ${readSearchEngine()} 中搜索或输入网址`}
+              value={launcherQuery}
+              onValueChange={setLauncherQuery}
+            />
           </form>
 
           <div className="flex flex-col gap-3.5">
             <div className="flex items-center justify-between px-0.5">
-              <span className="text-[12.5px] font-medium text-oreo-secondary">
+              <span className="text-ui font-medium text-content-secondary">
                 打开
               </span>
-              <MoreHorizontalIcon className="size-3.5 text-oreo-tertiary" />
+              <MoreHorizontalIcon className="size-3.5 text-content-tertiary" />
             </div>
 
             <div className="flex flex-wrap items-start gap-3">
@@ -414,34 +408,35 @@ function InspectorContent({
               ].map((card) => {
                 const Icon = card.icon;
                 return (
-                  <button
-                    className="group flex h-[86px] w-[116px] cursor-pointer flex-col items-start justify-between rounded-[14px] border border-oreo-border-subtle bg-oreo-elevated p-3.5 text-left transition-colors hover:border-oreo-border hover:bg-oreo-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20"
+                  <Button
+                    variant="secondary"
+                    size="tile"
                     key={card.id}
                     onClick={() => onSelectView(card.id)}
                     type="button"
                   >
                     <div className="flex w-full items-center justify-between">
                       <Icon
-                        className="size-4 text-oreo-secondary transition-colors group-hover:text-foreground"
+                        className="size-4 text-content-secondary transition-colors group-hover:text-content-primary"
                         strokeWidth={1.75}
                       />
                       {card.count > 0 ? (
-                        <span className="tabular-nums font-mono text-[10.5px] text-oreo-tertiary">
+                        <span className="tabular-nums font-mono text-meta text-content-tertiary">
                           {card.count}
                         </span>
                       ) : null}
                     </div>
-                    <span className="text-[13px] font-medium text-foreground">
+                    <span className="text-ui font-medium text-content-primary">
                       {card.title}
                     </span>
-                  </button>
+                  </Button>
                 );
               })}
             </div>
           </div>
         </div>
       ) : tab === "canvas" ? (
-        <Suspense fallback={<div className="p-4 text-xs text-oreo-secondary">正在打开画布…</div>}>
+        <Suspense fallback={<div className="p-4 text-caption text-content-secondary">正在打开画布…</div>}>
           <CanvasPane
             projects={projects}
             onProject={onProject}
@@ -455,12 +450,12 @@ function InspectorContent({
       ) : tab === "diffs" ? (
         <div className="flex flex-col gap-3 p-4">
           {fileChanges.length === 0 ? (
-            <div className="rounded-oreo-card-sm border border-dashed border-oreo-border p-4 text-xs leading-relaxed text-oreo-secondary">
+            <div className="rounded-card border border-dashed border-line p-4 text-caption leading-relaxed text-content-secondary">
               当前会话尚无文件变更快照。点击主对话区中的文件变更条「在右栏查看变更」，将在此处定位并展开完整 Unified Diff。
             </div>
           ) : (
             <>
-              <div className="tabular-nums flex items-center justify-between px-0.5 text-xs text-oreo-secondary">
+              <div className="tabular-nums flex items-center justify-between px-0.5 text-caption text-content-secondary">
                 <span>
                   本轮涉及 {filteredFileChanges.length} 个文件变更
                 </span>
@@ -489,13 +484,13 @@ function InspectorContent({
           )}
         </div>
       ) : tab === "terminal" ? (
-        <Suspense fallback={<div className="p-4 text-xs text-oreo-secondary">正在加载终端…</div>}>
+        <Suspense fallback={<div className="p-4 text-caption text-content-secondary">正在加载终端…</div>}>
           <TerminalPane active={active} workspaceId={item.workspaceId ?? null} />
         </Suspense>
       ) : tab === "output" ? (
         <div className="flex flex-col gap-3 p-4">
           {terminalList.length === 0 ? (
-            <div className="rounded-oreo-card-sm border border-dashed border-oreo-border p-4 text-xs leading-relaxed text-oreo-secondary">
+            <div className="rounded-card border border-dashed border-line p-4 text-caption leading-relaxed text-content-secondary">
               当前会话尚无运行或已完成的命令终端流。
             </div>
           ) : (
@@ -505,17 +500,17 @@ function InspectorContent({
               return (
                 <div
                   className={cn(
-                    "overflow-hidden rounded-oreo-card-md border border-oreo-border-subtle bg-oreo-elevated p-1",
+                    "overflow-hidden rounded-panel border border-line-subtle bg-surface-panel p-1",
                     isFocused && "sl-diff-focused",
                   )}
                   key={term.terminalId}
                 >
                   <div className="flex items-center justify-between gap-2 px-2.5 py-1.5">
-                    <code className="truncate font-mono text-xs font-medium text-foreground">
+                    <code className="truncate font-mono text-caption font-medium text-content-primary">
                       $ {term.command}
                     </code>
                     <Badge
-                      className="h-[18px] px-1.5 font-mono text-[10px]"
+                      size="sm"
                       variant={
                         exitCode === 0
                           ? "mint"
@@ -529,7 +524,7 @@ function InspectorContent({
                         : "running"}
                     </Badge>
                   </div>
-                  <pre className="sl-code-scroll m-0 max-h-[420px] overflow-auto rounded-oreo-card-sm border border-oreo-border-subtle bg-[#141416] p-3 font-mono text-[11.5px] leading-[1.6] whitespace-pre-wrap text-zinc-200">
+                  <pre className="sl-code-scroll m-0 max-h-105 overflow-auto rounded-card border border-line-subtle bg-surface-terminal p-3 font-mono text-caption leading-relaxed whitespace-pre-wrap text-content-terminal">
                     {term.output}
                   </pre>
                 </div>
@@ -540,7 +535,7 @@ function InspectorContent({
       ) : (
         <div className="flex flex-col gap-3 p-4">
           {pendingPermissions.length === 0 ? (
-            <div className="rounded-oreo-card-sm border border-dashed border-oreo-border p-4 text-xs leading-relaxed text-oreo-secondary">
+            <div className="rounded-card border border-dashed border-line p-4 text-caption leading-relaxed text-content-secondary">
               当前没有待处理的权限审批请求。
             </div>
           ) : (

@@ -47,6 +47,19 @@ body {
   margin-left: calc(-1 * var(--sidebar-width) * var(--sidebar-closed));
 }
 
+.sl-chat-welcome {
+  container: welcome / size;
+}
+
+/* Leave space for the editor and queue when the draft grows. */
+@container welcome (height < 120px) {
+  .sl-chat-welcome > img { display: none; }
+}
+
+@container welcome (height < 52px) {
+  .sl-chat-welcome > div { display: none; }
+}
+
 .sl-chat-titlebar {
   /* Closed: toggle inset + 28px button + 8px gap. */
   padding-left: calc(24px + (var(--sidebar-toggle-inset, 16px) + 12px) * var(--sidebar-closed));
@@ -54,11 +67,11 @@ body {
 
 @media (prefers-reduced-motion: no-preference) {
   .sl-workbench {
-    transition: --sidebar-closed 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition: --sidebar-closed var(--transition-duration-pane) var(--ease-pane);
   }
 
   :root.mac-vibrancy {
-    transition: --sidebar-toggle-inset 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition: --sidebar-toggle-inset var(--transition-duration-pane) var(--ease-pane);
   }
 }
 
@@ -70,20 +83,16 @@ body {
 }
 
 .mac-vibrancy .sl-sidebar {
-  background-color: rgb(255 255 255 / 12%);
-  --oreo-text-secondary: rgb(0 0 0 / 70%);
-  --oreo-text-tertiary: rgb(0 0 0 / 58%);
-}
-
-.mac-vibrancy.dark .sl-sidebar {
-  background-color: rgb(12 12 16 / 16%);
-  --oreo-text-secondary: rgb(255 255 255 / 80%);
-  --oreo-text-tertiary: rgb(255 255 255 / 63%);
+  background-color: var(--color-surface-vibrancy);
+  --color-content-secondary: var(--color-content-vibrancy);
+  --color-content-tertiary: var(--color-content-vibrancy-muted);
 }
 
 @media (prefers-reduced-transparency: reduce) {
   :root.mac-vibrancy .sl-sidebar {
-    background-color: var(--oreo-bg-elevated);
+    background-color: var(--color-surface-panel);
+    --color-content-secondary: inherit;
+    --color-content-tertiary: inherit;
   }
 }
 
@@ -121,9 +130,9 @@ body {
   content: "";
   position: absolute;
   inset: 0 4px;
-  background: var(--oreo-status-progress);
+  background: var(--color-status-progress);
   opacity: 0;
-  transition: opacity 120ms;
+  transition: opacity var(--transition-duration-feedback) var(--ease-feedback);
 }
 
 .sl-sidebar-resizer:is(:hover, :focus-visible, [data-dragging="true"])::before {
@@ -146,14 +155,14 @@ body {
   width: 12px;
   height: 12px;
   border: 3px solid transparent;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--foreground) 32%, transparent) padding-box;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--color-content-primary) 32%, transparent) padding-box;
   touch-action: none;
   user-select: none;
 }
 
 .sl-scroll-thumb:is(:hover, :active) {
-  background-color: color-mix(in srgb, var(--foreground) 50%, transparent);
+  background-color: color-mix(in srgb, var(--color-content-primary) 50%, transparent);
 }
 
 .sl-startup-logo {
@@ -178,7 +187,7 @@ body {
 @media (prefers-reduced-motion: no-preference) {
   .sl-startup-indicator {
     display: block;
-    animation: sl-startup-progress 1.2s ease-in-out infinite;
+    animation: sl-startup-progress var(--transition-duration-loading) var(--ease-loading) infinite;
   }
 
   @keyframes sl-startup-progress {
@@ -198,7 +207,7 @@ body {
   }
 
   .sl-startup-rows img {
-    animation: sl-logo-assemble 180ms steps(5, end) backwards;
+    animation: sl-logo-assemble var(--transition-duration-disclose) steps(5, end) backwards;
   }
 
   .sl-startup-rows img:nth-child(even) {
@@ -216,7 +225,7 @@ body {
     clip-path: polygon(43% 0, 57% 0, 57% 29%, 71% 29%, 71% 43%, 100% 43%,
       100% 57%, 71% 57%, 71% 71%, 57% 71%, 57% 100%, 43% 100%, 43% 71%,
       29% 71%, 29% 57%, 0 57%, 0 43%, 29% 43%, 29% 29%, 43% 29%);
-    background: white;
+    background: var(--color-surface-frame);
     opacity: 0;
     animation: sl-logo-glint 2.4s steps(5) 480ms infinite;
   }

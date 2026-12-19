@@ -5,6 +5,7 @@ import {
   LoaderCircle,
   Users,
 } from "lucide-react";
+import { Progress } from "../ui/progress";
 import type { SubagentProgressInfo } from "@sololab/shared-types";
 import {
   Collapsible,
@@ -25,43 +26,38 @@ export function SubagentList({ agents }: { agents: SubagentProgressInfo[] }) {
   return (
     <section
       aria-label="子智能体"
-      className="min-w-0 overflow-hidden rounded-xl border border-border bg-background"
+      className="min-w-0 overflow-hidden rounded-panel border border-line-subtle bg-surface-base"
     >
-      <div className="flex items-center gap-2 px-3.5 py-2 text-xs">
+      <div className="flex items-center gap-2 px-3.5 py-2 text-caption">
         <Users className="size-4" />
         <span className="flex-1 font-medium">子智能体</span>
-        <span className="font-mono text-muted-foreground tabular-nums">
+        <span className="font-mono text-content-secondary tabular-nums">
           {done}/{agents.length}
         </span>
       </div>
-      <div className="h-0.5 bg-muted">
-        <div
-          className="h-full bg-foreground transition-[width]"
-          style={{ width: `${(100 * done) / agents.length}%` }}
-        />
-      </div>
-      <ol className="divide-y divide-border/60">
+      <Progress aria-label="子智能体完成数" size="xs" value={done} max={agents.length} />
+      <ol className="divide-y divide-line-subtle/60">
         {agents.map((agent) => (
           <li key={agent.subagentId}>
             <Collapsible>
-              <CollapsibleTrigger className="group/agent flex w-full min-w-0 items-center gap-2 px-3.5 py-2.5 text-left text-sm transition-colors hover:bg-muted/40">
+              <CollapsibleTrigger variant="row">
                 {agent.status === "completed" ? (
-                  <CircleCheck className="size-4 shrink-0 text-green-600" />
+                  <CircleCheck className="size-4 shrink-0 text-status-success" />
                 ) : agent.status === "failed" ? (
-                  <CircleX className="size-4 shrink-0 text-destructive" />
+                  <CircleX className="size-4 shrink-0 text-status-error" />
                 ) : (
                   <LoaderCircle className="size-4 shrink-0 motion-safe:animate-spin" />
                 )}
                 <span className="shrink-0 font-medium">{agent.role}</span>
-                <span className="flex-1 truncate text-xs text-muted-foreground">
+                <span className="flex-1 truncate text-caption text-content-secondary">
                   {agent.summary}
                 </span>
-                <span className="shrink-0 text-xs text-muted-foreground">
+                <span className="shrink-0 text-caption text-content-secondary">
                   {agent.toolCalls} 次调用
                 </span>
-                <ChevronRight className="size-3.5 shrink-0 transition-transform group-aria-expanded/agent:rotate-90" />
+                <ChevronRight className="size-3.5 shrink-0 transition-transform group-aria-expanded:rotate-90" />
               </CollapsibleTrigger>
-              <CollapsibleContent className="space-y-2 border-t border-border/50 bg-muted/20 px-3.5 py-3 text-xs wrap-anywhere">
+              <CollapsibleContent variant="detail">
                 <SubagentDetails subagent={agent} />
               </CollapsibleContent>
             </Collapsible>

@@ -9,11 +9,11 @@ import { cn } from "../lib/utils";
 import { BookIcon, ChevronDownIcon } from "lucide-react";
 import type { ComponentProps } from "react";
 
-export type SourcesProps = ComponentProps<"div">;
+export type SourcesProps = ComponentProps<typeof Collapsible>;
 
 export const Sources = ({ className, ...props }: SourcesProps) => (
   <Collapsible
-    className={cn("not-prose mb-4 text-primary text-xs", className)}
+    className={cn("mb-4", className)}
     {...props}
   />
 );
@@ -29,7 +29,8 @@ export const SourcesTrigger = ({
   ...props
 }: SourcesTriggerProps) => (
   <CollapsibleTrigger
-    className={cn("flex items-center gap-2", className)}
+    variant="compact"
+    className={className}
     {...props}
   >
     {children ?? (
@@ -48,11 +49,8 @@ export const SourcesContent = ({
   ...props
 }: SourcesContentProps) => (
   <CollapsibleContent
-    className={cn(
-      "mt-3 flex w-fit flex-col gap-2",
-      "data-[state=closed]:fade-out-0 data-[state=closed]:slide-out-to-top-2 data-[state=open]:slide-in-from-top-2 outline-none data-[state=closed]:animate-out data-[state=open]:animate-in",
-      className
-    )}
+    variant="list"
+    className={cn("mt-3", className)}
     {...props}
   />
 );

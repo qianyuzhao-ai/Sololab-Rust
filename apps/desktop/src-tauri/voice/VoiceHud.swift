@@ -621,13 +621,13 @@ final class VoiceHud {
 
         inner.addSubview(orbView)
 
-        primaryLabel.font = .systemFont(ofSize: 13.5, weight: .medium)
+        primaryLabel.font = .systemFont(ofSize: SoloLabTheme.fontUI, weight: .medium)
         primaryLabel.lineBreakMode = .byTruncatingHead
         primaryLabel.maximumNumberOfLines = 1
         primaryLabel.usesSingleLineMode = true
         inner.addSubview(primaryLabel)
 
-        timerLabel.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+        timerLabel.font = .monospacedDigitSystemFont(ofSize: SoloLabTheme.fontCaption, weight: .regular)
         timerLabel.alignment = .right
         inner.addSubview(timerLabel)
 
@@ -635,9 +635,9 @@ final class VoiceHud {
         inner.addSubview(dividerView)
 
         escChip.wantsLayer = true
-        escChip.layer?.cornerRadius = 9
+        escChip.layer?.cornerRadius = SoloLabTheme.radiusControl
         escChip.layer?.borderWidth = 0.75
-        escLabel.font = .systemFont(ofSize: 10.5, weight: .medium)
+        escLabel.font = .systemFont(ofSize: SoloLabTheme.fontMeta, weight: .medium)
         escLabel.alignment = .center
         escChip.addSubview(escLabel)
         inner.addSubview(escChip)
@@ -688,12 +688,12 @@ final class VoiceHud {
             panel.orderFrontRegardless()
             orbView.startAnimating(on: screen)
             NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0.08 : 0.18
+                ctx.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : SoloLabTheme.discloseDuration
                 ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
                 panel.animator().alphaValue = 1
             }
         } else {
-            let duration: TimeInterval = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0.08 : 0.22
+            let duration: TimeInterval = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : SoloLabTheme.paneDuration
             NSAnimationContext.runAnimationGroup { ctx in
                 ctx.duration = duration
                 ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
@@ -747,33 +747,28 @@ final class VoiceHud {
     }
 
     private func isDarkAppearance() -> Bool {
-        let match = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua])
+        let match = SoloLabTheme.preferredAppAppearance().bestMatch(from: [.darkAqua, .aqua])
         return match == .darkAqua
     }
 
     private func applyThemeAndContent(for state: VoiceHudState, dark: Bool) {
+        let theme: SoloLabTheme = dark ? .dark : .light
         if let visual = legacyBackdrop {
             visual.material = dark ? .hudWindow : .popover
             visual.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-            if dark {
-                tintLayer.colors = [
-                    NSColor(calibratedRed: 0.16, green: 0.18, blue: 0.25, alpha: 0.62).cgColor,
-                    NSColor(calibratedRed: 0.08, green: 0.09, blue: 0.13, alpha: 0.74).cgColor,
-                ]
-            } else {
-                tintLayer.colors = [
-                    NSColor(calibratedRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.64).cgColor,
-                    NSColor(calibratedRed: 0.94, green: 0.96, blue: 0.99, alpha: 0.52).cgColor,
-                ]
-            }
+            let opaque = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+            tintLayer.colors = [
+                theme.bgRaised.withAlphaComponent(opaque ? 1 : 0.64).cgColor,
+                theme.bgBase.withAlphaComponent(opaque ? 1 : 0.74).cgColor,
+            ]
         } else {
             #if compiler(>=6.2)
             if #available(macOS 26.0, *), let glass = glassContainer as? NSGlassEffectView {
                 switch state {
                 case .error:
-                    glass.tintColor = NSColor(calibratedRed: 0.96, green: 0.25, blue: 0.37, alpha: 0.18)
+                    glass.tintColor = theme.statusError.withAlphaComponent(0.18)
                 case .warning:
-                    glass.tintColor = NSColor(calibratedRed: 0.96, green: 0.62, blue: 0.05, alpha: 0.18)
+                    glass.tintColor = theme.statusWarning.withAlphaComponent(0.18)
                 default:
                     glass.tintColor = nil
                 }
@@ -781,19 +776,12 @@ final class VoiceHud {
             #endif
         }
 
-        let primaryColor = dark
-            ? NSColor.white.withAlphaComponent(0.95)
-            : NSColor(calibratedRed: 0.08, green: 0.09, blue: 0.12, alpha: 0.94)
-        let mutedColor = dark
-            ? NSColor.white.withAlphaComponent(0.58)
-            : NSColor(calibratedRed: 0.29, green: 0.33, blue: 0.39, alpha: 0.72)
-
-        primaryLabel.textColor = primaryColor
-        timerLabel.textColor = mutedColor
-        dividerView.layer?.backgroundColor = (dark ? NSColor.white.withAlphaComponent(0.16) : NSColor.black.withAlphaComponent(0.11)).cgColor
-        escChip.layer?.backgroundColor = (dark ? NSColor.white.withAlphaComponent(0.10) : NSColor.black.withAlphaComponent(0.06)).cgColor
-        escChip.layer?.borderColor = (dark ? NSColor.white.withAlphaComponent(0.16) : NSColor.black.withAlphaComponent(0.08)).cgColor
-        escLabel.textColor = mutedColor
+        primaryLabel.textColor = theme.textPrimary
+        timerLabel.textColor = theme.textSecondary
+        dividerView.layer?.backgroundColor = theme.borderDefault.cgColor
+        escChip.layer?.backgroundColor = theme.bgSubtle.cgColor
+        escChip.layer?.borderColor = theme.borderDefault.cgColor
+        escLabel.textColor = theme.textSecondary
 
         switch state {
         case .waking:
@@ -843,7 +831,7 @@ final class VoiceHud {
 
         case .error(let message):
             orbView.setMood(.error)
-            borderLayer.strokeColor = NSColor(calibratedRed: 0.96, green: 0.25, blue: 0.37, alpha: dark ? 0.48 : 0.38).cgColor
+            borderLayer.strokeColor = theme.statusError.withAlphaComponent(dark ? 0.48 : 0.38).cgColor
             primaryLabel.stringValue = message
             primaryLabel.maximumNumberOfLines = 1
             primaryLabel.usesSingleLineMode = true
@@ -855,7 +843,7 @@ final class VoiceHud {
 
         case .warning(let message):
             orbView.setMood(.warning)
-            borderLayer.strokeColor = NSColor(calibratedRed: 0.96, green: 0.62, blue: 0.05, alpha: dark ? 0.48 : 0.38).cgColor
+            borderLayer.strokeColor = theme.statusWarning.withAlphaComponent(dark ? 0.48 : 0.38).cgColor
             primaryLabel.stringValue = message
             primaryLabel.maximumNumberOfLines = 1
             primaryLabel.usesSingleLineMode = true
@@ -881,7 +869,7 @@ final class VoiceHud {
     }
 
     private func measureSize(for state: VoiceHudState) -> NSSize {
-        let font = primaryLabel.font ?? .systemFont(ofSize: 13.5, weight: .medium)
+        let font = primaryLabel.font ?? .systemFont(ofSize: SoloLabTheme.fontUI, weight: .medium)
         switch state {
         case .waking:
             return NSSize(width: 58, height: 58)

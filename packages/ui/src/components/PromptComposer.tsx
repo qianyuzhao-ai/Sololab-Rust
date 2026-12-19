@@ -8,6 +8,7 @@ import {
 } from "react";
 import {
   AlertCircle,
+  ArrowUp,
   ArrowUpToLine,
   CornerDownLeft,
   Loader2,
@@ -28,6 +29,7 @@ import type {
   ThinkingEffortLevel,
   PromptAttachment,
 } from "@sololab/shared-types";
+import { Input } from "../ui/input";
 import { Button } from "../ui/button";
 import { AttachmentBar } from "./prompt/AttachmentBar";
 import { ContextUsageRing } from "./ContextUsageRing";
@@ -249,92 +251,96 @@ export function PromptComposer(props: PromptComposerProps) {
       {interruptingDraft && (
         <div
           role="status"
-          className="flex items-center gap-2 rounded-xl border border-oreo-border-subtle bg-oreo-elevated px-3 py-2 text-xs"
+          className="flex items-center gap-2 rounded-panel border border-line-subtle bg-surface-panel px-3 py-2 text-caption"
         >
           <Loader2
-            className="size-3.5 shrink-0 animate-spin text-oreo-secondary"
+            className="size-3.5 shrink-0 animate-spin text-content-secondary"
             aria-hidden="true"
           />
-          <span className="shrink-0 text-oreo-secondary">正在打断并发送</span>
-          <span className="min-w-0 flex-1 truncate text-foreground">
+          <span className="shrink-0 text-content-secondary">正在打断并发送</span>
+          <span className="min-w-0 flex-1 truncate text-content-primary">
             {interruptingDraft.text || interruptingDraft.files[0]?.name}
           </span>
           {onCancelInterrupt && (
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              size="icon-xs"
               aria-label="取消打断发送"
               title="取消打断发送"
-              className="cursor-pointer rounded-full p-0.5 text-oreo-secondary hover:bg-oreo-hover hover:text-foreground"
               onClick={onCancelInterrupt}
             >
               <X size={14} />
-            </button>
+            </Button>
           )}
         </div>
       )}
       {queue.length > 0 && updateQueue && (
-        <div className="max-h-32 overflow-auto rounded-xl bg-oreo-elevated p-2 text-xs">
-          <div className="px-1 py-1 text-oreo-secondary">
+        <div className="max-h-32 overflow-auto rounded-panel bg-surface-panel p-2 text-caption">
+          <div className="flex items-center px-1 py-1 text-content-secondary">
             {running ? "排队中" : "队列已暂停"} · {queue.length}
             {!running && props.resumeQueue && (
-              <button
-                type="button"
-                className="float-right underline"
+              <Button
+                variant="link"
+                size="xs"
+                className="ml-auto"
                 disabled={disabled}
                 onClick={props.resumeQueue}
               >
                 继续执行
-              </button>
+              </Button>
             )}
           </div>
           {queue.map((item, i) => (
             <div
               key={i}
-              className="flex items-center gap-2 p-1 [&_button]:cursor-pointer"
+              className="flex items-center gap-1 p-1"
             >
               <span className="min-w-0 flex-1 truncate">
                 {item.text || item.files[0]?.name}
               </span>
               {running && onInterrupt && !interruptingDraft && (
-                <button
-                  type="button"
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
                   aria-label="打断当前回复并立即发送"
                   title="打断当前回复并立即发送"
                   onClick={() => onInterrupt(item, { fromQueue: true })}
                 >
                   <Send size={13} />
-                </button>
+                </Button>
               )}
               {i > 0 && (
-                <button
-                  type="button"
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
                   aria-label="移至队首"
                   onClick={() =>
                     updateQueue([item, ...queue.filter((x) => x !== item)])
                   }
                 >
                   <ArrowUpToLine size={14} />
-                </button>
+                </Button>
               )}
-              <button
-                type="button"
+              <Button
+                variant="ghost"
+                size="icon-xs"
                 aria-label="编辑排队消息"
                 disabled={!!text || !!files.length || busy}
-                className="disabled:opacity-30"
                 onClick={() => {
                   onDraft(item);
                   updateQueue(queue.filter((x) => x !== item));
                 }}
               >
                 <Pencil size={14} />
-              </button>
-              <button
-                type="button"
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon-xs"
                 aria-label="删除排队消息"
                 onClick={() => updateQueue(queue.filter((x) => x !== item))}
               >
                 <X size={14} />
-              </button>
+              </Button>
             </div>
           ))}
         </div>
@@ -407,31 +413,30 @@ export function PromptComposer(props: PromptComposerProps) {
       {error && (
         <div
           role="alert"
-          className="flex items-center gap-2 rounded-[14px] border border-status-error/20 bg-status-error-subtle px-3 py-2 text-xs text-foreground"
+          className="flex items-center gap-2 rounded-group border border-status-error/20 bg-status-error-subtle px-3 py-2 text-caption text-content-primary"
         >
           <AlertCircle className="size-3.5 shrink-0 text-status-error" aria-hidden="true" />
           <span className="min-w-0 flex-1">{error}</span>
-          <button
-            type="button"
+          <Button
+            variant="ghost"
+            size="icon-xs"
             aria-label="关闭提示"
-            className="cursor-pointer rounded-full p-0.5 text-oreo-secondary hover:bg-foreground/5 hover:text-foreground"
             onClick={() => report("")}
           >
             <X size={14} />
-          </button>
+          </Button>
         </div>
       )}
-      <div className="flex flex-col gap-2.5">
-        {workspace && <PromptWorkspace {...workspace} />}
+      <div className="flex flex-col gap-1.5">
         <form
-          className="relative flex w-full flex-col gap-2.5"
+          className="relative flex w-full flex-col gap-2 rounded-composer border border-line bg-surface-raised p-2 shadow-panel transition focus-within:border-focus focus-within:ring-2 focus-within:ring-focus/15"
           onSubmit={(e) => {
             e.preventDefault();
             submit();
           }}
         >
           {drag && (
-            <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center gap-2 rounded-oreo-card-md border border-dashed bg-oreo-subtle text-sm">
+            <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center gap-2 rounded-composer border border-dashed border-focus bg-selected text-selected-content text-body">
               <Paperclip size={18} />
               松开以添加到当前对话
             </div>
@@ -446,13 +451,13 @@ export function PromptComposer(props: PromptComposerProps) {
             />
           )}
           <div
-            className="flex min-h-12 items-end gap-1 rounded-[24px] border border-oreo-border-subtle bg-oreo-elevated py-[7px] pr-[7px] pl-2 hover:border-oreo-border focus-within:border-oreo-border-focus focus-within:ring-[0.5px] focus-within:ring-oreo-border-focus"
+            className="flex min-h-13 cursor-text items-start gap-1 px-2.5 pt-2"
             onClick={(event) => {
               if (event.target === event.currentTarget)
                 editor.current?.commands.focus();
             }}
           >
-            <input
+            <Input
               ref={picker}
               type="file"
               hidden
@@ -479,26 +484,29 @@ export function PromptComposer(props: PromptComposerProps) {
                     : "输入内容，回车加入队列…"
                   : "描述任务或提出问题")
               }
-            >
+            />
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-1">
+            <div className="flex min-w-0 flex-1 items-center gap-0.5">
               <Button
-                type="button"
                 size="icon"
                 variant="ghost"
                 aria-label="添加附件"
-                className="size-8 rounded-full shadow-none"
+                title="添加附件"
                 disabled={busy}
                 onClick={() => picker.current?.click()}
               >
                 <Paperclip aria-hidden="true" />
               </Button>
-            </PromptEditor>
-            <div className="flex shrink-0 items-center gap-1.5">
+              <span className="mx-1 h-4 w-px shrink-0 bg-line-subtle" aria-hidden="true" />
+              <ModelSelector {...props} />
+            </div>
+            <div className="ml-auto flex shrink-0 items-center gap-1.5">
               <VoiceButton {...voice} />
               {running ? (
                 <Button
                   aria-label="停止任务"
                   size="icon"
-                  className="rounded-full bg-foreground shadow-none"
                   type="button"
                   key="stop"
                   disabled={props.stopping}
@@ -506,27 +514,26 @@ export function PromptComposer(props: PromptComposerProps) {
                 >
                   <Square className="size-3" fill="currentColor" aria-hidden="true" />
                 </Button>
-              ) : hasPrompt && voice.phase === "idle" ? (
+              ) : voice.phase === "idle" ? (
                 <Button
                   aria-label="发送消息"
                   type="submit"
                   size="icon"
                   key="send"
                   disabled={!canSend}
-                  className="rounded-full bg-foreground/85 shadow-none"
                 >
-                  <Send aria-hidden="true" />
+                  <ArrowUp aria-hidden="true" strokeWidth={2.25} />
                 </Button>
               ) : null}
             </div>
           </div>
         </form>
-        <div className="flex h-[18px] items-center gap-[18px] pr-[15px] pl-[9px] text-[13px] leading-[18px] font-medium">
-          <ModelSelector {...props} />
+        <div className="flex min-h-control-sm flex-wrap items-center gap-1 px-1">
+          {workspace && <PromptWorkspace {...workspace} />}
           {props.provider !== "pi" && <ModeSelector {...props} />}
           <SpeedSelector {...props} />
           {voice.phase !== "idle" ? (
-            <span className="ml-auto text-[11.5px] font-normal text-oreo-tertiary">
+            <span className="ml-auto text-caption font-normal text-content-tertiary">
               {voice.phase === "transcribing"
                 ? `${formatKeys(binding("cancelVoice", shortcutKeys))} 取消转写`
                 : `${formatKeys(binding("dictate", shortcutKeys))} 完成录音 · ${formatKeys(binding("cancelVoice", shortcutKeys))} 取消`}
@@ -553,8 +560,8 @@ function renderKeyHint(combo: string, muted = false) {
         aria-hidden="true"
         className={
           muted
-            ? "inline-flex items-center gap-0.5 text-[11px] text-oreo-secondary"
-            : "inline-flex items-center gap-0.5 text-[11px] opacity-85"
+            ? "inline-flex items-center gap-0.5 text-meta text-content-secondary"
+            : "inline-flex items-center gap-0.5 text-meta opacity-85"
         }
       >
         {isMac ? "⌘" : "⌃"}
@@ -565,7 +572,7 @@ function renderKeyHint(combo: string, muted = false) {
   return (
     <span
       aria-hidden="true"
-      className={muted ? "text-[11px] text-oreo-secondary" : "text-[11px] opacity-85"}
+      className={muted ? "text-meta text-content-secondary" : "text-meta opacity-85"}
     >
       {formatKeys(combo)}
     </span>

@@ -1,115 +1,30 @@
-@import "tailwindcss";
+@import "tailwindcss" source(none);
 @import "tw-animate-css";
 @import "streamdown/styles.css";
+@import "./theme.generated.css";
 
 @source "../**/*.{ts,tsx}";
+@source not "../**/*.meta.ts";
 @source "../../../../apps/desktop/src/**/*.{ts,tsx}";
 @source "../../node_modules/streamdown/dist/*.js";
 
 @custom-variant dark (&:is(.dark, .dark *, [data-theme="dark"], [data-theme="dark"] *));
 
-/* ==========================================================================
-   Tailwind CSS v4 Theme Mapping (shadcn/ui v4 + Oreo × SoloLab Tokens)
-   Single source of truth for adjusting colors, radii, shadows & typography.
-   ========================================================================== */
-@theme inline {
-  /* Typography */
-  --font-sans: var(--font-ui-sans);
-  --font-mono: var(--font-ui-mono);
-
-  /* shadcn/ui Core Semantic Tokens */
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: var(--radius);
-  --radius-lg: calc(var(--radius) + 4px);
-  --radius-xl: calc(var(--radius) + 8px);
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --color-card: var(--card);
-  --color-card-foreground: var(--card-foreground);
-  --color-popover: var(--popover);
-  --color-popover-foreground: var(--popover-foreground);
-  --color-primary: var(--primary);
-  --color-primary-foreground: var(--primary-foreground);
-  --color-secondary: var(--secondary);
-  --color-secondary-foreground: var(--secondary-foreground);
-  --color-muted: var(--muted);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-accent: var(--accent);
-  --color-accent-foreground: var(--accent-foreground);
-  --color-destructive: var(--destructive);
-  --color-destructive-foreground: var(--destructive-foreground);
-  --color-border: var(--border);
-  --color-input: var(--input);
-  --color-ring: var(--ring);
-
-  /* Oreo Surface & Background Tokens */
-  --color-oreo-base: var(--oreo-bg-base);
-  --color-oreo-elevated: var(--oreo-bg-elevated);
-  --color-oreo-surface: var(--oreo-bg-surface);
-  --color-oreo-subtle: var(--oreo-bg-subtle);
-  --color-oreo-dismiss: var(--oreo-bg-dismiss);
-  --color-oreo-inverse: var(--oreo-bg-inverse);
-
-  /* Oreo Text Tokens */
-  --color-oreo-primary: var(--oreo-text-primary);
-  --color-oreo-secondary: var(--oreo-text-secondary);
-  --color-oreo-tertiary: var(--oreo-text-tertiary);
-  --color-oreo-placeholder: var(--oreo-text-placeholder);
-  --color-oreo-disabled: var(--oreo-text-disabled);
-  --color-oreo-waiting: var(--oreo-text-waiting);
-  --color-oreo-on-inverse: var(--oreo-text-on-inverse);
-
-  /* Oreo Border & Interaction Tokens */
-  --color-oreo-border: var(--oreo-border-default);
-  --color-oreo-border-subtle: var(--oreo-border-subtle);
-  --color-oreo-border-focus: var(--oreo-border-focus);
-  --color-oreo-border-inverse: var(--oreo-border-inverse);
-  --color-oreo-hover: var(--oreo-interaction-hover);
-  --color-oreo-press: var(--oreo-interaction-press);
-
-  /* Oreo Status Tokens */
-  --color-status-progress: var(--oreo-status-progress);
-  --color-status-progress-subtle: var(--oreo-status-progress-subtle);
-  --color-status-success: var(--oreo-status-success);
-  --color-status-success-subtle: var(--oreo-status-success-subtle);
-  --color-status-warning: var(--oreo-status-warning);
-  --color-status-warning-subtle: var(--oreo-status-warning-subtle);
-  --color-status-error: var(--oreo-status-error);
-  --color-status-error-subtle: var(--oreo-status-error-subtle);
-
-  /* Oreo 6-Color Semantic Tag Palette */
-  --color-palette-purple-bg: var(--oreo-palette-purple-bg);
-  --color-palette-purple-text: var(--oreo-palette-purple-text);
-  --color-palette-blue-bg: var(--oreo-palette-blue-bg);
-  --color-palette-blue-text: var(--oreo-palette-blue-text);
-  --color-palette-mint-bg: var(--oreo-palette-mint-bg);
-  --color-palette-mint-text: var(--oreo-palette-mint-text);
-  --color-palette-pink-bg: var(--oreo-palette-pink-bg);
-  --color-palette-pink-text: var(--oreo-palette-pink-text);
-  --color-palette-brown-bg: var(--oreo-palette-brown-bg);
-  --color-palette-brown-text: var(--oreo-palette-brown-text);
-  --color-palette-orange-bg: var(--oreo-palette-orange-bg);
-  --color-palette-orange-text: var(--oreo-palette-orange-text);
-
-  /* Oreo 7-Step Concentric Radius Scale */
-  --radius-oreo-tiny: var(--oreo-radius-tiny);
-  --radius-oreo-control: var(--oreo-radius-control);
-  --radius-oreo-card-sm: var(--oreo-radius-card-sm);
-  --radius-oreo-card-md: var(--oreo-radius-card-md);
-  --radius-oreo-card-lg: var(--oreo-radius-card-lg);
-  --radius-oreo-container: var(--oreo-radius-container);
-  --radius-oreo-capsule: var(--oreo-radius-capsule);
-
-  /* Oreo 4-Level Elevation Shadows */
-  --shadow-oreo-default: var(--oreo-shadow-default);
-  --shadow-oreo-active: var(--oreo-shadow-active);
-  --shadow-oreo-floating: var(--oreo-shadow-floating);
-  --shadow-oreo-overlay: var(--oreo-shadow-overlay);
-}
-
 @layer base {
+  :root {
+    color-scheme: light;
+    --default-transition-duration: var(--transition-duration-feedback);
+    --default-transition-timing-function: var(--ease-feedback);
+  }
+
+  :root.dark,
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+  }
+
   * {
-    @apply border-border outline-ring/50;
+    border-color: var(--color-line-subtle);
+    outline-color: var(--color-focus);
   }
 
   html,
@@ -118,210 +33,41 @@
     height: 100%;
     margin: 0;
     padding: 0;
-    font-family: var(--font-ui-sans);
-    background-color: var(--background);
-    color: var(--foreground);
+    font-family: var(--font-sans);
+    background-color: var(--color-surface-base);
+    color: var(--color-content-primary);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
   }
+
+  body {
+    font-size: var(--text-ui);
+    line-height: var(--text-ui--line-height);
+  }
+
+  :where(button, input, textarea, select, a, [tabindex]):focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    color: var(--color-selected-content);
+    background: var(--color-selected);
+  }
 }
 
-/* ==========================================================================
-   Oreo Theme — Light Mode (Figma: Oreo)
-   66 Theme Variables + 4 Shadow Levels + 12 Typography Scales
-   ========================================================================== */
-:root {
-  color-scheme: light;
-
-  /* Font Stacks (Figma: Noto Sans SC + Inter + Fragment Mono) */
-  --font-ui-sans: "Inter", "Noto Sans SC", -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
-  --font-ui-mono: "Fragment Mono", "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Monaco, Consolas, monospace;
-
-  /* Z-Index Layers */
-  --z-dropdown: 100;
-  --z-drawer: 150;
-  --z-modal: 200;
-  --z-tooltip: 300;
-  --z-toast: 400;
-
-  /* Oreo Radius Scale (7 levels) */
-  --oreo-radius-tiny: 4px;
-  --oreo-radius-control: 8px;
-  --oreo-radius-card-sm: 12px;
-  --oreo-radius-card-md: 16px;
-  --oreo-radius-card-lg: 20px;
-  --oreo-radius-container: 24px;
-  --oreo-radius-capsule: 999px;
-
-  /* Oreo Spacing Scale (15 levels) */
-  --oreo-space-1: 2px;
-  --oreo-space-2: 4px;
-  --oreo-space-3: 6px;
-  --oreo-space-4: 8px;
-  --oreo-space-5: 10px;
-  --oreo-space-6: 12px;
-  --oreo-space-7: 14px;
-  --oreo-space-8: 16px;
-  --oreo-space-10: 20px;
-  --oreo-space-12: 24px;
-  --oreo-space-18: 36px;
-  --oreo-space-24: 48px;
-  --oreo-space-32: 64px;
-  --oreo-space-48: 96px;
-  --oreo-space-64: 128px;
-
-  /* Oreo Colors — Light (Oreo) */
-  --oreo-bg-base: #ffffff;
-  --oreo-bg-elevated: #f9f9f9;
-  --oreo-bg-surface: #ffffff;
-  --oreo-bg-subtle: rgba(0, 0, 0, 0.05);
-  --oreo-bg-dismiss: rgba(0, 0, 0, 0.03);
-  --oreo-bg-inverse: #202020;
-
-  --oreo-text-primary: #000000;
-  --oreo-text-secondary: #646464;
-  --oreo-text-tertiary: #838383;
-  --oreo-text-placeholder: #8d8d8d;
-  --oreo-text-disabled: #bbbbbb;
-  --oreo-text-waiting: #d9d9d9;
-  --oreo-text-on-inverse: #ffffff;
-
-  --oreo-border-default: rgba(0, 0, 0, 0.12);
-  --oreo-border-subtle: rgba(0, 0, 0, 0.09);
-  --oreo-border-focus: rgba(0, 0, 0, 0.87);
-  --oreo-border-inverse: rgba(255, 255, 255, 0.15);
-
-  --oreo-interaction-hover: rgba(0, 0, 0, 0.02);
-  --oreo-interaction-press: rgba(0, 0, 0, 0.05);
-  --oreo-interaction-hover-inverse: rgba(255, 255, 255, 0.06);
-  --oreo-interaction-press-inverse: rgba(255, 255, 255, 0.1);
-
-  --oreo-overlay-strong: rgba(0, 0, 0, 0.61);
-  --oreo-overlay-subtle: rgba(0, 0, 0, 0.27);
-
-  --oreo-status-progress: #3e63dd;
-  --oreo-status-progress-subtle: rgba(62, 99, 221, 0.12);
-  --oreo-status-success: #12a594;
-  --oreo-status-success-subtle: rgba(18, 165, 148, 0.12);
-  --oreo-status-warning: #ef5f00;
-  --oreo-status-warning-subtle: rgba(239, 95, 0, 0.12);
-  --oreo-status-error: #dc3e42;
-  --oreo-status-error-subtle: rgba(220, 62, 66, 0.12);
-
-  --oreo-palette-white: #ffffff;
-  --oreo-palette-purple-bg: #f4f0fe;
-  --oreo-palette-purple-text: #6550b9;
-  --oreo-palette-blue-bg: #def7f9;
-  --oreo-palette-blue-text: #107d98;
-  --oreo-palette-mint-bg: #ddf9f2;
-  --oreo-palette-mint-text: #027864;
-  --oreo-palette-pink-bg: #fee9f5;
-  --oreo-palette-pink-text: #c2298a;
-  --oreo-palette-brown-bg: #fffab8;
-  --oreo-palette-brown-text: #7d5e54;
-  --oreo-palette-orange-bg: #ffefd6;
-  --oreo-palette-orange-text: #cc4e00;
-
-  /* Oreo Elevation Shadows — Light */
-  --oreo-shadow-default: 0 4px 16px rgba(0, 0, 0, 0.04);
-  --oreo-shadow-active: 0 6px 12px rgba(0, 0, 0, 0.06);
-  --oreo-shadow-floating: 0 0 1px rgba(0, 0, 0, 0.2), 0 4px 24px rgba(0, 0, 0, 0.08);
-  --oreo-shadow-overlay: 0 0 1px rgba(0, 0, 0, 0.2), 0 4px 48px rgba(0, 0, 0, 0.06);
-
-  /* shadcn/ui v4 Semantic Bindings -> Oreo Tokens */
-  --radius: 0.5rem;
-  --background: var(--oreo-bg-base);
-  --foreground: var(--oreo-text-primary);
-  --card: var(--oreo-bg-surface);
-  --card-foreground: var(--oreo-text-primary);
-  --popover: var(--oreo-bg-surface);
-  --popover-foreground: var(--oreo-text-primary);
-  --primary: var(--oreo-bg-inverse);
-  --primary-foreground: var(--oreo-text-on-inverse);
-  --secondary: var(--oreo-bg-elevated);
-  --secondary-foreground: var(--oreo-text-primary);
-  --muted: var(--oreo-bg-elevated);
-  --muted-foreground: var(--oreo-text-secondary);
-  --accent: var(--oreo-bg-subtle);
-  --accent-foreground: var(--oreo-text-primary);
-  --destructive: var(--oreo-status-error);
-  --destructive-foreground: var(--oreo-palette-white);
-  --border: var(--oreo-border-subtle);
-  --input: var(--oreo-border-default);
-  --ring: var(--oreo-border-focus);
-}
-
-/* ==========================================================================
-   Oreo Theme — Dark Mode (Figma: Dark Oreo)
-   ========================================================================== */
-:root.dark,
-:root[data-theme="dark"] {
-  color-scheme: dark;
-
-  --oreo-bg-base: #111111;
-  --oreo-bg-elevated: #191919;
-  --oreo-bg-surface: #222222;
-  --oreo-bg-subtle: rgba(255, 255, 255, 0.06);
-  --oreo-bg-dismiss: rgba(255, 255, 255, 0.04);
-  --oreo-bg-inverse: #fcfcfc;
-
-  --oreo-text-primary: #ffffff;
-  --oreo-text-secondary: #b4b4b4;
-  --oreo-text-tertiary: #7b7b7b;
-  --oreo-text-placeholder: #6e6e6e;
-  --oreo-text-disabled: #606060;
-  --oreo-text-waiting: #3a3a3a;
-  --oreo-text-on-inverse: #000000;
-
-  --oreo-border-default: rgba(255, 255, 255, 0.15);
-  --oreo-border-subtle: rgba(255, 255, 255, 0.11);
-  --oreo-border-focus: rgba(255, 255, 255, 0.93);
-  --oreo-border-inverse: rgba(0, 0, 0, 0.12);
-
-  --oreo-interaction-hover: rgba(255, 255, 255, 0.06);
-  --oreo-interaction-press: rgba(255, 255, 255, 0.1);
-  --oreo-interaction-hover-inverse: rgba(0, 0, 0, 0.02);
-  --oreo-interaction-press-inverse: rgba(0, 0, 0, 0.05);
-
-  --oreo-overlay-strong: rgba(255, 255, 255, 0.69);
-  --oreo-overlay-subtle: rgba(255, 255, 255, 0.33);
-
-  --oreo-status-progress: #3e63dd;
-  --oreo-status-progress-subtle: rgba(62, 99, 221, 0.16);
-  --oreo-status-success: #12a594;
-  --oreo-status-success-subtle: rgba(18, 165, 148, 0.16);
-  --oreo-status-warning: #ef5f00;
-  --oreo-status-warning-subtle: rgba(239, 95, 0, 0.16);
-  --oreo-status-error: #dc3e42;
-  --oreo-status-error-subtle: rgba(220, 62, 66, 0.16);
-
-  --oreo-palette-white: #ffffff;
-  --oreo-palette-purple-bg: #4b21f6;
-  --oreo-palette-purple-text: #f4f0fe;
-  --oreo-palette-blue-bg: #0088f1;
-  --oreo-palette-blue-text: #def7f9;
-  --oreo-palette-mint-bg: #03dba5;
-  --oreo-palette-mint-text: #115949;
-  --oreo-palette-pink-bg: #fd177f;
-  --oreo-palette-pink-text: #fee9f5;
-  --oreo-palette-brown-bg: #7d5e54;
-  --oreo-palette-brown-text: #ffe629;
-  --oreo-palette-orange-bg: #ff6202;
-  --oreo-palette-orange-text: #ffefd6;
-
-  /* Oreo Elevation Shadows — Dark */
-  --oreo-shadow-default: 0 4px 16px rgba(0, 0, 0, 0.28);
-  --oreo-shadow-active: 0 6px 12px rgba(0, 0, 0, 0.36);
-  --oreo-shadow-floating: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 8px 28px rgba(0, 0, 0, 0.52);
-  --oreo-shadow-overlay: 0 0 0 1px rgba(255, 255, 255, 0.1), 0 12px 48px rgba(0, 0, 0, 0.64);
-}
-
-/* ==========================================================================
-   Subtle Scrollbars, Streaming Motion & Concentric Streamdown Code Styling
-   ========================================================================== */
-.tabular-nums {
-  font-variant-numeric: tabular-nums;
+@media (prefers-reduced-motion: reduce) {
+  /* Preserve animationend for exiting overlays. A nonzero transition on *
+     would also animate inherited colors when switching themes. */
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0s !important;
+    transition-delay: 0ms !important;
+  }
 }
 
 @keyframes sl-pulse {
@@ -336,14 +82,24 @@
 
 @keyframes sl-diff-flash {
   0% {
-    box-shadow: 0 0 0 2px var(--oreo-status-progress);
+    box-shadow: 0 0 0 2px var(--color-status-progress);
   }
   100% {
     box-shadow: 0 0 0 0 transparent;
   }
 }
 
-@keyframes oreo-dot-bounce {
+[data-slot="loading-dots"] > span {
+  width: var(--spacing-step-2);
+  height: var(--spacing-step-2);
+  border-radius: var(--radius-pill);
+  background: currentColor;
+  animation: sl-dot-bounce var(--transition-duration-loading) var(--ease-loading) infinite;
+}
+[data-slot="loading-dots"] > span:nth-child(2) { animation-delay: var(--transition-duration-toggle); }
+[data-slot="loading-dots"] > span:nth-child(3) { animation-delay: calc(2 * var(--transition-duration-toggle)); }
+
+@keyframes sl-dot-bounce {
   0%,
   80%,
   100% {
@@ -357,14 +113,14 @@
 .sl-streaming-dot {
   width: 6px;
   height: 6px;
-  border-radius: 999px;
-  background: var(--oreo-status-progress);
-  animation: sl-pulse 1.4s ease-in-out infinite;
+  border-radius: var(--radius-pill);
+  background: var(--color-status-progress);
+  animation: sl-pulse var(--transition-duration-loading) var(--ease-loading) infinite;
   flex-shrink: 0;
 }
 
 .sl-diff-focused {
-  border-color: var(--oreo-status-progress) !important;
+  border-color: var(--color-status-progress) !important;
   animation: sl-diff-flash 1.6s ease-out 1;
 }
 
@@ -375,11 +131,45 @@
   }
 }
 
-/* Editable Markdown in the prompt pill. */
+/* Brand assets and syntax token colors are supplied by the CLI and Shiki. */
+:where(:root.dark, :root[data-theme="dark"]) [data-sl-monochrome] {
+  filter: invert(1);
+}
+
+:root:is(.dark, [data-theme="dark"]) [data-sl-shiki] {
+  background-color: var(--shiki-dark-bg, transparent) !important;
+  color: var(--shiki-dark, var(--color-content-primary)) !important;
+}
+
+/* Keep the scroll controller in charge of anchoring as messages stream in. */
+.sl-conversation-scroll { overflow-anchor: none; }
+.sl-voice-control { transition-property: width, background-color, border-color, padding; }
+
+.sl-attachment-preview { max-height: 75dvh; }
+.sl-attachment-preview > img {
+  max-width: 84vw;
+  max-height: 70dvh;
+}
+
+.sl-numbered-code { counter-reset: line; }
+.sl-numbered-code > span::before {
+  counter-increment: line;
+  content: counter(line);
+}
+
+.sl-shimmer {
+  background-image:
+    linear-gradient(90deg, transparent calc(50% - var(--spread)), var(--color-surface-base), transparent calc(50% + var(--spread))),
+    linear-gradient(var(--color-content-secondary), var(--color-content-secondary));
+  background-size: 250% 100%, auto;
+  background-repeat: no-repeat;
+}
+
+/* Editable Markdown in the composer. */
 .sl-prompt-document {
   min-height: 20px;
-  font-size: 14px;
-  line-height: 20px;
+  font-size: var(--text-body);
+  line-height: var(--text-body--line-height);
   overflow-wrap: anywhere;
   outline: none;
 }
@@ -396,28 +186,28 @@
 .sl-prompt-document h2 { font-size: 1.2em; }
 .sl-prompt-document h3 { font-size: 1.1em; }
 .sl-prompt-document blockquote {
-  border-inline-start: 3px solid var(--oreo-border-default);
+  border-inline-start: 3px solid var(--color-line);
   padding-inline-start: 10px;
-  color: var(--oreo-text-secondary);
+  color: var(--color-content-secondary);
 }
 .sl-prompt-document a { text-decoration: underline; }
 .sl-prompt-document :is(pre,code) {
-  background: var(--oreo-bg-subtle);
-  border-radius: 5px;
-  font: 13px/20px var(--font-ui-mono);
+  background: var(--color-surface-muted);
+  border-radius: var(--radius-tiny);
+  font: var(--text-ui)/var(--text-body--line-height) var(--font-mono);
 }
 .sl-prompt-document pre { padding: 8px 12px; }
 .sl-prompt-document .tableWrapper {
   overflow-x: auto;
   margin-block: 4px;
-  border: 1px solid var(--oreo-border-default);
-  border-radius: 8px;
-  background: var(--oreo-bg-surface);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-raised);
 }
 .sl-prompt-document table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: var(--text-ui);
 }
 .sl-prompt-document :is(th,td) {
   min-width: 80px;
@@ -425,25 +215,25 @@
   text-align: left;
   vertical-align: top;
 }
-.sl-prompt-document th { background: var(--oreo-bg-subtle); }
-.sl-prompt-document tr + tr { border-top: 1px solid var(--oreo-border-subtle); }
-.sl-prompt-document :is(th,td) + :is(th,td) { border-left: 1px solid var(--oreo-border-subtle); }
-.sl-prompt-document .selectedCell { background: var(--oreo-bg-press); }
+.sl-prompt-document th { background: var(--color-surface-muted); }
+.sl-prompt-document tr + tr { border-top: 1px solid var(--color-line-subtle); }
+.sl-prompt-document :is(th,td) + :is(th,td) { border-left: 1px solid var(--color-line-subtle); }
+.sl-prompt-document .selectedCell { background: var(--color-pressed); }
 
 @media (prefers-reduced-motion: no-preference) {
   [data-slot="trace-line"][data-status="running"] [data-slot="trace-title"] {
-    background: linear-gradient(105deg, var(--muted-foreground) 40%, var(--foreground) 50%, var(--muted-foreground) 60%) 100% 0 / 240% 100%;
+    background: linear-gradient(105deg, var(--color-content-secondary) 40%, var(--color-content-primary) 50%, var(--color-content-secondary) 60%) 100% 0 / 240% 100%;
     background-clip: text;
     color: transparent;
     animation: trace-shimmer 2s linear infinite;
   }
 
   [data-slot="trace-collapsible-content"][data-state="open"] {
-    animation: trace-expand 180ms ease-out;
+    animation: trace-expand var(--transition-duration-disclose) var(--ease-disclose);
   }
 
   [data-slot="trace-collapsible-content"][data-state="closed"] {
-    animation: trace-contract 150ms ease-in;
+    animation: trace-contract var(--transition-duration-toggle) ease-in;
   }
 }
 

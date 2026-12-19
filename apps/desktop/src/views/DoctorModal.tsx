@@ -207,12 +207,12 @@ export function DoctorModal({
 
   return (
     <Dialog onOpenChange={(next) => !next && onClose()} open={open}>
-      <DialogContent className="flex max-h-[86vh] max-w-[700px] flex-col gap-0 overflow-hidden p-0">
+      <DialogContent size="lg">
         {/* Header */}
-        <div className="flex items-center justify-between gap-3 border-b border-oreo-border-subtle px-5 py-4 pr-12">
+        <div className="flex items-center justify-between gap-3 border-b border-line-subtle px-5 py-4 pr-12">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <StethoscopeIcon className="size-4 text-foreground" />
+            <DialogTitle>
+              <StethoscopeIcon className="size-4 text-content-primary" />
               <span>CLI 与 ACP 环境健康中心</span>
             </DialogTitle>
             <DialogDescription>
@@ -237,10 +237,10 @@ export function DoctorModal({
         {notice ? (
           <div
             className={cn(
-              "flex items-center gap-2 border-b border-oreo-border-subtle px-5 py-2.5 text-xs",
+              "flex items-center gap-2 border-b border-line-subtle px-5 py-2.5 text-caption",
               notice.kind === "err"
                 ? "bg-status-error-subtle text-status-error"
-                : "bg-oreo-elevated text-foreground",
+                : "bg-surface-panel text-content-primary",
             )}
             role={notice.kind === "err" ? "alert" : "status"}
           >
@@ -256,9 +256,9 @@ export function DoctorModal({
         {/* Agent Cards Body */}
         <div className="sl-code-scroll flex flex-1 flex-col gap-3 overflow-y-auto px-5 py-4">
           {agents.length === 0 ? (
-            <div className="rounded-oreo-card-sm border border-dashed border-oreo-border p-5 text-center text-xs text-oreo-secondary">
+            <div className="rounded-card border border-dashed border-line p-5 text-center text-caption text-content-secondary">
               当前处于浏览器前端预览模式（无 Tauri 宿主进程）。启动{" "}
-              <code className="rounded bg-oreo-subtle px-1 py-0.5 font-mono text-[11px]">
+              <code className="rounded-tiny bg-surface-muted px-1 py-0.5 font-mono text-meta">
                 pnpm dev
               </code>{" "}
               后可自动探测本机 AGY / Codex / Grok / Pi CLI 与 ACP 握手状态。
@@ -296,17 +296,17 @@ export function DoctorModal({
 
             return (
               <div
-                className="flex flex-col gap-2.5 rounded-oreo-card-sm border border-oreo-border-subtle bg-oreo-base p-3.5"
+                className="flex flex-col gap-2.5 rounded-card border border-line-subtle bg-surface-base p-3.5"
                 key={key}
               >
                 <div className="flex items-center justify-between gap-3">
                   <div className="flex min-w-0 items-center gap-2.5">
                     <ProviderMonogram provider={agent.provider} size={22} />
                     <div className="flex min-w-0 flex-col gap-0.5">
-                      <span className="truncate text-[13.5px] font-semibold text-foreground">
+                      <span className="truncate text-body font-semibold text-content-primary">
                         {agent.displayName}
                       </span>
-                      <span className="truncate text-[11.5px] text-oreo-secondary">
+                      <span className="truncate text-caption text-content-secondary">
                         {agent.diagnosticMessage || "等待环境检测"}
                       </span>
                     </div>
@@ -316,21 +316,21 @@ export function DoctorModal({
                 </div>
 
                 {/* Metadata Grid */}
-                <div className="grid grid-cols-1 gap-x-4 gap-y-1.5 rounded-oreo-control bg-oreo-elevated px-3 py-2 font-mono text-[11px] text-oreo-secondary sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-x-4 gap-y-1.5 rounded-control bg-surface-panel px-3 py-2 font-mono text-meta text-content-secondary sm:grid-cols-2">
                   <div className="truncate">
-                    <span className="text-oreo-tertiary">CLI 路径: </span>
+                    <span className="text-content-tertiary">CLI 路径: </span>
                     {agent.cliPath || "未找到"}
                   </div>
                   <div className="truncate">
-                    <span className="text-oreo-tertiary">CLI 版本: </span>
+                    <span className="text-content-tertiary">CLI 版本: </span>
                     {agent.cliVersion || "—"}
                   </div>
                   <div className="truncate">
-                    <span className="text-oreo-tertiary">ACP 命令: </span>
+                    <span className="text-content-tertiary">ACP 命令: </span>
                     {[agent.acpCommand, ...agent.acpArgs].join(" ")}
                   </div>
                   <div className="truncate">
-                    <span className="text-oreo-tertiary">ACP 服务: </span>
+                    <span className="text-content-tertiary">ACP 服务: </span>
                     {agent.agentServerName
                       ? `${agent.agentServerName}${agent.agentServerVersion ? ` v${agent.agentServerVersion}` : ""}`
                       : agent.acpResolvedPath || "未验证"}
@@ -401,7 +401,7 @@ export function DoctorModal({
                           ) : (
                             <>
                               <CopyIcon className="size-3" />
-                              <span className="font-mono text-[11px]">
+                              <span className="font-mono text-meta">
                                 {agent.loginCommandHint}
                               </span>
                             </>
@@ -446,9 +446,9 @@ export function DoctorModal({
           })}
 
           {/* Custom ACP Agent Extension */}
-          <div className="flex flex-col gap-2.5 rounded-oreo-card-sm border border-dashed border-oreo-border p-3.5">
+          <div className="flex flex-col gap-2.5 rounded-card border border-dashed border-line p-3.5">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-foreground">
+              <span className="text-caption font-medium text-content-primary">
                 自定义 ACP Agent 扩展
               </span>
               <Button
@@ -464,10 +464,10 @@ export function DoctorModal({
 
             {showCustomForm ? (
               <form
-                className="grid grid-cols-1 items-end gap-2 sm:grid-cols-[1fr_1fr_1fr_auto]"
+                className="flex flex-col gap-2 sm:flex-row sm:items-end sm:[&>label]:min-w-0 sm:[&>label]:flex-1"
                 onSubmit={handleAddCustomAgent}
               >
-                <label className="flex flex-col gap-1 text-[11px] text-oreo-secondary">
+                <label className="flex flex-col gap-1 text-meta text-content-secondary">
                   <span>显示名称</span>
                   <Input
                     onChange={(e) => setCustomName(e.target.value)}
@@ -476,7 +476,7 @@ export function DoctorModal({
                     value={customName}
                   />
                 </label>
-                <label className="flex flex-col gap-1 text-[11px] text-oreo-secondary">
+                <label className="flex flex-col gap-1 text-meta text-content-secondary">
                   <span>可执行程序</span>
                   <Input
                     onChange={(e) => setCustomCmd(e.target.value)}
@@ -485,7 +485,7 @@ export function DoctorModal({
                     value={customCmd}
                   />
                 </label>
-                <label className="flex flex-col gap-1 text-[11px] text-oreo-secondary">
+                <label className="flex flex-col gap-1 text-meta text-content-secondary">
                   <span>启动参数（可选）</span>
                   <Input
                     onChange={(e) => setCustomArgs(e.target.value)}

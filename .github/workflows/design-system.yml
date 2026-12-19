@@ -1,0 +1,27 @@
+name: Design system
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@v4
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm ds:check --ci
+      - run: pnpm ds:test
+      - run: pnpm typecheck
+      - run: pnpm test:web
+      - run: pnpm --filter @sololab/desktop exec playwright-core install --with-deps --only-shell chromium webkit
+      - run: pnpm test:a11y
+      - run: pnpm build

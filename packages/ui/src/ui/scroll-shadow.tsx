@@ -1,14 +1,14 @@
 "use client"
 
+import type { UiProps } from "../component-meta"
 import * as React from "react"
 import { cn } from "../lib/utils"
 
-export interface ScrollShadowProps extends React.ComponentProps<"div"> {
+export interface ScrollShadowProps extends UiProps<"div"> {
   orientation?: "horizontal" | "vertical"
+  viewport?: "editor" | "expanded"
   /** Fade length in pixels, capped at half the visible area. */
   size?: number
-  /** Layout classes for the measured content inside the scroll viewport. */
-  contentClassName?: string
   /** Let a vertical mouse wheel scroll a horizontal row. */
   horizontalWheel?: boolean
 }
@@ -98,7 +98,7 @@ export function ScrollShadow({
   orientation = "vertical",
   size,
   horizontalWheel,
-  contentClassName,
+  viewport: preset,
   className,
   children,
   ref,
@@ -122,7 +122,10 @@ export function ScrollShadow({
       data-slot="scroll-shadow"
       data-orientation={orientation}
       className={cn(
-        horizontal ? "min-w-0 overflow-x-auto" : "min-h-0 overflow-y-auto",
+        "sl-code-scroll",
+        preset === "editor" && "max-h-45 overscroll-contain",
+        preset === "expanded" && "h-[min(44dvh,480px)] overscroll-contain",
+        horizontal ? "min-w-0 overflow-x-auto overscroll-x-contain" : "min-h-0 overflow-y-auto",
         className,
       )}
       {...props}
@@ -130,10 +133,7 @@ export function ScrollShadow({
       <div
         ref={content}
         data-slot="scroll-shadow-content"
-        className={cn(
-          horizontal ? "flex w-max" : "flow-root",
-          contentClassName,
-        )}
+        className={horizontal ? "flex w-max" : "flow-root"}
       >
         {children}
       </div>

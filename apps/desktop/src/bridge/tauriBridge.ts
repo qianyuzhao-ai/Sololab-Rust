@@ -141,20 +141,17 @@ export const tauriBridge: HostBridge = {
   },
 
   async getThemePreference(): Promise<ThemePreference> {
-    if (!isTauriRuntime()) {
-      return (
-        (localStorage.getItem("sololab-theme") as ThemePreference) || "system"
-      );
-    }
-    const pref = await invoke<string>("get_theme_preference");
-    if (pref === "light" || pref === "dark" || pref === "system") return pref;
-    return "system";
+    const pref = isTauriRuntime()
+      ? await invoke<string>("get_theme_preference")
+      : localStorage.getItem("sololab-theme");
+    const theme = pref === "light" || pref === "dark" ? pref : "system";
+    if (isTauriRuntime()) cacheTheme(theme);
+    return theme;
   },
 
   async setThemePreference(theme: ThemePreference): Promise<void> {
-    localStorage.setItem("sololab-theme", theme);
-    if (!isTauriRuntime()) return;
-    await invoke("set_theme_preference", { theme });
+    cacheTheme(theme);
+    if (isTauriRuntime()) await invoke("set_theme_preference", { theme });
   },
 
   async startSession(
@@ -260,4 +257,13 @@ export function projectContext(workspaceId: string, branch?: string) {
       branch,
     },
   );
+}
+
+// A failed browser cache write must not block persistence in the native host.
+function cacheTheme(theme: ThemePreference) {
+  try {
+    localStorage.setItem("sololab-theme", theme);
+  } catch {
+    // The current session can still change appearance.
+  }
 }

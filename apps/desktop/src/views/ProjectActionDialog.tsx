@@ -86,25 +86,24 @@ export function ProjectActionDialog({
     >
       <DialogContent
         showCloseButton={!busy}
-        className="w-[420px] gap-0 rounded-[18px] bg-oreo-base p-6"
       >
         {mode === "remove" ? (
           check.removable ? (
             <>
               <DialogTitle>移除项目</DialogTitle>
-              <DialogDescription className="mt-2 text-[13px] leading-5">
+              <DialogDescription className="mt-2">
                 {archivedCount > 0
                   ? `从侧边栏移除「${project.name}」？该项目下的 ${archivedCount} 个已归档对话和本地文件都会保留。`
                   : `从侧边栏移除「${project.name}」？本地文件夹不会被删除。`}
               </DialogDescription>
               <p
-                className="mt-2 truncate text-xs text-oreo-tertiary"
+                className="mt-2 truncate text-caption text-content-tertiary"
                 title={project.rootPath}
               >
                 {project.rootPath}
               </p>
               {error && (
-                <p role="alert" className="mt-3 text-xs text-status-error">
+                <p role="alert" className="mt-3 text-caption text-status-error">
                   {error}
                 </p>
               )}
@@ -132,16 +131,16 @@ export function ProjectActionDialog({
           ) : (
             <>
               <DialogTitle>请先归档项目下的对话</DialogTitle>
-              <DialogDescription className="mt-2 text-[13px] leading-5">
+              <DialogDescription className="mt-2">
                 「{project.name}」下还有 {check.activeCount} 个未归档对话，需将该项目下的对话全部归档后才能移除。
               </DialogDescription>
-              <p className="mt-2 text-xs leading-4 text-oreo-tertiary">
+              <p className="mt-2 text-caption leading-4 text-content-tertiary">
                 {check.blockedCount > 0
                   ? `其中 ${check.blockedCount} 个对话正在执行、等待审批或尚未就绪，暂无法归档。`
                   : "Codex 会同步原生归档，其他 CLI 仅在 SoloLab 中隐藏。"}
               </p>
               {error && (
-                <p role="alert" className="mt-3 text-xs text-status-error">
+                <p role="alert" className="mt-3 text-caption text-status-error">
                   {error}
                 </p>
               )}
@@ -175,7 +174,7 @@ export function ProjectActionDialog({
         ) : (
           <>
             <DialogTitle>归档项目下的所有聊天</DialogTitle>
-            <DialogDescription className="mt-2 text-[13px] leading-5">
+            <DialogDescription className="mt-2">
               {check.archivableIds.length > 0
                 ? `归档「${project.name}」下的 ${check.archivableIds.length} 个会话？${
                     check.blockedCount > 0
@@ -185,7 +184,7 @@ export function ProjectActionDialog({
                 : `「${project.name}」下目前没有可归档的会话。`}
             </DialogDescription>
             {check.archivableIds.length > 0 && (
-              <p className="mt-2 text-xs leading-4 text-oreo-tertiary">
+              <p className="mt-2 text-caption leading-4 text-content-tertiary">
                 Codex 会同步原生归档，其他 CLI 仅在 SoloLab 中隐藏。
               </p>
             )}

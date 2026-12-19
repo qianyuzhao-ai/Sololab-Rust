@@ -1,3 +1,4 @@
+import { Button } from "../../ui/button";
 import { useEffect, useState, type ReactNode } from "react";
 import {
   CheckCircle2,
@@ -26,9 +27,9 @@ export function PlanCard({
   return (
     <section
       aria-label="任务计划"
-      className="rounded-xl border border-border bg-background px-3.5 py-2.5 text-foreground"
+      className="rounded-panel border border-line-subtle bg-surface-base px-3.5 py-2.5 text-content-primary"
     >
-      <ol className="flex flex-col gap-2 text-[13.5px]">
+      <ol className="flex flex-col gap-2 text-body">
         {entries.map(({ content, status }, index) => {
           const done = status === "completed" || status === "done";
           const skipped = status === "skipped" || status === "cancelled";
@@ -50,31 +51,31 @@ export function PlanCard({
                   active && running
                     ? "motion-safe:animate-spin"
                     : failed
-                      ? "text-destructive"
-                      : "text-muted-foreground"
+                      ? "text-status-error"
+                      : "text-content-secondary"
                 }`}
               />
               <span
                 className={
                   done || skipped
-                    ? "text-muted-foreground line-through"
+                    ? "text-content-secondary line-through"
                     : "wrap-anywhere"
                 }
               >
                 {content}
               </span>
               {active && !running && (
-                <span className="shrink-0 text-xs text-muted-foreground">
+                <span className="shrink-0 text-caption text-content-secondary">
                   已中断
                 </span>
               )}
               {skipped && (
-                <span className="shrink-0 text-xs text-muted-foreground">
+                <span className="shrink-0 text-caption text-content-secondary">
                   已跳过
                 </span>
               )}
               {failed && (
-                <span className="shrink-0 text-xs text-destructive">失败</span>
+                <span className="shrink-0 text-caption text-status-error">失败</span>
               )}
             </li>
           );
@@ -140,11 +141,12 @@ export function ExecutionProcess({
       status={running ? "in_progress" : undefined}
       extraTrigger={
         plan?.length ? (
-          <button
+          <Button
+            size="xs"
+            variant="ghost"
             type="button"
             aria-expanded={expanded}
             onClick={() => setExpanded(!expanded)}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2 py-0.5 text-[13px] text-muted-foreground tabular-nums hover:bg-accent/60 hover:text-foreground aria-expanded:bg-accent aria-expanded:text-foreground"
           >
             <Circle className="size-3.5" />
             {
@@ -153,7 +155,7 @@ export function ExecutionProcess({
               ).length
             }
             /{plan.length} 步
-          </button>
+          </Button>
         ) : null
       }
       afterTrigger={

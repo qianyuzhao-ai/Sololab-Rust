@@ -1,11 +1,11 @@
 "use client";
 
-import { Button } from "./ui/button";
+import { Button } from "../ui/button";
 import {
   HoverCard,
   HoverCardContent,
   HoverCardTrigger,
-} from "./ui/hover-card";
+} from "../ui/hover-card";
 import { cn } from "../lib/utils";
 import type { FileUIPart, SourceDocumentUIPart } from "./types";
 import {
@@ -101,7 +101,7 @@ const renderAttachmentImage = (
   ) : (
     <img
       alt={filename || "Image"}
-      className="size-full rounded object-cover"
+      className="size-full rounded-tiny object-cover"
       height={20}
       src={url}
       width={20}
@@ -204,16 +204,16 @@ export const Attachment = ({
       <div
         className={cn(
           "group relative",
-          variant === "grid" && "size-24 overflow-hidden rounded-lg",
+          variant === "grid" && "size-24 overflow-hidden rounded-card",
           variant === "inline" && [
             "flex h-8 cursor-pointer select-none items-center gap-1.5",
-            "rounded-md border border-border px-1.5",
-            "font-medium text-sm transition-all",
-            "hover:bg-accent hover:text-accent-foreground dark:hover:bg-accent/50",
+            "rounded-control border border-line-subtle px-1.5",
+            "font-medium text-body transition-all",
+            "hover:bg-surface-muted hover:text-content-primary ",
           ],
           variant === "list" && [
-            "flex w-full items-center gap-3 rounded-lg border p-3",
-            "hover:bg-accent/50",
+            "flex w-full items-center gap-3 rounded-card border p-3",
+            "hover:bg-surface-muted/50",
           ],
           className
         )}
@@ -243,7 +243,7 @@ export const AttachmentPreview = ({
   const iconSize = variant === "inline" ? "size-3" : "size-4";
 
   const renderIcon = (Icon: typeof ImageIcon) => (
-    <Icon className={cn(iconSize, "text-muted-foreground")} />
+    <Icon className={cn(iconSize, "text-content-secondary")} />
   );
 
   const renderContent = () => {
@@ -263,9 +263,9 @@ export const AttachmentPreview = ({
     <div
       className={cn(
         "flex shrink-0 items-center justify-center overflow-hidden",
-        variant === "grid" && "size-full bg-muted",
-        variant === "inline" && "size-5 rounded bg-background",
-        variant === "list" && "size-12 rounded bg-muted",
+        variant === "grid" && "size-full bg-surface-panel",
+        variant === "inline" && "size-5 rounded-tiny bg-surface-base",
+        variant === "list" && "size-12 rounded-tiny bg-surface-panel",
         className
       )}
       {...props}
@@ -299,7 +299,7 @@ export const AttachmentInfo = ({
     <div className={cn("min-w-0 flex-1", className)} {...props}>
       <span className="block truncate">{label}</span>
       {showMediaType && data.mediaType && (
-        <span className="block truncate text-muted-foreground text-xs">
+        <span className="block truncate text-content-secondary text-caption">
           {data.mediaType}
         </span>
       )}
@@ -336,32 +336,26 @@ export const AttachmentRemove = ({
   }
 
   return (
-    <Button
-      aria-label={label}
+    <span
       className={cn(
-        variant === "grid" && [
-          "absolute top-2 right-2 size-6 rounded-full p-0",
-          "bg-background/80 backdrop-blur-sm",
-          "opacity-0 transition-opacity group-hover:opacity-100",
-          "hover:bg-background",
-          "[&>svg]:size-3",
-        ],
-        variant === "inline" && [
-          "size-5 rounded p-0",
-          "opacity-0 transition-opacity group-hover:opacity-100",
-          "[&>svg]:size-2.5",
-        ],
-        variant === "list" && ["size-8 shrink-0 rounded p-0", "[&>svg]:size-4"],
-        className
+        "inline-flex shrink-0 transition-opacity",
+        variant === "grid" && "absolute top-2 right-2",
+        variant !== "list" && "[@media(hover:hover)]:opacity-0 group-hover:opacity-100 focus-within:opacity-100"
       )}
-      onClick={handleClick}
-      type="button"
-      variant="ghost"
-      {...props}
     >
-      {children ?? <XIcon />}
-      <span className="sr-only">{label}</span>
-    </Button>
+      <Button
+        size={variant === "list" ? "icon" : "icon-xs"}
+        aria-label={label}
+        className={className}
+        onClick={handleClick}
+        type="button"
+        variant={variant === "grid" ? "outline" : "ghost"}
+        {...props}
+      >
+        {children ?? <XIcon />}
+        <span className="sr-only">{label}</span>
+      </Button>
+    </span>
   );
 };
 
@@ -398,7 +392,7 @@ export const AttachmentHoverCardContent = ({
 }: AttachmentHoverCardContentProps) => (
   <HoverCardContent
     align={align}
-    className={cn("w-auto p-2", className)}
+    padding="compact" className={cn("w-auto", className)}
     {...props}
   />
 );
@@ -416,7 +410,7 @@ export const AttachmentEmpty = ({
 }: AttachmentEmptyProps) => (
   <div
     className={cn(
-      "flex items-center justify-center p-4 text-muted-foreground text-sm",
+      "flex items-center justify-center p-4 text-content-secondary text-body",
       className
     )}
     {...props}

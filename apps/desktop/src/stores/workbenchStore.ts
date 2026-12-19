@@ -1,3 +1,4 @@
+import { applyDocumentTheme } from "../theme";
 import { hasWorkspaceBrowserPage } from "../bridge/browser";
 import { browserAction, completedBrowserAction, type BrowserAction } from "./browserReveal";
 import { syncBrowserTabs as reconcileBrowserTabs } from "./browserTabs";
@@ -1397,22 +1398,6 @@ function reduceWorkbench(state: WorkbenchState, action: Action): WorkbenchState 
   }
 }
 
-function applyDocumentTheme(theme: ThemePreference) {
-  if (typeof document === "undefined") return;
-  const root = document.documentElement;
-  const prefersDark =
-    typeof window !== "undefined" &&
-    window.matchMedia("(prefers-color-scheme: dark)").matches;
-  const isDark = theme === "dark" || (theme === "system" && prefersDark);
-
-  if (theme === "system") {
-    root.removeAttribute("data-theme");
-  } else {
-    root.setAttribute("data-theme", theme);
-  }
-  root.classList.toggle("dark", isDark);
-}
-
 export function useWorkbenchController(bridge: HostBridge) {
   const [state, dispatch] = useReducer(reducer, initialState);
   useEffect(() => {
@@ -1491,13 +1476,15 @@ export function useWorkbenchController(bridge: HostBridge) {
   }, [refreshSessions]);
 
   useEffect(() => {
+    // Keep the pre-paint preference until the host has supplied its saved value.
+    if (state.loading) return;
     applyDocumentTheme(state.theme);
     if (state.theme !== "system" || typeof window === "undefined") return;
     const mq = window.matchMedia("(prefers-color-scheme: dark)");
     const onChange = () => applyDocumentTheme("system");
     mq.addEventListener("change", onChange);
     return () => mq.removeEventListener("change", onChange);
-  }, [state.theme]);
+  }, [state.loading, state.theme]);
 
   const [indexed, setIndexed] = useState(false);
   const [modelsReady, setModelsReady] = useState(false);

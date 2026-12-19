@@ -83,41 +83,43 @@ export function UnifiedDiffViewer({
   return (
     <div
       className={cn(
-        "overflow-hidden rounded-oreo-card-md border border-oreo-border-subtle bg-oreo-elevated p-1 transition-colors",
+        "overflow-hidden rounded-panel border border-line-subtle bg-surface-panel p-1 transition-colors",
         focused && "sl-diff-focused",
       )}
       ref={cardRef}
     >
       {/* Concentric Outer Header */}
       <div className="flex items-center justify-between gap-2 px-2.5 py-1.5">
-        <button
-          className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 border-none bg-transparent p-0 text-left text-foreground outline-none"
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-expanded={expanded}
+          className="-ml-2 min-w-0 flex-1"
           onClick={() => setExpanded((v) => !v)}
           type="button"
         >
           {expanded ? (
-            <ChevronDownIcon className="size-3.5 shrink-0 text-oreo-tertiary" />
+            <ChevronDownIcon className="size-3.5 shrink-0 text-content-tertiary" />
           ) : (
-            <ChevronRightIcon className="size-3.5 shrink-0 text-oreo-tertiary" />
+            <ChevronRightIcon className="size-3.5 shrink-0 text-content-tertiary" />
           )}
-          <code className="truncate font-mono text-xs font-medium text-foreground">
+          <code className="flex-1 truncate text-left font-mono text-caption font-medium text-content-primary">
             {change.filePath}
           </code>
-        </button>
+        </Button>
 
-        <div className="tabular-nums flex shrink-0 items-center gap-2 font-mono text-[11px]">
+        <div className="tabular-nums flex shrink-0 items-center gap-2 font-mono text-meta">
           <span className="text-status-success">+{change.additions}</span>
           <span className="text-status-error">-{change.deletions}</span>
 
           {change.autoApproved ? (
-            <Badge className="h-[18px] px-1.5 text-[10px]" variant="mint">
+            <Badge size="sm" variant="mint">
               Auto
             </Badge>
           ) : null}
 
           {onRollback && change.source === "acp_fs_write" ? (
             <Button
-              className="h-6 px-2 text-[11px]"
               disabled={rollingBack}
               onClick={() => onRollback(change.sessionId, change.id)}
               size="xs"
@@ -134,9 +136,9 @@ export function UnifiedDiffViewer({
 
       {/* Concentric Inner Diff Surface (12px radius) */}
       {expanded ? (
-        <div className="sl-code-scroll max-h-[340px] overflow-auto rounded-oreo-card-sm border border-oreo-border-subtle bg-oreo-surface font-mono text-[11.5px] leading-[1.6]">
+        <div className="sl-code-scroll max-h-85 overflow-auto rounded-card border border-line-subtle bg-surface-raised font-mono text-caption leading-relaxed">
           {rows.length === 0 ? (
-            <div className="px-3 py-2.5 text-oreo-tertiary">
+            <div className="px-3 py-2.5 text-content-tertiary">
               文件内容无行级差异
             </div>
           ) : (
@@ -144,7 +146,7 @@ export function UnifiedDiffViewer({
               if (row.type === "hunk") {
                 return (
                   <div
-                    className="bg-oreo-elevated px-2.5 py-0.5 text-[11px] text-oreo-tertiary"
+                    className="bg-surface-panel px-2.5 py-0.5 text-meta text-content-tertiary"
                     key={idx}
                   >
                     {row.text}
@@ -160,11 +162,11 @@ export function UnifiedDiffViewer({
                       "bg-status-success-subtle text-status-success",
                     row.type === "del" &&
                       "bg-status-error-subtle text-status-error",
-                    row.type === "ctx" && "text-oreo-secondary",
+                    row.type === "ctx" && "text-content-secondary",
                   )}
                   key={idx}
                 >
-                  <span className="w-7 shrink-0 text-right text-oreo-tertiary select-none">
+                  <span className="w-7 shrink-0 text-right text-content-tertiary select-none">
                     {row.lineNo ?? ""}
                   </span>
                   <span className="w-2.5 shrink-0 font-semibold select-none">

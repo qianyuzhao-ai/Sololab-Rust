@@ -44,13 +44,13 @@ function CanvasSession({ reload, ...props }: PaneProps & { reload: () => void })
 
   return (
     <>
-      {error && <div className="flex items-center gap-2 p-2 text-xs" role="alert">
-        <span className="min-w-0 flex-1 break-words text-destructive">
+      {error && <div className="flex items-center gap-2 p-2 text-caption" role="alert">
+        <span className="min-w-0 flex-1 break-words text-status-error">
           {storage ? "画布未保存，重新加载将丢弃未保存的修改。" : "无法打开画布。"}{error}
         </span>
         <Button size="sm" variant="outline" onClick={reload}>重新加载</Button>
       </div>}
-      {storage ? <StoredCanvas storage={storage} {...props} /> : !error && <p className="p-3 text-xs">正在读取画布…</p>}
+      {storage ? <StoredCanvas storage={storage} {...props} /> : !error && <p className="p-3 text-caption">正在读取画布…</p>}
     </>
   );
 }
@@ -170,27 +170,29 @@ function BoardPane({ library, projects, onProject, workspaceId, sessionId, activ
   return (
     <section
       ref={pane}
-      className="canvas-pane flex min-h-0 min-w-0 flex-1 flex-col text-xs"
+      className="canvas-pane flex min-h-0 min-w-0 flex-1 flex-col text-caption"
     >
-      {library.error && <p className="p-2 text-destructive" role="alert">{library.error}</p>}
-      {playing && !!trail.length && <div className="flex items-center gap-2 border-b border-oreo-border-subtle px-2">
-        <button className="canvas-action gap-1" onClick={() => {
+      {library.error && <p className="p-2 text-status-error" role="alert">{library.error}</p>}
+      {playing && !!trail.length && <div className="flex items-center gap-2 border-b border-line-subtle px-2">
+        <Button
+          variant="ghost"
+          size="sm" onClick={() => {
           setTransition("instant");
           setSelection(trail.slice(-1));
           setTrail(trail.slice(0, -1));
-        }}><ArrowLeftIcon />返回上一页</button>
-        <span className="truncate text-oreo-secondary">{selected?.name}</span>
+        }}><ArrowLeftIcon />返回上一页</Button>
+        <span className="truncate text-content-secondary">{selected?.name}</span>
       </div>}
       {!playing && pending.length > 0 && (
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-oreo-border-subtle px-3 py-1.5">
-          <span className="mr-auto text-oreo-secondary">{pending.length} 个画板的内嵌脚本尚未运行</span>
-          <button type="button" className="canvas-action px-1" onClick={() => choosePreview(false)}>保持静态</button>
-          <Button size="sm" variant="outline" className="h-7 px-2 text-xs"
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-line-subtle px-3 py-1.5">
+          <span className="mr-auto text-content-secondary">{pending.length} 个画板的内嵌脚本尚未运行</span>
+          <Button variant="ghost" size="sm" type="button" onClick={() => choosePreview(false)}>保持静态</Button>
+          <Button size="sm" variant="outline"
             title={pending.map((frame) => frame.name).join("、")}
             onClick={() => choosePreview(true)}>信任并预览全部</Button>
         </div>
       )}
-      {warning && <p className="px-3 py-2 text-destructive" role="alert">{warning}</p>}
+      {warning && <p className="px-3 py-2 text-status-error" role="alert">{warning}</p>}
       <div className="canvas-workspace">
         <CanvasStage
           onAsk={() => onInsertIntoChat({ text: chatPrompt(selected) })}

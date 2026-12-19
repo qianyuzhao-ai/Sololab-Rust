@@ -19,7 +19,7 @@
 
 ## 当前组件基线
 
-主消息流使用 [AI Elements v1.9.1](https://github.com/vercel/ai-elements/tree/ca8be600bfd01b3131f9bf6134b51602a71f4374/packages/elements/src)。[ai-elements](../../packages/ui/src/ai-elements/) 中用于消息流的组件只适配了导入路径和本地协议类型。它们的 [shadcn 基础组件](../../packages/ui/src/ai-elements/ui/) 来自同一标签下的 `packages/shadcn-ui/components/ui`，Radix 使用仓库已安装的独立包。Collapsible 复用与该版本一致的公共实现。输入框继续使用原有公共组件。
+主消息流基于 [AI Elements v1.9.1](https://github.com/vercel/ai-elements/tree/ca8be600bfd01b3131f9bf6134b51602a71f4374/packages/elements/src)。[本地适配层](../../packages/ui/src/ai-elements/) 适配了协议类型和视觉样式，与工作台共用 [SoloLab 共享控件](../../packages/ui/src/ui/) 及其 Radix 实现。控件约定见 [DESIGN.md](../../DESIGN.md)。
 
 | 消息内容 | 组件 |
 | --- | --- |

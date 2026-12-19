@@ -3,7 +3,7 @@ import {
   GripVerticalIcon, HandIcon, MousePointer2Icon, MaximizeIcon, MessageSquarePlusIcon,
   MinusIcon, PlayIcon, PlusIcon, Redo2Icon, SquareIcon, Trash2Icon, Undo2Icon, WorkflowIcon,
 } from "lucide-react";
-import { cn } from "@sololab/ui";
+import { Button, cn } from "@sololab/ui";
 import {
   type Camera, type Connection, type Frame, type Point,
 } from "./model";
@@ -275,7 +275,7 @@ export function CanvasStage({
   const displayed = preview?.frames ?? frames;
   const byId = showFlow && !playing ? new Map(displayed.map(f => [f.id, f])) : null;
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-oreo-subtle">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-surface-muted">
       <div className="canvas-viewport relative min-h-0 flex-1 overflow-hidden">
         <div
           aria-label="设计画布" tabIndex={0} ref={viewport}
@@ -291,7 +291,7 @@ export function CanvasStage({
         >
           <div ref={world} className="canvas-world absolute inset-0 origin-top-left">
             {byId && (
-              <svg aria-hidden="true" className="pointer-events-none absolute inset-0 size-full overflow-visible text-blue-500">
+              <svg aria-hidden="true" className="pointer-events-none absolute inset-0 size-full overflow-visible text-focus">
                 <defs>
                   <marker id="canvas-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
                     <path d="M0 0L10 5L0 10Z" fill="currentColor" />
@@ -312,7 +312,7 @@ export function CanvasStage({
               </svg>
             )}
             {!!preview?.guides.length && (
-              <svg aria-hidden="true" className="pointer-events-none absolute inset-0 z-20 size-full overflow-visible" stroke="#ff4778" strokeWidth="calc(1px / var(--canvas-scale))">
+              <svg aria-hidden="true" className="pointer-events-none absolute inset-0 z-20 size-full overflow-visible" stroke="var(--color-canvas-guide)" strokeWidth="calc(1px / var(--canvas-scale))">
                 {preview.guides.map((line, i) => (
                   <line key={i} {...line} shapeRendering="crispEdges" />
                 ))}
@@ -340,7 +340,7 @@ export function CanvasStage({
                     </span>
                     <span className="canvas-dimensions ml-auto shrink-0 tabular-nums">{frame.width} × {frame.height}</span>
                   </div>
-                  <div className={cn("size-full overflow-hidden bg-white shadow-sm ring-1 ring-black/10", pan && "pointer-events-none")}>
+                  <div className={cn("size-full overflow-hidden bg-surface-frame shadow-control ring-1 ring-overlay/40", pan && "pointer-events-none")}>
                     <FrameContent frame={frame} visible={visible} play={play} observe={frames.length > 8 ? observe : undefined}
                       themeCss={themeCss} transition={transition} navigate={play ? navigate : undefined} onHand={setPageSpace} onExit={play ? () => {
                         onSelect(selection);
@@ -356,49 +356,65 @@ export function CanvasStage({
               );
             })}
           </div>
-          {box && <div aria-hidden className="pointer-events-none absolute z-20 border border-blue-500 bg-blue-500/10" style={box} />}
+          {box && <div aria-hidden className="pointer-events-none absolute z-20 border border-focus bg-highlight/10" style={box} />}
         </div>
       </div>
       <div className="canvas-toolbar" role="toolbar" aria-label="画布工具" aria-orientation="vertical">
         {!focused && <>
-          <button className="canvas-action" title="选择 (V) · 双击画板进入交互" aria-label="选择" aria-pressed={!pan}
-            onClick={() => tool(false)}><MousePointer2Icon /></button>
-          <button className="canvas-action" title="平移画布 (H) · 按住空格临时平移" aria-label="平移画布" aria-pressed={pan}
-            onClick={() => tool(true)}><HandIcon /></button>
+          <Button
+            variant="tool"
+            size="icon" title="选择 (V) · 双击画板进入交互" aria-label="选择" aria-pressed={!pan}
+            onClick={() => tool(false)}><MousePointer2Icon /></Button>
+          <Button
+            variant="tool"
+            size="icon" title="平移画布 (H) · 按住空格临时平移" aria-label="平移画布" aria-pressed={pan}
+            onClick={() => tool(true)}><HandIcon /></Button>
         </>}
         {!playing && frames.some((frame) => frame.links?.length) && (
-          <button className="canvas-action aria-pressed:bg-blue-500/15" aria-pressed={showFlow} title="显示原型连线"
-            aria-label="显示原型连线" onClick={toggleFlow}><WorkflowIcon /></button>
+          <Button
+            variant="tool"
+            size="icon" aria-pressed={showFlow} title="显示原型连线"
+            aria-label="显示原型连线" onClick={toggleFlow}><WorkflowIcon /></Button>
         )}
         {!playing && <>
-          <span className="my-0.5 w-5 border-t border-oreo-border" />
-          <button className="canvas-action" title="删除选中画板 (Delete / Backspace)" aria-label="删除选中画板"
-            disabled={!onDelete} onClick={() => runEdit(onDelete)}><Trash2Icon /></button>
+          <span className="my-0.5 w-5 border-t border-line" />
+          <Button
+            variant="ghost"
+            size="icon" title="删除选中画板 (Delete / Backspace)" aria-label="删除选中画板"
+            disabled={!onDelete} onClick={() => runEdit(onDelete)}><Trash2Icon /></Button>
         </>}
-        <button className="canvas-action" disabled={!selected} onClick={onPlay}
+        <Button
+          variant="tool"
+          size="icon" disabled={!selected} onClick={onPlay}
           aria-label={playing ? "停止" : "播放"} aria-pressed={playing}
           title={playing ? "停止并重置页面" : "聚焦画板并启用交互，仅播放可信内容"}>
           {playing ? <SquareIcon /> : <PlayIcon />}
-        </button>
-        <span className="my-0.5 w-5 border-t border-oreo-border" />
-        <button className="canvas-action" title={askLabel} aria-label={askLabel} onClick={onAsk}>
+        </Button>
+        <span className="my-0.5 w-5 border-t border-line" />
+        <Button variant="ghost" size="icon" title={askLabel} aria-label={askLabel} onClick={onAsk}>
           <MessageSquarePlusIcon />
-        </button>
+        </Button>
       </div>
       <div className="canvas-bottom">
         {!playing && <div role="group" aria-label="撤销和重做">
-          <button className="canvas-action" title="撤销 (⌘/Ctrl Z)" aria-label="撤销"
-            disabled={!onUndo} onClick={() => runEdit(onUndo)}><Undo2Icon /></button>
-          <button className="canvas-action" title="重做 (⌘/Ctrl Shift Z)" aria-label="重做"
-            disabled={!onRedo} onClick={() => runEdit(onRedo)}><Redo2Icon /></button>
+          <Button
+            variant="ghost"
+            size="icon" title="撤销 (⌘/Ctrl Z)" aria-label="撤销"
+            disabled={!onUndo} onClick={() => runEdit(onUndo)}><Undo2Icon /></Button>
+          <Button
+            variant="ghost"
+            size="icon" title="重做 (⌘/Ctrl Shift Z)" aria-label="重做"
+            disabled={!onRedo} onClick={() => runEdit(onRedo)}><Redo2Icon /></Button>
         </div>}
         <div className="canvas-zoom" role="group" aria-label="画布缩放">
-          <button className="canvas-action" title="缩小" aria-label="缩小" onClick={() => zoom(0.8)}><MinusIcon /></button>
-          <button className="canvas-action min-w-14 text-xs tabular-nums" title="恢复 100%" ref={percentage} onClick={() => zoom()} />
-          <button className="canvas-action" title="放大" aria-label="放大" onClick={() => zoom(1.25)}><PlusIcon /></button>
-          <div className="mx-1 h-4 border-l border-oreo-border" />
-          <button className="canvas-action" title={focused ? "适应当前画板" : "展示全部画板"}
-            aria-label={focused ? "适应当前画板" : "展示全部画板"} onClick={() => fitAll()}><MaximizeIcon /></button>
+          <Button variant="ghost" size="icon" title="缩小" aria-label="缩小" onClick={() => zoom(0.8)}><MinusIcon /></Button>
+          <Button variant="ghost" aria-label="恢复 100%" className="min-w-12" title="恢复 100%" ref={percentage} onClick={() => zoom()} />
+          <Button variant="ghost" size="icon" title="放大" aria-label="放大" onClick={() => zoom(1.25)}><PlusIcon /></Button>
+          <div className="mx-1 h-4 border-l border-line" />
+          <Button
+            variant="ghost"
+            size="icon" title={focused ? "适应当前画板" : "展示全部画板"}
+            aria-label={focused ? "适应当前画板" : "展示全部画板"} onClick={() => fitAll()}><MaximizeIcon /></Button>
         </div>
       </div>
     </div>

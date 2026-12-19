@@ -8,11 +8,23 @@
     "dev:web": "pnpm --filter @sololab/desktop dev",
     "build": "pnpm -r build",
     "build:desktop": "pnpm --filter @sololab/desktop tauri build",
-    "typecheck": "pnpm -r typecheck",
+    "typecheck": "pnpm -r typecheck && tsc -p scripts/tsconfig.json",
+    "ds:theme": "tsx scripts/ds-theme.ts",
+    "ds:check": "tsx scripts/ds-validate.ts",
+    "ds:test": "tsx --test scripts/design/*.test.ts && tsx --tsconfig packages/ui/tsconfig.json --test packages/ui/tests/*.test.tsx",
     "check:rust": "cargo check --workspace",
+    "test:a11y": "node --test apps/desktop/tests/browser/*.test.mjs",
+    "test:web": "node --test apps/desktop/tests/*.test.mjs packages/ui/tests/*.test.mjs",
     "test:rust": "cargo test --workspace"
   },
   "devDependencies": {
-    "typescript": "^5.8.2"
+    "@types/culori": "^4.0.1",
+    "@types/node": "^24.19.5",
+    "culori": "^4.0.2",
+    "postcss": "^8.5.35",
+    "tailwindcss": "^4.3.5",
+    "tsx": "^4.23.16",
+    "typescript": "^5.8.2",
+    "yaml": "^2.9.1"
   }
 }

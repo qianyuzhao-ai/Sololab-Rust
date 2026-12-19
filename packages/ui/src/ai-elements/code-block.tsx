@@ -1,13 +1,13 @@
 "use client";
 
-import { Button } from "./ui/button";
+import { Button } from "../ui/button";
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "./ui/select";
+} from "../ui/select";
 import { cn } from "../lib/utils";
 import { CheckIcon, CopyIcon } from "lucide-react";
 import type { ComponentProps, CSSProperties, HTMLAttributes } from "react";
@@ -60,7 +60,7 @@ const addKeysToTokens = (lines: ThemedToken[][]): KeyedLine[] =>
 // Token rendering component
 const TokenSpan = ({ token }: { token: ThemedToken }) => (
   <span
-    className="dark:!bg-[var(--shiki-dark-bg)] dark:!text-[var(--shiki-dark)]"
+    data-sl-shiki=""
     style={
       {
         backgroundColor: token.bgColor,
@@ -79,13 +79,11 @@ const TokenSpan = ({ token }: { token: ThemedToken }) => (
 // Line number styles using CSS counters
 const LINE_NUMBER_CLASSES = cn(
   "block",
-  "before:content-[counter(line)]",
   "before:inline-block",
-  "before:[counter-increment:line]",
   "before:w-8",
   "before:mr-4",
   "before:text-right",
-  "before:text-muted-foreground/50",
+  "before:text-content-tertiary",
   "before:font-mono",
   "before:select-none"
 );
@@ -270,16 +268,14 @@ const CodeBlockBody = memo(
 
     return (
       <pre
-        className={cn(
-          "dark:!bg-[var(--shiki-dark-bg)] dark:!text-[var(--shiki-dark)] m-0 p-4 text-sm",
-          className
-        )}
+        data-sl-shiki=""
+        className={cn("m-0 p-4 text-body", className)}
         style={preStyle}
       >
         <code
           className={cn(
-            "font-mono text-sm",
-            showLineNumbers && "[counter-increment:line_0] [counter-reset:line]"
+            "font-mono text-body",
+            showLineNumbers && "sl-numbered-code"
           )}
         >
           {keyedLines.map((keyedLine) => (
@@ -309,7 +305,7 @@ export const CodeBlockContainer = ({
 }: HTMLAttributes<HTMLDivElement> & { language: string }) => (
   <div
     className={cn(
-      "group relative w-full overflow-hidden rounded-md border bg-background text-foreground",
+      "group relative w-full overflow-hidden rounded-control border bg-surface-base text-content-primary",
       className
     )}
     data-language={language}
@@ -329,7 +325,7 @@ export const CodeBlockHeader = ({
 }: HTMLAttributes<HTMLDivElement>) => (
   <div
     className={cn(
-      "flex items-center justify-between border-b bg-muted/80 px-3 py-2 text-muted-foreground text-xs",
+      "flex items-center justify-between border-b bg-surface-panel/80 px-3 py-2 text-content-secondary text-caption",
       className
     )}
     {...props}
@@ -525,10 +521,7 @@ export const CodeBlockLanguageSelectorTrigger = ({
   ...props
 }: CodeBlockLanguageSelectorTriggerProps) => (
   <SelectTrigger
-    className={cn(
-      "h-7 border-none bg-transparent px-2 text-xs shadow-none",
-      className
-    )}
+    className={className}
     size="sm"
     {...props}
   />

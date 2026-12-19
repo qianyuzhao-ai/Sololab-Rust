@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { ImageOff, Pencil } from "lucide-react";
 import { Button } from "../../ui/button";
-import { Message, MessageContent, MessageFooter } from "../../ui/message";
+import { Textarea } from "../../ui/textarea";
+import { MessageRow, MessageBody, MessageFooter } from "../../ui/message";
 import { MessageResponse } from "../../ai-elements/message";
 import type { PromptAttachment } from "@sololab/shared-types";
 import {
@@ -47,7 +48,7 @@ function UserMessageImageTile({
       <div
         role="status"
         aria-label={`正在加载图片 ${name}`}
-        className="size-14 shrink-0 animate-pulse rounded-oreo-card-sm border border-oreo-border bg-oreo-elevated"
+        className="size-14 shrink-0 animate-pulse rounded-card border border-line bg-surface-panel"
       />
     );
   }
@@ -56,10 +57,10 @@ function UserMessageImageTile({
     return (
       <div
         title={result?.error ? `${result.error} · ${name}` : name}
-        className="flex size-14 shrink-0 flex-col items-center justify-center gap-1 rounded-oreo-card-sm border border-oreo-border bg-oreo-elevated px-1 text-center text-oreo-tertiary"
+        className="flex size-14 shrink-0 flex-col items-center justify-center gap-1 rounded-card border border-line bg-surface-panel px-1 text-center text-content-tertiary"
       >
         <ImageOff className="size-4" aria-hidden="true" />
-        <span className="max-w-full truncate text-[10px] leading-tight">
+        <span className="max-w-full truncate text-micro leading-tight">
           无法加载
         </span>
       </div>
@@ -140,8 +141,8 @@ export function UserMessage({
 
   return (
     <>
-      <Message align="end">
-        <MessageContent className="group/prompt w-fit max-w-4/5 gap-2">
+      <MessageRow align="end">
+        <MessageBody className="w-fit max-w-4/5">
           {hasAttachments && (
             <div
               data-slot="user-attachments"
@@ -167,100 +168,95 @@ export function UserMessage({
               ))}
             </div>
           )}
-        {edit === undefined ? (
-          entry.text ? (
-            <div
-              data-slot="bubble-content"
-              data-message-body=""
-              className="flex w-fit max-w-full flex-col gap-2 rounded-2xl bg-muted px-4 py-2.5 text-sm leading-relaxed wrap-anywhere [&_p]:whitespace-pre-line"
-            >
-              <MessageResponse
-                isAnimating={false}
-                remarkPlugins={messageRemarkPlugins}
-                components={{
-                  img: (props) => (
-                    <MessageImage {...props} loadImage={loadImage} />
-                  ),
-                }}
-              >
-                {entry.text}
-              </MessageResponse>
-            </div>
-          ) : null
-        ) : (
-          <textarea
-            autoFocus
-            aria-label="编辑消息"
-            value={edit}
-            disabled={sending}
-            className="min-h-24 w-96 max-w-full resize-y rounded-xl border bg-background px-3 py-2 text-sm focus-visible:outline-ring"
-            onChange={(e) => setEdit(e.target.value)}
-          />
-        )}
-        {error && (
-          <p role="alert" className="text-xs text-destructive">
-            {error}
-          </p>
-        )}
-        <MessageFooter
-          className={
-            edit === undefined
-              ? "gap-1 px-0 [@media(hover:hover)]:opacity-0 group-hover/prompt:opacity-100 group-focus-within/prompt:opacity-100"
-              : "gap-1 px-0"
-          }
-        >
           {edit === undefined ? (
-            <>
-              {Number.isFinite(+time) && (
-                <time
-                  dateTime={time.toISOString()}
-                  title={time.toLocaleString("zh-CN")}
+            entry.text ? (
+              <div
+                data-slot="bubble-content"
+                data-message-body=""
+                className="flex w-fit max-w-full flex-col gap-2 rounded-panel bg-surface-panel px-4 py-2.5 text-body leading-relaxed wrap-anywhere [&_p]:whitespace-pre-line"
+              >
+                <MessageResponse
+                  isAnimating={false}
+                  remarkPlugins={messageRemarkPlugins}
+                  components={{
+                    img: (props) => (
+                      <MessageImage {...props} loadImage={loadImage} />
+                    ),
+                  }}
                 >
-                  {time.toLocaleTimeString("zh-CN", {
-                    hour: "numeric",
-                    minute: "2-digit",
-                  })}
-                </time>
-              )}
-              <TextActions text={entry.text} />
-              {onResend && (
-                <Button
-                  size="icon-xs"
-                  variant="ghost"
-                  aria-label="编辑并重新发送"
-                  title={canResend ? "编辑并重新发送" : "历史附件内容不可用"}
-                  disabled={disabled || !canResend}
-                  onClick={() => setEdit(entry.text)}
-                >
-                  <Pencil />
-                </Button>
-              )}
-            </>
+                  {entry.text}
+                </MessageResponse>
+              </div>
+            ) : null
           ) : (
-            <>
-              <Button
-                size="xs"
-                variant="ghost"
-                disabled={sending}
-                onClick={() => {
-                  setEdit(undefined);
-                  setError("");
-                }}
-              >
-                取消
-              </Button>
-              <Button
-                size="xs"
-                disabled={disabled || sending || !edit.trim()}
-                onClick={resend}
-              >
-                重新发送
-              </Button>
-            </>
+            <Textarea
+              size="lg"
+              autoFocus
+              aria-label="编辑消息"
+              value={edit}
+              disabled={sending}
+              className="w-96 max-w-full"
+              onChange={(e) => setEdit(e.target.value)}
+            />
           )}
-        </MessageFooter>
-      </MessageContent>
-      </Message>
+          {error && (
+            <p role="alert" className="text-caption text-status-error">
+              {error}
+            </p>
+          )}
+          <MessageFooter reveal={edit === undefined}>
+            {edit === undefined ? (
+              <>
+                {Number.isFinite(+time) && (
+                  <time
+                    dateTime={time.toISOString()}
+                    title={time.toLocaleString("zh-CN")}
+                  >
+                    {time.toLocaleTimeString("zh-CN", {
+                      hour: "numeric",
+                      minute: "2-digit",
+                    })}
+                  </time>
+                )}
+                <TextActions text={entry.text} />
+                {onResend && (
+                  <Button
+                    size="icon-xs"
+                    variant="ghost"
+                    aria-label="编辑并重新发送"
+                    title={canResend ? "编辑并重新发送" : "历史附件内容不可用"}
+                    disabled={disabled || !canResend}
+                    onClick={() => setEdit(entry.text)}
+                  >
+                    <Pencil />
+                  </Button>
+                )}
+              </>
+            ) : (
+              <>
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  disabled={sending}
+                  onClick={() => {
+                    setEdit(undefined);
+                    setError("");
+                  }}
+                >
+                  取消
+                </Button>
+                <Button
+                  size="xs"
+                  disabled={disabled || sending || !edit.trim()}
+                  onClick={resend}
+                >
+                  重新发送
+                </Button>
+              </>
+            )}
+          </MessageFooter>
+        </MessageBody>
+      </MessageRow>
       <ImageLightbox item={lightbox} onClose={() => setLightbox(null)} />
     </>
   );

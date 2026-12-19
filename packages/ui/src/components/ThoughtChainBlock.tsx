@@ -50,28 +50,28 @@ function ThoughtTriggerInner({
   return (
     <ReasoningTrigger
       className={cn(
-        "group/trigger inline-flex w-fit cursor-pointer items-center gap-1.5 rounded-oreo-control py-0.5 text-xs leading-[18px] font-medium transition-colors",
+        "group/trigger inline-flex w-fit cursor-pointer items-center gap-1.5 rounded-control py-0.5 text-caption leading-4.5 font-medium transition-colors",
         isStreaming || isOpen
-          ? "text-foreground"
-          : "text-oreo-secondary hover:text-foreground",
+          ? "text-content-primary"
+          : "text-content-secondary hover:text-content-primary",
       )}
     >
       {isStreaming ? (
-        <Shimmer className="text-xs font-medium text-foreground" duration={1.4}>
+        <Shimmer className="text-caption font-medium text-content-primary" duration={1.4}>
           {label}
         </Shimmer>
       ) : (
         <span>{label}</span>
       )}
       {durationText ? (
-        <span className="tabular-nums font-mono text-[11px] leading-4 font-normal text-oreo-tertiary">
+        <span className="tabular-nums font-mono text-meta leading-4 font-normal text-content-tertiary">
           {durationText}
         </span>
       ) : null}
       <ChevronRightIcon
         className={cn(
-          "size-[13px] text-oreo-tertiary transition-transform duration-150",
-          isOpen && "rotate-90 text-oreo-secondary",
+          "size-3.25 text-content-tertiary transition-transform duration-toggle",
+          isOpen && "rotate-90 text-content-secondary",
         )}
       />
     </ReasoningTrigger>
@@ -105,19 +105,19 @@ export function ThoughtChainBlock({
         summary={summary}
       />
 
-      <CollapsibleContent className="mt-2.5 pb-1 pl-0.5 text-xs outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:slide-out-to-top-1 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:slide-in-from-top-1">
-        <div className="flex items-start gap-3.5">
+      <CollapsibleContent className="mt-2.5">
+        <div className="flex items-start gap-3.5 pb-1 pl-0.5 text-caption">
           <div
             aria-hidden="true"
-            className="w-[2px] shrink-0 self-stretch rounded-[1px] bg-oreo-border-subtle"
+            className="w-0.5 shrink-0 self-stretch rounded-pill bg-line-subtle"
           />
           <div className="flex min-w-0 flex-1 flex-col gap-3">
             {text.trim() ? (
               <div className="flex flex-col gap-1">
-                <span className="text-[11px] leading-4 font-medium text-oreo-tertiary">
+                <span className="text-meta leading-4 font-medium text-content-tertiary">
                   思维链
                 </span>
-                <p className="m-0 whitespace-pre-wrap text-xs leading-[19px] text-oreo-secondary">
+                <p className="m-0 whitespace-pre-wrap text-caption leading-relaxed text-content-secondary">
                   {text}
                 </p>
               </div>
@@ -125,7 +125,7 @@ export function ThoughtChainBlock({
 
             {hasSteps ? (
               <div className="flex flex-col gap-1.5">
-                <span className="text-[11px] leading-4 font-medium text-oreo-tertiary">
+                <span className="text-meta leading-4 font-medium text-content-tertiary">
                   处理过程
                 </span>
                 <div className="flex flex-col gap-1.5">
@@ -138,23 +138,23 @@ export function ThoughtChainBlock({
                         {step.status === "done" ? (
                           <CheckIcon className="size-3 shrink-0 text-status-success" />
                         ) : step.status === "running" ? (
-                          <LoadingSpinner className="size-3 shrink-0 text-oreo-secondary" />
+                          <LoadingSpinner size="sm" />
                         ) : (
-                          <CircleDashedIcon className="size-3 shrink-0 text-oreo-tertiary" />
+                          <CircleDashedIcon className="size-3 shrink-0 text-content-tertiary" />
                         )}
                         <span
                           className={cn(
-                            "truncate text-xs leading-[18px]",
+                            "truncate text-caption leading-4.5",
                             step.status === "running"
-                              ? "font-medium text-foreground"
-                              : "text-oreo-secondary",
+                              ? "font-medium text-content-primary"
+                              : "text-content-secondary",
                           )}
                         >
                           {step.label}
                         </span>
                       </div>
                       {step.duration ? (
-                        <span className="tabular-nums shrink-0 font-mono text-[11px] leading-4 text-oreo-tertiary">
+                        <span className="tabular-nums shrink-0 font-mono text-meta leading-4 text-content-tertiary">
                           {step.duration}
                         </span>
                       ) : null}

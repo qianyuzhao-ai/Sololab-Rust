@@ -12,11 +12,13 @@ import { UsagePanel } from "./views/usage/UsagePanel";
 import { App } from "./App";
 import { installOverlayScrollbars } from "./scrollbars";
 
+// Once the theme stylesheet is available, it owns color-scheme.
+document.documentElement.style.removeProperty("color-scheme");
 const tray = location.hash === "#usage";
-if (!tray) initializeShortcuts();
+const preview = import.meta.env.DEV && /^\/kitchen-sink\/?$/.test(location.pathname);
+if (!tray && !preview) initializeShortcuts();
 if (tray) {
-  document.documentElement.dataset.theme = "dark";
-  document.documentElement.classList.add("usage-window", "dark");
+  document.documentElement.classList.add("usage-window");
 } else installOverlayScrollbars();
 
 // Suppress the WebView menu without blocking the sidebar's React handlers.
@@ -71,12 +73,18 @@ if (
     .catch((error) => console.error("无法同步窗口全屏状态", error));
 }
 
-createRoot(document.getElementById("root")!).render(
-  <StrictMode>
-    <TooltipProvider delayDuration={250}>
-      {tray ? <UsagePanel /> : <App />}
-    </TooltipProvider>
-  </StrictMode>,
-);
+const root = createRoot(document.getElementById("root")!);
+function render(view: React.ReactNode) {
+  root.render(
+    <StrictMode>
+      <TooltipProvider delayDuration={250}>{view}</TooltipProvider>
+    </StrictMode>,
+  );
+}
 
-if (!tray) preloadUsage();
+if (import.meta.env.DEV && preview) {
+  void import("./kitchen-sink/KitchenSink").then(({ KitchenSink }) => render(<KitchenSink />));
+} else {
+  render(tray ? <UsagePanel /> : <App />);
+  if (!tray) preloadUsage();
+}

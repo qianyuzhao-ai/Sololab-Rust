@@ -15,7 +15,6 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "../ui/collapsible";
-import { cn } from "../lib/utils";
 import { ChevronsUpDownIcon } from "lucide-react";
 import type { ComponentProps } from "react";
 import { createContext, useContext, useMemo } from "react";
@@ -51,7 +50,7 @@ export const Plan = ({
   return (
     <PlanContext.Provider value={contextValue}>
       <Collapsible asChild data-slot="plan" {...props}>
-        <Card className={cn("shadow-none", className)}>{children}</Card>
+        <Card variant="flat" className={className}>{children}</Card>
       </Collapsible>
     </PlanContext.Provider>
   );
@@ -61,7 +60,7 @@ export type PlanHeaderProps = ComponentProps<typeof CardHeader>;
 
 export const PlanHeader = ({ className, ...props }: PlanHeaderProps) => (
   <CardHeader
-    className={cn("flex items-start justify-between", className)}
+    className={className}
     data-slot="plan-header"
     {...props}
   />
@@ -100,7 +99,7 @@ export const PlanDescription = ({
 
   return (
     <CardDescription
-      className={cn("text-balance", className)}
+      className={className}
       data-slot="plan-description"
       {...props}
     >
@@ -123,7 +122,7 @@ export const PlanContent = (props: PlanContentProps) => (
   </CollapsibleContent>
 );
 
-export type PlanFooterProps = ComponentProps<"div">;
+export type PlanFooterProps = ComponentProps<typeof CardFooter>;
 
 export const PlanFooter = (props: PlanFooterProps) => (
   <CardFooter data-slot="plan-footer" {...props} />
@@ -131,10 +130,10 @@ export const PlanFooter = (props: PlanFooterProps) => (
 
 export type PlanTriggerProps = ComponentProps<typeof CollapsibleTrigger>;
 
-export const PlanTrigger = ({ className, ...props }: PlanTriggerProps) => (
-  <CollapsibleTrigger asChild>
+export const PlanTrigger = ({ className, variant, ...props }: PlanTriggerProps) => (
+  <CollapsibleTrigger asChild variant={variant}>
     <Button
-      className={cn("size-8", className)}
+      className={className}
       data-slot="plan-trigger"
       size="icon"
       variant="ghost"

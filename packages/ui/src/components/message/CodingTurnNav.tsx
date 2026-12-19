@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useStickToBottomContext } from "use-stick-to-bottom";
+import { Button } from "../../ui/button";
 import type { MessageTurn } from "./turns";
 
 export interface TurnNavItem {
@@ -178,18 +179,18 @@ export function CodingTurnNav({ items }: { items: TurnNavItem[] }) {
   return (
     <nav
       aria-label="消息轮次导航"
-      className="pointer-events-none absolute inset-y-0 left-1 @min-[732px]:left-2.5 z-20 flex items-center pb-[calc(var(--composer-height,0px)+var(--spacing)*6)]"
+      className="pointer-events-none absolute inset-y-0 left-0 @min-[732px]:left-2.5 z-20 flex items-center pb-6"
     >
       <div
         ref={railRef}
-        className="pointer-events-auto relative flex max-h-[65%] flex-col items-center"
+        className="pointer-events-auto relative flex max-h-13/20 flex-col items-center"
       >
-        <div className="[scrollbar-width:none] flex flex-col items-center gap-1 overflow-y-auto py-1.5">
+        <div className="scrollbar-none flex flex-col items-center overflow-y-auto py-1.5">
           {items.map((item, index) => {
             const isActive = item.id === activeId;
             const isHovered = item.id === hoveredId;
             return (
-              <button
+              <Button
                 key={item.id}
                 ref={(node) => {
                   if (node) dotRefs.current.set(item.id, node);
@@ -198,7 +199,8 @@ export function CodingTurnNav({ items }: { items: TurnNavItem[] }) {
                 type="button"
                 aria-label={`跳转到第 ${index + 1} 轮：${item.prompt}`}
                 aria-current={isActive ? "location" : undefined}
-                className="group flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-ring"
+                variant="marker"
+                size="icon-xs"
                 onMouseEnter={() => setHoveredId(item.id)}
                 onMouseLeave={() =>
                   setHoveredId((prev) => (prev === item.id ? null : prev))
@@ -214,15 +216,15 @@ export function CodingTurnNav({ items }: { items: TurnNavItem[] }) {
               >
                 <span
                   aria-hidden="true"
-                  className={`rounded-full transition-all duration-150 ${
+                  className={`rounded-pill transition-all duration-toggle ${
                     isActive
-                      ? "h-3.5 w-[3px] bg-foreground"
+                      ? "h-3.5 w-0.75 bg-content-primary"
                       : isHovered
-                        ? "h-2.5 w-[3px] bg-foreground/80"
-                        : "size-1 bg-muted-foreground/45 group-hover:h-2.5 group-hover:w-[3px] group-hover:bg-foreground/80"
+                        ? "h-2.5 w-0.75 bg-content-primary/80"
+                        : "size-1 bg-content-secondary/45 group-hover:h-2.5 group-hover:w-0.75 group-hover:bg-content-primary/80"
                   }`}
                 />
-              </button>
+              </Button>
             );
           })}
         </div>
@@ -231,17 +233,17 @@ export function CodingTurnNav({ items }: { items: TurnNavItem[] }) {
           <div
             role="tooltip"
             style={cardTop != null ? { top: `${cardTop}px` } : undefined}
-            className="pointer-events-none absolute left-full z-30 ml-2 w-72 max-w-[calc(100cqw-3rem)] -translate-y-1/2 rounded-xl border border-border bg-popover p-3.5 text-left shadow-lg"
+            className="pointer-events-none absolute left-full z-30 ml-2 w-72 max-w-conversation -translate-y-1/2 rounded-panel border border-line-subtle bg-surface-raised p-3.5 text-left shadow-floating"
           >
-            <div className="line-clamp-2 text-sm font-semibold text-foreground">
+            <div className="line-clamp-2 text-body font-semibold text-content-primary">
               {hoveredItem.prompt}
             </div>
             {hoveredItem.reply && (
-              <p className="mt-1.5 line-clamp-3 text-xs leading-relaxed text-muted-foreground">
+              <p className="mt-1.5 line-clamp-3 text-caption leading-relaxed text-content-secondary">
                 {hoveredItem.reply}
               </p>
             )}
-            <div className="mt-2.5 flex items-center justify-between text-xs text-muted-foreground">
+            <div className="mt-2.5 flex items-center justify-between text-caption text-content-secondary">
               <span>
                 {hoveredIndex + 1} of {items.length}
               </span>

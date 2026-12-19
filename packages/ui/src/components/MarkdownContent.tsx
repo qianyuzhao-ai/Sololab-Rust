@@ -9,7 +9,7 @@ import {
   MessageResponse,
 } from "../ai-elements/message";
 
-import { Message, MessageContent, MessageFooter } from "../ui/message";
+import { MessageRow, MessageBody, MessageFooter } from "../ui/message";
 
 export interface MarkdownContentProps {
   completedAt?: number;
@@ -83,8 +83,8 @@ export function MarkdownContent({
   );
 
   return (
-    <Message className="group/reply">
-      <MessageContent className="gap-3 leading-relaxed">
+    <MessageRow>
+      <MessageBody>
         <div data-message-body="" className="min-w-0">
           <MessageResponse
             remarkPlugins={messageRemarkPlugins}
@@ -96,7 +96,7 @@ export function MarkdownContent({
         </div>
         {stopped && <span role="status">已停止生成</span>}
         {showActions && (
-          <MessageFooter className="gap-2 px-0 [@media(hover:hover)]:opacity-0 group-hover/reply:opacity-100 group-focus-within/reply:opacity-100">
+          <MessageFooter reveal>
             <TextActions
               text={text}
               onQuote={onQuote}
@@ -116,8 +116,8 @@ export function MarkdownContent({
             </MessageAction>
           </MessageActions>
         )}
-      </MessageContent>
-    </Message>
+      </MessageBody>
+    </MessageRow>
   );
 }
 

@@ -1,7 +1,8 @@
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PromptAttachment } from "@sololab/shared-types";
-import { matchesKey, NativeMenuContext } from "@sololab/ui";
+import { X } from "lucide-react";
+import { Button, matchesKey, NativeMenuContext } from "@sololab/ui";
 import {
   SettingsContent,
   SettingsSidebar,
@@ -164,7 +165,7 @@ export function App() {
       value={menuStyle === "system" && isTauriRuntime() ? showNativeMenu : undefined}
     >
       <div
-        className="sl-workbench flex h-full w-full overflow-hidden text-foreground"
+        className="sl-workbench flex h-full w-full overflow-hidden text-content-primary"
         data-sidebar-open={sidebarOpen || !!settings}
       >
         <Sidebar
@@ -320,27 +321,29 @@ export function App() {
         {!settings && !dialogProject && (notice || wb.archiveBusy) && (
           <div
             role="status"
-            className="fixed bottom-5 left-1/2 z-50 flex max-w-[70vw] -translate-x-1/2 items-center gap-3 rounded-xl border border-oreo-border bg-oreo-surface px-4 py-2.5 text-[13px] shadow-lg"
+            className="fixed bottom-5 left-1/2 z-(--z-toast) flex max-w-2/3 -translate-x-1/2 items-center gap-3 rounded-panel border border-line bg-surface-raised px-4 py-2.5 text-ui shadow-floating"
           >
             <span className="line-clamp-3 break-all" title={notice?.text}>
               {notice?.text ?? "正在处理归档…"}
             </span>
             {!!notice?.undo.length && (
-              <button
-                className="shrink-0 cursor-pointer font-medium underline"
+              <Button
+                variant="link"
+                size="xs"
                 onClick={() => void archive(notice.undo, false)}
               >
                 撤销
-              </button>
+              </Button>
             )}
             {notice && (
-              <button
-                className="cursor-pointer text-oreo-secondary"
+              <Button
+                variant="ghost"
+                size="icon-xs"
                 aria-label="关闭提示"
                 onClick={() => setNotice(undefined)}
               >
-                ×
-              </button>
+                <X aria-hidden="true" />
+              </Button>
             )}
           </div>
         )}

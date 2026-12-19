@@ -1,3 +1,4 @@
+import logo from "../../src-tauri/icons/128x128@2x.png";
 import { startVoice, supportsVoice } from "../bridge/voice";
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import { isTauriRuntime, readMessageImage } from "../bridge/tauriBridge";
@@ -9,7 +10,6 @@ import {
   PanelRightCloseIcon,
   PanelRightOpenIcon,
   TextCursorInputIcon,
-  SquareTerminalIcon,
   XIcon,
 } from "lucide-react";
 import {
@@ -160,7 +160,7 @@ export function SessionStage({
   const draft = !activeSession;
   const catalog = draft ? options.catalog : undefined;
   return (
-    <main className="flex min-h-0 min-w-[380px] flex-1 flex-col bg-oreo-base">
+    <main className="flex min-h-0 min-w-95 flex-1 flex-col bg-surface-base">
       <header
         className="sl-chat-titlebar flex h-14 shrink-0 items-center justify-between gap-3 pr-6 pb-3"
         data-tauri-drag-region
@@ -168,48 +168,45 @@ export function SessionStage({
         <div className="flex min-w-0 items-center gap-2">
           {activeWorkspace && (
             <>
-              <FolderIcon className="size-[15px] shrink-0 text-oreo-secondary" />
-              <span className="max-w-44 truncate text-[13px] text-oreo-secondary">
+              <FolderIcon className="size-3.75 shrink-0 text-content-secondary" />
+              <span className="max-w-44 truncate text-ui text-content-secondary">
                 {activeWorkspace.name}
               </span>
-              <ChevronRightIcon className="size-[13px] shrink-0 text-oreo-tertiary" />
+              <ChevronRightIcon className="size-3.25 shrink-0 text-content-tertiary" />
             </>
           )}
           {activeSession?.acpSessionId ? (
-            <button
-              type="button"
+            <Button
+              variant="ghost"
               title="重命名聊天"
               aria-label={`重命名聊天：${activeSession.title}`}
-              className="group/title flex min-w-0 cursor-pointer items-center gap-1.5 rounded-md py-1 text-[13px] font-medium"
+              className="-ml-2 min-w-0 shrink"
               onClick={() => onRenameSession(activeSession)}
             >
-              <span className="truncate">{activeSession.title}</span>
+              <span className="truncate text-content-primary">{activeSession.title}</span>
               <TextCursorInputIcon
                 aria-hidden="true"
-                className="size-3.5 shrink-0 text-oreo-secondary opacity-0 group-hover/title:opacity-100 group-focus-visible/title:opacity-100"
+                className="size-icon-sm text-content-tertiary"
               />
-            </button>
+            </Button>
           ) : (
-            <span className="truncate text-[13px] font-medium">{activeSession?.title ?? "新聊天"}</span>
+            <span className="truncate text-ui font-medium">{activeSession?.title ?? "新聊天"}</span>
           )}
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
           <Button
             aria-label={inspectorOpen ? "收起右侧扩展栏" : "打开右侧扩展工作台"}
-            className={cn(
-              "h-7 gap-1.5 rounded-[7px] px-2 text-xs text-oreo-secondary hover:bg-oreo-subtle hover:text-foreground",
-              inspectorOpen && "bg-oreo-subtle text-foreground",
-            )}
+            aria-pressed={inspectorOpen}
             onClick={onToggleInspector}
             size="sm"
             title={`切换右侧扩展工作台 (${formatKeys(binding("toggleInspector", shortcutKeys))})`}
             type="button"
             variant="ghost"
           >
-            <PanelRightIcon className="size-[15px]" strokeWidth={1.75} />
+            <PanelRightIcon className="size-3.75" strokeWidth={1.75} />
             {diffCount > 0 || totalPendingPermissions > 0 ? (
-              <span className="tabular-nums font-mono text-[11px]">
+              <span className="tabular-nums font-mono text-meta">
                 {diffCount > 0 ? diffCount : totalPendingPermissions}
               </span>
             ) : null}
@@ -220,7 +217,7 @@ export function SessionStage({
       {/* Host Banner Error */}
       {bannerError ? (
         <div
-          className="flex items-center justify-between gap-3 bg-status-error-subtle px-5 py-2 text-xs text-status-error"
+          className="flex items-center justify-between gap-3 bg-status-error-subtle px-5 py-2 text-caption text-status-error"
           role="alert"
         >
           <div className="flex min-w-0 items-center gap-2">
@@ -229,7 +226,6 @@ export function SessionStage({
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
             <Button
-              className="h-6 bg-oreo-surface text-xs text-foreground"
               onClick={onOpenDoctor}
               size="xs"
               type="button"
@@ -239,7 +235,6 @@ export function SessionStage({
             </Button>
             <Button
               aria-label="关闭错误提示"
-              className="size-6 text-status-error hover:bg-status-error/10"
               onClick={onDismissError}
               size="icon-xs"
               type="button"
@@ -254,7 +249,7 @@ export function SessionStage({
       {activeSession?.readOnly && (
         <div
           role="status"
-          className="flex items-center justify-between gap-3 bg-oreo-subtle px-5 py-2 text-xs text-oreo-secondary"
+          className="flex items-center justify-between gap-3 bg-surface-muted px-5 py-2 text-caption text-content-secondary"
         >
           其他 Codex
           客户端正在使用此会话。当前只读，关闭那里的会话后可继续聊天。
@@ -268,19 +263,14 @@ export function SessionStage({
         </div>
       )}
 
-      {/* Main Content Area: Empty Focus Hero OR Live Streaming Conversation */}
       {!activeSession || !hasConversation ? (
-        <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-6">
-          <div className="flex flex-col items-center gap-4">
-            {/* Figma: Prompt Glyph (46x46 rounded-14px border-default) */}
-            <div className="flex size-[46px] items-center justify-center rounded-[14px] border-[1.2px] border-oreo-border bg-oreo-base text-foreground shadow-oreo-default">
-              <SquareTerminalIcon
-                className="size-[22px] text-oreo-secondary"
-                strokeWidth={1.75}
-              />
-            </div>
-
-            <h1 className="m-0 text-[24px] leading-8 font-medium tracking-[-0.015em] text-foreground">
+        <div className={cn(
+          "sl-chat-welcome flex min-h-0 flex-1 flex-col items-center gap-3 overflow-hidden px-6 text-center",
+          draft ? "justify-end" : "justify-center",
+        )}>
+          <img src={logo} alt="" draggable={false} className="size-16 shrink-0" />
+          <div>
+            <h1 className="m-0 text-display text-content-primary">
               {activeSession
                 ? activeSession.starting
                   ? "正在恢复会话…"
@@ -295,7 +285,7 @@ export function SessionStage({
               !activeSession.starting &&
               !activeSession.live &&
               !activeSession.readOnly && (
-                <p className="text-sm text-oreo-secondary">
+                <p className="mt-2 text-body text-content-secondary">
                   点击侧栏中的会话重试。
                 </p>
               )}
@@ -328,7 +318,7 @@ export function SessionStage({
         />
       )}
 
-      <div className="@container shrink-0 pt-5 pb-[17px]">
+      <div className={cn("@container shrink-0 pb-4", draft ? "pt-6" : "pt-3")}>
         <PromptComposer
           dictate={supportsVoice ? startVoice : undefined}
           key={composer.id}
@@ -342,17 +332,17 @@ export function SessionStage({
           updateQueue={(queue) => composer.patch({ queue })}
           notice={
             composer.pending && !activeSession?.live ? (
-              <p role="status" className="px-2 text-xs text-oreo-secondary">
+              <p role="status" className="px-2 text-caption text-content-secondary">
                 正在连接 CLI…
               </p>
             ) : composer.error || composer.recovery ? (
               <div
                 role="alert"
-                className="flex justify-between gap-2 rounded-xl bg-status-warning-subtle p-2 text-xs"
+                className="flex justify-between gap-2 rounded-panel bg-status-warning-subtle p-2 text-caption"
               >
                 {composer.error ?? "有一条发送结果待核实的草稿"}
                 {composer.recovery && (
-                  <button
+                  <Button size="xs" variant="link"
                     onClick={() =>
                       composer.patch({
                         draft: composer.recovery,
@@ -364,15 +354,15 @@ export function SessionStage({
                     }
                   >
                     切换草稿
-                  </button>
+                  </Button>
                 )}
-                <button
+                <Button size="xs" variant="ghost"
                   onClick={() =>
                     composer.patch({ error: undefined, recovery: undefined })
                   }
                 >
                   关闭
-                </button>
+                </Button>
               </div>
             ) : null
           }
@@ -460,6 +450,7 @@ export function SessionStage({
           thinkingEffort={effectiveEffort}
         />
       </div>
+      {draft && <div className="min-h-0 flex-1" aria-hidden="true" />}
     </main>
   );
 }

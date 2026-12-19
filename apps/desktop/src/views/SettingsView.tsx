@@ -3,20 +3,15 @@ import {
   Archive,
   ArrowLeft,
   ChartNoAxesColumn,
-  Check,
   ChevronDown,
   Keyboard,
   MessageSquare,
   Mic,
-  Monitor,
-  Moon,
   Plus,
   RefreshCw,
   Scissors,
-  Search,
   Stethoscope,
   Sun,
-  X,
 } from "lucide-react";
 import {
   ActionMenu,
@@ -25,7 +20,15 @@ import {
   CliBrandLogo,
   formatKeys,
   getKeys,
+  Kbd,
+  NativeSelect,
+  NavigationItem,
   ScrollShadow,
+  SearchField,
+  SegmentedControl,
+  SettingRow,
+  SettingsGroup,
+  Switch,
   buildModelMenu,
   cn,
   matchesKey,
@@ -48,6 +51,7 @@ import {
 import { ShortcutSettings } from "./ShortcutSettings";
 import { ScreenshotSettings } from "./ScreenshotSettings";
 import { UsageSettings } from "./usage/UsageSettings";
+import { AppearanceSettings, appearanceCopy } from "./AppearanceSettings";
 import { VoiceSettings } from "./VoiceSettings";
 
 export type SettingsTab =
@@ -60,19 +64,12 @@ export type SettingsTab =
   | "screenshot"
   | "shortcuts";
 
-const themes = [
-  ["system", "跟随系统", Monitor],
-  ["light", "浅色", Sun],
-  ["dark", "深色", Moon],
-] as const;
-
 function getSettingsNav(agents: AgentHealthStatus[]) {
   return [
     {
       id: "appearance",
       group: "个人偏好",
-      label: "外观",
-      description: "调整颜色模式和菜单样式，切换后立即生效。",
+      ...appearanceCopy,
       icon: Sun,
       keywords:
         "颜色模式 浅色 深色 跟随系统 菜单样式 右键菜单 下拉菜单 应用样式",
@@ -172,105 +169,58 @@ export function SettingsSidebar({
       <div className="mb-1 h-7 shrink-0" data-tauri-drag-region />
 
       <div className="mr-3 flex shrink-0 flex-col gap-3">
-        <button
-          type="button"
-          onClick={onBack}
-          className="flex h-[34px] w-full cursor-pointer items-center gap-[9px] rounded-lg px-2.5 text-[13.5px] font-medium text-foreground transition-colors hover:bg-oreo-hover focus-visible:bg-oreo-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20"
-        >
-          <ArrowLeft
-            className="size-[15px] shrink-0 text-oreo-secondary"
-            strokeWidth={1.85}
-            aria-hidden="true"
-          />
+        <NavigationItem onClick={onBack}>
+          <ArrowLeft aria-hidden="true" />
           <span>返回应用</span>
-        </button>
-
-        <label className="flex h-[34px] items-center gap-2 rounded-full border border-oreo-border bg-oreo-surface/65 px-3 transition-colors focus-within:border-oreo-border-focus/50 focus-within:bg-oreo-surface">
-          <Search
-            className="size-[15px] shrink-0 text-oreo-tertiary"
-            strokeWidth={1.75}
-            aria-hidden="true"
-          />
-          <input
-            aria-label="搜索设置"
-            placeholder="搜索"
-            className="min-w-0 flex-1 bg-transparent text-[13px] text-foreground placeholder:text-oreo-tertiary outline-none"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.nativeEvent.isComposing) return;
-              if (e.key === "Escape" && search) {
-                e.preventDefault();
-                setSearch("");
-                return;
-              }
-              if (matchesKey("openSetting", e) && matches[0]) {
-                e.preventDefault();
-                onSelectTab(matches[0].id);
-              }
-            }}
-          />
-          {search && (
-            <button
-              type="button"
-              aria-label="清空搜索"
-              onClick={() => setSearch("")}
-              className="inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-full text-oreo-tertiary hover:bg-oreo-subtle hover:text-foreground"
-            >
-              <X className="size-3" strokeWidth={2} />
-            </button>
-          )}
-        </label>
+        </NavigationItem>
+        <SearchField
+          aria-label="搜索设置"
+          placeholder="搜索设置"
+          value={search}
+          onValueChange={setSearch}
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing) return;
+            if (matchesKey("openSetting", e) && matches[0]) {
+              e.preventDefault();
+              onSelectTab(matches[0].id);
+            }
+          }}
+        />
       </div>
 
-      <ScrollShadow
-        className="sl-code-scroll mt-3 flex-1 pr-3"
-        contentClassName="flex flex-col pb-2"
-      >
-        <nav aria-label="设置导航" className="flex flex-col gap-0.5">
-          {matches.map(({ id, label, group, icon: Icon }, index) => {
-            const showGroup = matches[index - 1]?.group !== group;
-            const active = tab === id;
-            return (
-              <div key={id}>
-                {showGroup && (
-                  <div
-                    className={cn(
-                      "px-2.5 text-xs font-medium text-oreo-tertiary",
-                      index === 0 ? "mt-1 mb-1.5" : "mt-5 mb-1.5",
-                    )}
-                  >
-                    {group}
-                  </div>
-                )}
-                <button
-                  type="button"
-                  aria-current={active ? "page" : undefined}
-                  onClick={() => onSelectTab(id)}
-                  className={cn(
-                    "flex h-[34px] w-full cursor-pointer items-center gap-[9px] rounded-lg px-2.5 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20",
-                    active
-                      ? "bg-oreo-subtle font-medium text-foreground"
-                      : "text-oreo-secondary hover:bg-oreo-hover hover:text-foreground",
+      <ScrollShadow className="mt-3 flex-1">
+        <div className="pb-2 pr-3">
+          <nav aria-label="设置导航" className="flex flex-col gap-0.5">
+            {matches.map(({ id, label, group, icon: Icon }, index) => {
+              const showGroup = matches[index - 1]?.group !== group;
+              const active = tab === id;
+              return (
+                <div key={id}>
+                  {showGroup && (
+                    <div
+                      className={cn(
+                        "px-2.5 text-caption font-medium text-content-tertiary",
+                        index === 0 ? "mt-1 mb-1.5" : "mt-5 mb-1.5",
+                      )}
+                    >
+                      {group}
+                    </div>
                   )}
-                >
-                  <Icon
-                    className={cn(
-                      "size-[15px] shrink-0",
-                      active ? "text-foreground" : "text-oreo-secondary",
-                    )}
-                    strokeWidth={1.75}
-                    aria-hidden="true"
-                  />
-                  <span className="truncate">{label}</span>
-                </button>
-              </div>
-            );
-          })}
-          {!matches.length && (
-            <p className="px-2.5 py-3 text-xs text-oreo-tertiary">未找到设置</p>
-          )}
-        </nav>
+                  <NavigationItem
+                    aria-current={active ? "page" : undefined}
+                    onClick={() => onSelectTab(id)}
+                  >
+                    <Icon aria-hidden="true" />
+                    <span className="truncate">{label}</span>
+                  </NavigationItem>
+                </div>
+              );
+            })}
+            {!matches.length && (
+              <p className="px-2.5 py-3 text-caption text-content-tertiary">未找到设置</p>
+            )}
+          </nav>
+        </div>
       </ScrollShadow>
     </div>
   );
@@ -360,20 +310,20 @@ export function SettingsContent({
   return (
     <main
       aria-label="设置"
-      className="flex min-h-0 min-w-[380px] flex-1 flex-col bg-oreo-base"
+      className="flex min-h-0 min-w-0 @container/prefs flex-1 flex-col bg-surface-base"
     >
       <div className="h-10 shrink-0" data-tauri-drag-region />
 
       {tab === "usage" ? (
-        <div className="sl-code-scroll min-h-0 flex-1 overflow-y-auto px-10 pb-10">
-          <div className="mx-auto w-full max-w-[1040px]">
+        <div className="sl-code-scroll min-h-0 flex-1 overflow-y-auto px-5 pb-10 @2xl/prefs:px-10">
+          <div className="mx-auto w-full max-w-260">
             <UsageSettings />
           </div>
         </div>
       ) : (
         <div
           className={cn(
-            "min-h-0 flex-1 px-10 text-[13px]",
+            "min-h-0 flex-1 px-5 text-ui @2xl/prefs:px-10",
             fillHeight
               ? "flex flex-col overflow-hidden pb-8"
               : "sl-code-scroll overflow-y-auto pb-12",
@@ -381,26 +331,27 @@ export function SettingsContent({
         >
           <div
             className={cn(
-              "mx-auto w-full max-w-[720px] pt-2",
+              "mx-auto w-full max-w-180 pt-2",
               fillHeight && "flex min-h-0 flex-1 flex-col",
             )}
           >
             {agent && (
-              <button
-                type="button"
+              <Button
+                variant="ghost"
+                size="sm"
                 onClick={() => setEditing(undefined)}
-                className="mb-3 inline-flex w-fit cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-1 -ml-1.5 text-xs text-oreo-secondary transition-colors hover:bg-oreo-hover hover:text-foreground"
+                className="mb-3 -ml-2 w-fit"
               >
-                <ArrowLeft className="size-3.5" strokeWidth={1.75} />
+                <ArrowLeft aria-hidden="true" />
                 返回环境健康
-              </button>
+              </Button>
             )}
-            <h1 className="text-[22px] leading-tight font-semibold text-foreground">
+            <h1 className="text-title text-content-primary">
               {agent ? "添加 ACP" : currentTab?.label}
             </h1>
             <p
               className={cn(
-                "text-xs leading-5 text-oreo-secondary",
+                "text-caption leading-5 text-content-secondary",
                 tab === "health" ? "mt-2.5 mb-7" : "mt-2 mb-5",
               )}
             >
@@ -413,51 +364,27 @@ export function SettingsContent({
               <ShortcutSettings runningSubmitMode={runningSubmitMode} />
             ) : tab === "chat" ? (
               <div className="space-y-4">
-                <div className="rounded-xl border border-oreo-border px-4 py-4">
-                  <div className="flex flex-wrap items-center justify-between gap-4">
-                    <div className="min-w-0 flex-1">
-                      <p className="font-medium text-foreground">
-                        回复中回车键行为
-                      </p>
-                      <p className="mt-1 text-xs leading-5 text-oreo-secondary">
-                        {runningSubmitMode === "queue"
-                          ? `AI 回复时，按 ${formatKeys(binding("send", shortcutKeys))} 加入队列等待执行，按 ${formatKeys(binding("sendAlternate", shortcutKeys))} 直接打断当前回复并发送。`
-                          : `AI 回复时，按 ${formatKeys(binding("send", shortcutKeys))} 直接打断当前回复并发送，按 ${formatKeys(binding("sendAlternate", shortcutKeys))} 加入队列等待执行。`}
-                      </p>
-                    </div>
-                    <div
-                      role="radiogroup"
-                      aria-label="回复中回车键行为"
-                      className="flex w-44 shrink-0 rounded-[10px] bg-oreo-subtle p-1"
-                    >
-                      {runningSubmitModes.map(([value, text]) => (
-                        <label key={value} className="flex-1 cursor-pointer">
-                          <input
-                            className="peer sr-only"
-                            type="radio"
-                            name="runningSubmitMode"
-                            checked={runningSubmitMode === value}
-                            onChange={() => onRunningSubmitMode(value)}
-                          />
-                          <span className="flex min-h-8 items-center justify-center rounded-lg px-2 text-center text-oreo-secondary peer-checked:bg-oreo-surface peer-checked:font-medium peer-checked:text-foreground peer-checked:shadow-sm peer-focus-visible:ring-2 peer-focus-visible:ring-ring">
-                            {text}
-                          </span>
-                        </label>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-                <div className="flex items-center justify-between gap-3 px-1">
-                  <p className="text-xs text-oreo-secondary">
-                    当前主发送键为{" "}
-                    <kbd className="font-mono text-foreground">
-                      {formatKeys(binding("send", shortcutKeys))}
-                    </kbd>
-                    ，备用切换键为{" "}
-                    <kbd className="font-mono text-foreground">
-                      {formatKeys(binding("sendAlternate", shortcutKeys))}
-                    </kbd>
-                    。
+                <SettingsGroup>
+                  <SettingRow
+                    label="回复中回车键行为"
+                    description={runningSubmitMode === "queue"
+                      ? "新消息会等当前回复完成后再发送。使用备用键可以立即打断并发送。"
+                      : "新消息会立即打断当前回复。使用备用键可以将消息加入队列。"}
+                  >
+                    <SegmentedControl
+                      label="回复中回车键行为"
+                      name="runningSubmitMode"
+                      options={runningSubmitModes}
+                      value={runningSubmitMode}
+                      onValueChange={onRunningSubmitMode}
+                    />
+                  </SettingRow>
+                </SettingsGroup>
+                <div className="flex flex-wrap items-center justify-between gap-3 px-1">
+                  <p className="flex flex-wrap items-center gap-1.5 text-caption text-content-secondary">
+                    主发送键 <Kbd>{formatKeys(binding("send", shortcutKeys))}</Kbd>
+                    <span className="ml-2">备用键</span>
+                    <Kbd>{formatKeys(binding("sendAlternate", shortcutKeys))}</Kbd>
                   </p>
                   <Button
                     variant="outline"
@@ -478,92 +405,19 @@ export function SettingsContent({
             ) : tab === "archive" ? (
               <ArchivedSessions {...archive} />
             ) : tab === "appearance" ? (
-              <>
-                <p className="mb-3 text-oreo-secondary">颜色模式</p>
-                <div className="flex gap-3">
-                  {themes.map(([value, label]) => (
-                    <button
-                      type="button"
-                      key={value}
-                      onClick={() => setTheme(value)}
-                      aria-pressed={theme === value}
-                      className="min-w-0 flex-1 cursor-pointer"
-                    >
-                      <span
-                        className={cn(
-                          "flex h-[114px] overflow-hidden rounded-xl border border-oreo-border shadow-sm",
-                          theme === value && "ring-2 ring-foreground",
-                        )}
-                      >
-                        {(value === "system" ? ["light", "dark"] : [value]).map(
-                          (tone, i) => (
-                            <span
-                              key={tone}
-                              className={cn(
-                                "relative flex-1 overflow-hidden",
-                                tone === "dark"
-                                  ? "bg-[#292929] text-white"
-                                  : "bg-[#f3f3f3] text-black",
-                              )}
-                            >
-                              <span
-                                className={cn(
-                                  "absolute inset-y-3 flex overflow-hidden rounded-md border border-current/10 shadow-sm",
-                                  tone === "dark" ? "bg-[#1c1c1c]" : "bg-white",
-                                )}
-                                style={{
-                                  left: i ? "-100%" : "0",
-                                  width: value === "system" ? "200%" : "100%",
-                                  transform: "scaleX(.84)",
-                                }}
-                              >
-                                {[0, 1].map((col) => (
-                                  <span
-                                    key={col}
-                                    className={cn(
-                                      "flex flex-col gap-2 p-2",
-                                      col ? "flex-1" : "w-1/3 bg-current/5",
-                                    )}
-                                  >
-                                    {[60, 95, 78, 54].map((w, j) => (
-                                      <span
-                                        key={w}
-                                        className={cn(
-                                          "h-1 rounded bg-current",
-                                          j ? "opacity-15" : "opacity-60",
-                                        )}
-                                        style={{ width: w + "%" }}
-                                      />
-                                    ))}
-                                  </span>
-                                ))}
-                              </span>
-                            </span>
-                          ),
-                        )}
-                      </span>
-                      <span className="mt-3 flex items-center justify-center gap-1.5">
-                        {theme === value && <Check size={14} />}
-                        {label}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-                <AppearanceChoice
-                  label="菜单样式"
-                  name="menuStyle"
-                  options={menuStyles}
-                  selected={menuStyle}
-                  onChange={onMenuStyle}
-                />
-              </>
+              <AppearanceSettings
+                theme={theme}
+                setTheme={setTheme}
+                menuStyle={menuStyle}
+                onMenuStyle={onMenuStyle}
+              />
             ) : agent && editing ? (
               <>
-                <div className="divide-y divide-oreo-border-subtle rounded-xl border border-oreo-border px-4">
-                  <label className="flex h-[70px] items-center justify-between">
-                    本地 CLI
-                    <select
-                      className="h-9 w-48 rounded-lg border border-oreo-border bg-oreo-surface px-2"
+                <SettingsGroup>
+                  <SettingRow label="本地 CLI" htmlFor="settings-agent">
+                    <NativeSelect
+                      id="settings-agent"
+                      className="w-48"
                       value={editing}
                       onChange={(e) => {
                         const a = ready.find(
@@ -580,15 +434,14 @@ export function SettingsContent({
                           {a.displayName}
                         </option>
                       ))}
-                    </select>
-                  </label>
-                  <label className="flex h-[70px] items-center justify-between">
-                    默认模型
+                    </NativeSelect>
+                  </SettingRow>
+                  <SettingRow label="默认模型" htmlFor="settings-model">
                     {menu ? (
                       <ActionMenu
                         key={editing}
                         align="end"
-                        className={editing === "agy" ? "w-80" : "w-[232px]"}
+                        className={editing === "agy" ? "w-80" : "w-58"}
                         disabled={catalog?.loading || !models.length}
                         items={[
                           {
@@ -600,19 +453,21 @@ export function SettingsContent({
                           ...menu.modelItems,
                         ]}
                       >
-                        <button
-                          type="button"
+                        <Button
+                          variant="outline"
+                          id="settings-model"
                           aria-label="默认模型"
                           title={modelLabel}
-                          className="flex h-9 w-48 items-center gap-2 rounded-lg border border-oreo-border bg-oreo-surface px-2 text-left enabled:cursor-pointer disabled:opacity-50"
+                          className="w-48"
                         >
-                          <span className="flex-1 truncate">{modelLabel}</span>
-                          <ChevronDown className="size-4 shrink-0 text-oreo-secondary" />
-                        </button>
+                          <span className="flex-1 truncate text-left">{modelLabel}</span>
+                          <ChevronDown aria-hidden="true" />
+                        </Button>
                       </ActionMenu>
                     ) : (
-                      <select
-                        className="h-9 w-48 rounded-lg border border-oreo-border bg-oreo-surface px-2"
+                      <NativeSelect
+                        id="settings-model"
+                        className="w-48"
                         disabled={catalog?.loading || !models.length}
                         value={selected?.modelId ?? ""}
                         onChange={(e) => setModel(e.target.value)}
@@ -625,25 +480,21 @@ export function SettingsContent({
                             {m.name}
                           </option>
                         ))}
-                      </select>
+                      </NativeSelect>
                     )}
-                  </label>
-                  <label className="flex h-[86px] cursor-pointer items-center justify-between">
-                    <span>
-                      设为新聊天默认项
-                      <small className="mt-1 block text-xs text-oreo-secondary">
-                        独立聊天和项目内新聊天都会使用这组配置。
-                      </small>
-                    </span>
-                    <input
-                      className="h-6 w-10 cursor-pointer appearance-none rounded-full bg-oreo-border p-[3px] before:block before:size-[18px] before:rounded-full before:bg-oreo-base checked:bg-foreground checked:before:translate-x-4"
-                      type="checkbox"
-                      role="switch"
+                  </SettingRow>
+                  <SettingRow
+                    label="设为新聊天默认项"
+                    htmlFor="default-agent"
+                    description="独立聊天和项目内新聊天都会使用这组配置。"
+                  >
+                    <Switch
+                      id="default-agent"
                       checked={primary}
                       onChange={(e) => setPrimary(e.target.checked)}
                     />
-                  </label>
-                </div>
+                  </SettingRow>
+                </SettingsGroup>
                 {catalog?.error && (
                   <p
                     role="alert"
@@ -673,7 +524,7 @@ export function SettingsContent({
             ) : (
               <>
                 <div className="mb-3 flex items-center gap-2">
-                  <span className="mr-auto text-oreo-secondary">本地 CLI</span>
+                  <span className="mr-auto text-content-secondary">本地 CLI</span>
                   <Button
                     variant="outline"
                     disabled={busy}
@@ -708,23 +559,27 @@ export function SettingsContent({
                   </Button>
                 </div>
                 {error && <p role="alert">{error}</p>}
-                <div className="divide-y divide-oreo-border-subtle rounded-xl border border-oreo-border px-4 shadow-sm">
+                <SettingsGroup>
+                  {!agents.length && (
+                    <p className="py-10 text-center text-content-secondary">
+                      {busy ? "正在检测本地 CLI…" : "暂未检测到本地 CLI，可通过「添加 ACP」配置连接。"}
+                    </p>
+                  )}
                   {agents.map((a) => {
                     const key = providerKey(a.provider);
                     const ok = ready.includes(a);
                     return (
-                      <button
-                        type="button"
+                      <NavigationItem
                         key={key}
+                        variant="row"
                         onClick={() => (ok ? edit(a) : onDoctor())}
-                        className="flex h-[60px] w-full cursor-pointer items-center gap-3 hover:bg-oreo-hover"
                       >
                         <CliBrandLogo provider={a.provider} size={18} />
                         <span className="mr-auto truncate font-medium">
                           {a.displayName}
                         </span>
                         {current === key && (
-                          <span className="max-w-44 truncate rounded-md bg-oreo-subtle px-2 py-1 text-xs">
+                          <span className="max-w-44 truncate rounded-control bg-surface-muted px-2 py-1 text-caption">
                             默认 ·{" "}
                             {options.defaults.models[key]?.name ??
                               "CLI 默认模型"}
@@ -732,22 +587,18 @@ export function SettingsContent({
                         )}
                         <span
                           className={cn(
-                            "size-1.5 rounded-full",
+                            "size-1.5 rounded-pill",
                             ok ? "bg-status-success" : "bg-status-warning",
                           )}
                         />
                         {ok ? "ACP 已就绪" : "待配置"}
-                      </button>
+                      </NavigationItem>
                     );
                   })}
-                </div>
-                <button
-                  type="button"
-                  className="mt-4 cursor-pointer text-oreo-secondary hover:underline"
-                  onClick={onDoctor}
-                >
+                </SettingsGroup>
+                <Button variant="link" size="sm" className="mt-3 -ml-2" onClick={onDoctor}>
                   详细诊断与自定义 ACP…
-                </button>
+                </Button>
               </>
             )}
           </div>
@@ -757,50 +608,7 @@ export function SettingsContent({
   );
 }
 
-const menuStyles = [
-  ["system", "跟随系统"],
-  ["app", "应用样式"],
-] as const;
-
 const runningSubmitModes = [
   ["queue", "加入队列"],
   ["interrupt", "引导打断"],
 ] as const;
-
-function AppearanceChoice<T extends string>({
-  label,
-  name,
-  options,
-  selected,
-  onChange,
-}: {
-  label: string;
-  name: string;
-  options: readonly (readonly [T, string])[];
-  selected: T;
-  onChange: (value: T) => void;
-}) {
-  return (
-    <fieldset className="mt-5 border-t border-oreo-border-subtle pt-4">
-      <legend className="float-left flex h-10 w-24 items-center text-oreo-secondary">
-        {label}
-      </legend>
-      <div className="flex rounded-[10px] bg-oreo-subtle p-1">
-        {options.map(([value, text]) => (
-          <label key={value} className="flex-1 cursor-pointer">
-            <input
-              className="peer sr-only"
-              type="radio"
-              name={name}
-              checked={selected === value}
-              onChange={() => onChange(value)}
-            />
-            <span className="flex min-h-8 items-center justify-center rounded-lg px-1 text-center text-oreo-secondary peer-checked:bg-oreo-surface peer-checked:font-medium peer-checked:text-foreground peer-checked:shadow-sm peer-focus-visible:ring-2 peer-focus-visible:ring-ring">
-              {text}
-            </span>
-          </label>
-        ))}
-      </div>
-    </fieldset>
-  );
-}

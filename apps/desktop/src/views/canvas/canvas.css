@@ -1,30 +1,3 @@
-.canvas-action {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 30px;
-  height: 30px;
-  border-radius: 7px;
-  color: var(--oreo-text-secondary);
-  cursor: pointer;
-}
-
-.canvas-action svg {
-  width: 15px;
-  height: 15px;
-  stroke-width: 1.75;
-}
-
-.canvas-action:disabled {
-  opacity: 0.35;
-  cursor: default;
-}
-
-.canvas-action:enabled:hover {
-  color: var(--foreground);
-  background: var(--oreo-interaction-hover);
-}
-
 .canvas-pane {
   container-type: inline-size;
 }
@@ -36,7 +9,7 @@
   flex: 1;
   min-height: 0;
   overflow: hidden;
-  background: var(--oreo-bg-base);
+  background: var(--color-surface-base);
   container-type: size;
   --canvas-inset: 16px;
 }
@@ -57,10 +30,10 @@
 
 .canvas-switcher, .canvas-toolbar, .canvas-bottom > div {
   display: flex;
-  background: var(--oreo-bg-elevated);
-  border: 1px solid var(--oreo-border-subtle);
-  border-radius: 13px;
-  box-shadow: 0 2px 5px #0002, 0 6px 18px #0001;
+  background: var(--color-surface-panel);
+  border: 1px solid var(--color-line-subtle);
+  border-radius: var(--radius-group);
+  box-shadow: var(--shadow-panel);
 }
 
 .canvas-switcher {
@@ -70,41 +43,7 @@
   align-items: center;
   gap: 3px;
   padding: 4px;
-  border-radius: 12px;
-}
-
-.canvas-switcher button {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  height: 30px;
-  min-width: 0;
-  max-width: 200px;
-  padding: 0 8px;
-  border-radius: 8px;
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.canvas-switcher button:disabled {
-  cursor: default;
-  opacity: 0.6;
-}
-
-.canvas-switcher button:enabled:hover, .canvas-switcher button[data-state="open"] {
-  background: var(--oreo-interaction-hover);
-}
-
-.canvas-switcher svg {
-  flex: none;
-  width: 15px;
-  height: 15px;
-  stroke-width: 1.75;
-}
-
-.canvas-switcher svg:last-child {
-  width: 12px;
-  color: var(--oreo-text-secondary);
+  border-radius: var(--radius-card);
 }
 
 .canvas-toolbar, .canvas-bottom > div {
@@ -133,27 +72,6 @@
   max-width: calc(100% - 2 * var(--canvas-inset));
 }
 
-.canvas-toolbar .canvas-action, .canvas-bottom .canvas-action {
-  height: 34px;
-  min-width: 34px;
-  flex: none;
-  border-radius: 8px;
-}
-
-.canvas-zoom .canvas-action[title="恢复 100%"] {
-  min-width: 48px;
-}
-
-.canvas-toolbar .canvas-action svg {
-  width: 17px;
-  height: 17px;
-}
-
-.canvas-toolbar .canvas-action[aria-pressed=true] {
-  color: white;
-  background: #087be0;
-}
-
 @container (max-width: 440px) {
   .canvas-workspace { --canvas-inset: 10px; }
 }
@@ -167,8 +85,8 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .canvas-enter-fade { animation: canvas-fade 160ms ease-out; }
-  .canvas-enter-slide { animation: canvas-slide 200ms ease-out; }
+  .canvas-enter-fade { animation: canvas-fade var(--transition-duration-toggle) var(--ease-toggle); }
+  .canvas-enter-slide { animation: canvas-slide var(--transition-duration-pane) var(--ease-pane); }
 }
 
 @keyframes canvas-fade {
@@ -184,7 +102,7 @@
 }
 
 .canvas-frame {
-  --frame-selection: #7465f7;
+  --frame-selection: var(--color-canvas-selection);
 }
 
 .canvas-frame[data-selectable]:not([data-selected]):hover {
@@ -204,10 +122,10 @@
   inset: auto 0 100%;
   display: flex;
   align-items: center;
-  height: 34px;
+  height: var(--spacing-nav-row);
   gap: 8px;
-  font-size: 11px;
-  color: var(--oreo-text-secondary);
+  font-size: var(--text-meta);
+  color: var(--color-content-secondary);
   cursor: grab;
 }
 
@@ -227,12 +145,12 @@
 }
 
 .canvas-frame[data-selected] .canvas-frame-name {
-  height: 24px;
+  height: var(--spacing-control-xs);
   padding: 0 9px 0 6px;
-  border-radius: 6px;
+  border-radius: var(--radius-compact);
   background: var(--frame-selection);
-  color: white;
-  font-size: 12px;
+  color: var(--color-on-overlay);
+  font-size: var(--text-caption);
   font-weight: 500;
 }
 
@@ -251,7 +169,7 @@
   height: 9px;
   border: 2px solid var(--frame-selection);
   border-radius: 50%;
-  background: var(--oreo-bg-base);
+  background: var(--color-surface-base);
 }
 
 .canvas-frame-outline i:nth-child(odd) { left: -5px; }

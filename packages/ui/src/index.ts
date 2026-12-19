@@ -1,5 +1,6 @@
-// Utility & shadcn/ui Radix primitives (Oreo Theme Tokenized)
+// Shared SoloLab controls. See DESIGN.md for their styling contracts.
 export * from "./lib/utils";
+export type { ComponentMeta, LayoutStyle, UiProps } from "./component-meta";
 export * from "./ui/alert";
 export * from "./ui/avatar";
 export * from "./ui/badge";
@@ -14,18 +15,27 @@ export * from "./ui/hover-card";
 export * from "./ui/input";
 export * from "./ui/kbd";
 export * from "./ui/loading";
+export * from "./ui/message";
+export * from "./ui/native-select";
+export * from "./ui/navigation-item";
 export * from "./ui/progress";
+export * from "./ui/search-field";
+export * from "./ui/segmented-control";
 export * from "./ui/scroll-shadow";
 export * from "./ui/select";
 export * from "./ui/separator";
+export * from "./ui/settings-group";
+export * from "./ui/sparkline";
+export * from "./ui/switch";
 export * from "./ui/tabs";
 export * from "./ui/textarea";
 export * from "./ui/tooltip";
+export * from "./ui/trace";
 
-// Official AI Elements v1.9.1 components
+// AI Elements v1.9.1 adapted to the same controls.
 export * from "./ai-elements";
 
-// Sololab domain workbench components composed over shadcn/ui + AI Elements
+// SoloLab domain workbench components
 export * from "./components/AgentStatusBadge";
 export * from "./components/AttachmentCards";
 export * from "./components/ContextUsageRing";

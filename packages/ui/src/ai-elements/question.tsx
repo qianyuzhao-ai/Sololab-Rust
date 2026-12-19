@@ -9,8 +9,8 @@ import type {
   ReactNode,
 } from "react";
 
-import { Button } from "./ui/button";
-import { Textarea } from "./ui/textarea";
+import { Button } from "../ui/button";
+import { Textarea } from "../ui/textarea";
 import { cn } from "../lib/utils";
 import {
   createContext,
@@ -170,7 +170,7 @@ export const Question = ({
     <QuestionContext.Provider value={contextValue}>
       <form
         className={cn(
-          "space-y-4 rounded-lg border bg-background p-4",
+          "space-y-4 rounded-card border bg-surface-base p-4",
           className
         )}
         onSubmit={handleSubmit}
@@ -188,7 +188,7 @@ export const QuestionPrompt = ({
   className,
   ...props
 }: QuestionPromptProps) => (
-  <p className={cn("font-medium text-sm", className)} {...props} />
+  <p className={cn("font-medium text-body", className)} {...props} />
 );
 
 export type QuestionDescriptionProps = HTMLAttributes<HTMLParagraphElement>;
@@ -197,7 +197,7 @@ export const QuestionDescription = ({
   className,
   ...props
 }: QuestionDescriptionProps) => (
-  <p className={cn("text-muted-foreground text-sm", className)} {...props} />
+  <p className={cn("text-content-secondary text-body", className)} {...props} />
 );
 
 export type QuestionOptionsProps = HTMLAttributes<HTMLDivElement>;
@@ -246,8 +246,9 @@ export const QuestionOption = ({
 
   return (
     <Button
+      size="multiline"
       aria-checked={isSelected}
-      className={cn("h-auto whitespace-normal", className)}
+      className={className}
       disabled={question.disabled || disabled}
       onClick={handleClick}
       role={role}
@@ -282,7 +283,7 @@ export const QuestionInput = ({
 
   return (
     <Textarea
-      className={cn("min-h-20", className)}
+      className={className}
       disabled={question.disabled || disabled}
       onChange={handleChange}
       value={question.text}

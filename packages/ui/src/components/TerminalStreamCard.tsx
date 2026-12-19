@@ -5,7 +5,7 @@ import {
   TerminalContent,
   TerminalCopyButton,
 } from "../ai-elements/terminal";
-import { Button } from "../ai-elements/ui/button";
+import { Button } from "../ui/button";
 import { ExecutionRow } from "./message/ExecutionRow";
 export interface TerminalLiveOutput {
   terminalId: string;
@@ -76,19 +76,19 @@ export function TerminalStreamCard({
       defaultExpanded={defaultExpanded}
     >
       <Terminal
-        className="group/output relative rounded-xl border-0 bg-muted text-foreground"
+        className="group/output relative rounded-panel border-0 bg-surface-panel text-content-primary"
         isStreaming={running}
         autoScroll={running}
         output={terminal.output}
       >
-        <TerminalContent className="p-3 text-xs leading-relaxed [overflow-wrap:anywhere] [&_pre>span.animate-pulse]:bg-foreground">
+        <TerminalContent className="p-3 text-caption leading-relaxed wrap-anywhere [&_pre>span.animate-pulse]:bg-content-primary">
           {!terminal.output && !running ? details || "暂无输出" : undefined}
         </TerminalContent>
-        <div className="absolute top-1 right-1 flex rounded-md bg-muted opacity-0 transition-opacity group-hover/output:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100">
+        <div className="absolute top-1 right-1 flex rounded-control bg-surface-panel opacity-0 transition-opacity group-hover/output:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100">
           {terminal.output && (
             <TerminalCopyButton
               aria-label="复制终端输出"
-              className="text-muted-foreground hover:bg-background hover:text-foreground"
+              className="text-content-secondary hover:bg-surface-base hover:text-content-primary"
             />
           )}
           {onOpenInRightPanel && (
@@ -97,14 +97,13 @@ export function TerminalStreamCard({
               onClick={() => onOpenInRightPanel(terminal.terminalId)}
               size="icon-sm"
               variant="ghost"
-              className="size-7 text-muted-foreground hover:bg-background hover:text-foreground"
             >
               <Maximize2 />
             </Button>
           )}
         </div>
         {terminal.output && failed && details && (
-          <div className="px-3 pb-2 font-mono text-xs text-muted-foreground">
+          <div className="px-3 pb-2 font-mono text-caption text-content-secondary">
             {details}
           </div>
         )}

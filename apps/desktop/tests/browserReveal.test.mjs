@@ -9,7 +9,7 @@ import { browserAction } from "../src/stores/browserReveal.ts";
 const server = await createServer({
   root: fileURLToPath(new URL("../", import.meta.url)),
   configFile: false,
-  server: { middlewareMode: true, hmr: false, watch: null },
+  server: { middlewareMode: true, ws: false, hmr: false, watch: null },
   optimizeDeps: { noDiscovery: true },
 });
 const { initialState, reducer } = await server.ssrLoadModule("/src/stores/workbenchStore.ts")

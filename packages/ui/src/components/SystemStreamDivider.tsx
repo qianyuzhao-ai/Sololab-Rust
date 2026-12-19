@@ -23,8 +23,8 @@ export function SystemStreamDivider(props: SystemStreamDividerProps) {
       ? [props.title, props.meta].filter(Boolean).join(" · ")
       : props.label;
   return (
-    <div className="my-2 flex items-center gap-3 text-xs text-muted-foreground">
-      <span className="h-px flex-1 bg-border" />
+    <div className="my-2 flex items-center gap-3 text-caption text-content-secondary">
+      <span className="h-px flex-1 bg-line-subtle" />
       <span className="flex shrink-0 items-center gap-1.5">
         {props.kind === "compaction" && <FoldVertical className="size-3.5" />}
         {props.kind === "compaction" && props.inProgress ? (
@@ -33,7 +33,7 @@ export function SystemStreamDivider(props: SystemStreamDividerProps) {
           <span>{label}</span>
         )}
       </span>
-      <span className="h-px flex-1 bg-border" />
+      <span className="h-px flex-1 bg-line-subtle" />
     </div>
   );
 }

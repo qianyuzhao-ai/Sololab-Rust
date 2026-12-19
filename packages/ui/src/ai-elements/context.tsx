@@ -116,7 +116,7 @@ export const ContextTrigger = ({ children, ...props }: ContextTriggerProps) => {
     <HoverCardTrigger asChild>
       {children ?? (
         <Button type="button" variant="ghost" {...props}>
-          <span className="font-medium text-muted-foreground">
+          <span className="font-medium text-content-secondary">
             {renderedPercent}
           </span>
           <ContextIcon />
@@ -133,7 +133,8 @@ export const ContextContent = ({
   ...props
 }: ContextContentProps) => (
   <HoverCardContent
-    className={cn("min-w-60 divide-y overflow-hidden p-0", className)}
+    padding="none"
+    className={cn("min-w-60", className)}
     {...props}
   />
 );
@@ -162,14 +163,14 @@ export const ContextContentHeader = ({
     <div className={cn("w-full space-y-2 p-3", className)} {...props}>
       {children ?? (
         <>
-          <div className="flex items-center justify-between gap-3 text-xs">
+          <div className="flex items-center justify-between gap-3 text-caption">
             <p>{displayPct}</p>
-            <p className="font-mono text-muted-foreground">
+            <p className="font-mono text-content-secondary">
               {used} / {total}
             </p>
           </div>
           <div className="space-y-2">
-            <Progress className="bg-muted" value={usedPercent * PERCENT_MAX} />
+            <Progress value={usedPercent * PERCENT_MAX} />
           </div>
         </>
       )}
@@ -214,14 +215,14 @@ export const ContextContentFooter = ({
   return (
     <div
       className={cn(
-        "flex w-full items-center justify-between gap-3 bg-secondary p-3 text-xs",
+        "flex w-full items-center justify-between gap-3 bg-surface-panel p-3 text-caption",
         className
       )}
       {...props}
     >
       {children ?? (
         <>
-          <span className="text-muted-foreground">Total cost</span>
+          <span className="text-content-secondary">Total cost</span>
           <span>{totalCost}</span>
         </>
       )}
@@ -243,7 +244,7 @@ const TokensWithCost = ({
           notation: "compact",
         }).format(tokens)}
     {costText ? (
-      <span className="ml-2 text-muted-foreground">• {costText}</span>
+      <span className="ml-2 text-content-secondary">• {costText}</span>
     ) : null}
   </span>
 );
@@ -279,10 +280,10 @@ export const ContextInputUsage = ({
 
   return (
     <div
-      className={cn("flex items-center justify-between text-xs", className)}
+      className={cn("flex items-center justify-between text-caption", className)}
       {...props}
     >
-      <span className="text-muted-foreground">Input</span>
+      <span className="text-content-secondary">Input</span>
       <TokensWithCost costText={inputCostText} tokens={inputTokens} />
     </div>
   );
@@ -319,10 +320,10 @@ export const ContextOutputUsage = ({
 
   return (
     <div
-      className={cn("flex items-center justify-between text-xs", className)}
+      className={cn("flex items-center justify-between text-caption", className)}
       {...props}
     >
-      <span className="text-muted-foreground">Output</span>
+      <span className="text-content-secondary">Output</span>
       <TokensWithCost costText={outputCostText} tokens={outputTokens} />
     </div>
   );
@@ -359,10 +360,10 @@ export const ContextReasoningUsage = ({
 
   return (
     <div
-      className={cn("flex items-center justify-between text-xs", className)}
+      className={cn("flex items-center justify-between text-caption", className)}
       {...props}
     >
-      <span className="text-muted-foreground">Reasoning</span>
+      <span className="text-content-secondary">Reasoning</span>
       <TokensWithCost costText={reasoningCostText} tokens={reasoningTokens} />
     </div>
   );
@@ -399,10 +400,10 @@ export const ContextCacheUsage = ({
 
   return (
     <div
-      className={cn("flex items-center justify-between text-xs", className)}
+      className={cn("flex items-center justify-between text-caption", className)}
       {...props}
     >
-      <span className="text-muted-foreground">Cache</span>
+      <span className="text-content-secondary">Cache</span>
       <TokensWithCost costText={cacheCostText} tokens={cacheTokens} />
     </div>
   );

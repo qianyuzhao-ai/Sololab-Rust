@@ -46,7 +46,7 @@ export function ExecutionRow({
   const line = (
     <TraceLine status={traceStatus}>
       {icon && <TraceIcon>{icon}</TraceIcon>}
-      <TraceTitle title={effectiveTitle} className="tabular-nums">
+      <TraceTitle title={effectiveTitle}>
         {effectiveTitle}
       </TraceTitle>
       {effectiveDetail && (
@@ -70,7 +70,6 @@ export function ExecutionRow({
             {afterTrigger}
             <TraceCollapsibleContent
               status={traceStatus}
-              className="flex flex-col gap-2 text-[13px] [&_[data-slot=message]]:text-[13px]"
               data-selectable
             >
               {children}

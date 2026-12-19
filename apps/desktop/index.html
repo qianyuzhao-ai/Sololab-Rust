@@ -3,24 +3,25 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Sololab</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Fragment+Mono&family=Inter:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;600;700&display=swap"
-      rel="stylesheet"
-    />
+    <link rel="icon" type="image/png" href="/src-tauri/icons/32x32.png" />
+    <title>SoloLab</title>
     <script>
       (() => {
-        const mq = window.matchMedia("(prefers-color-scheme: dark)");
-        const sync = () => {
-          const explicit = document.documentElement.getAttribute("data-theme");
-          const isDark =
-            explicit === "dark" || (explicit !== "light" && mq.matches);
-          document.documentElement.classList.toggle("dark", isDark);
-        };
-        sync();
-        mq.addEventListener("change", sync);
+        // Match the last rendered theme before Vite and the native bridge load.
+        const root = document.documentElement;
+        let saved;
+        try {
+          saved = localStorage.getItem("sololab-theme");
+        } catch {
+          // The system preference also works without persistent storage.
+        }
+        if (location.hash === "#usage") saved = "dark";
+        if (saved === "light" || saved === "dark") root.dataset.theme = saved;
+        const dark = root.dataset.theme
+          ? root.dataset.theme === "dark"
+          : matchMedia("(prefers-color-scheme: dark)").matches;
+        root.classList.toggle("dark", dark);
+        root.style.colorScheme = dark ? "dark" : "light";
       })();
     </script>
   </head>

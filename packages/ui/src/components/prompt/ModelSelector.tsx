@@ -1,4 +1,5 @@
-import { Zap } from "lucide-react";
+import { Button } from "../../ui/button";
+import { ChevronDown, Shield, Zap } from "lucide-react";
 import { cn } from "../../lib/utils";
 import { modeLabel } from "./modeLabel";
 import { resolveSpeedToggle } from "./speedLabel";
@@ -66,12 +67,12 @@ export function ModelSelector({
     });
   }
   return (
-    <div className="flex min-w-0 items-center gap-1">
+    <div className="flex min-w-0 items-center">
       <ActionMenu
         align="start"
         side="top"
         sideOffset={8}
-        className="w-[232px]"
+        className="w-58"
         label="切换 CLI"
         disabled={disabled || running || !agents.length}
         items={agents.map((agent) => {
@@ -95,7 +96,7 @@ export function ModelSelector({
               <>
                 <CliBrandLogo provider={agent.provider} size={15} />
                 <span className="truncate">{agent.displayName}</span>
-                <span className="ml-auto text-xs text-oreo-tertiary">
+                <span className="ml-auto text-caption text-content-tertiary">
                   {status}
                 </span>
               </>
@@ -103,20 +104,21 @@ export function ModelSelector({
           };
         })}
       >
-        <button
+        <Button
           aria-label="切换 Coding CLI"
-          className="inline-flex h-6 w-8 shrink-0 cursor-pointer items-center justify-center rounded-[6px] transition-colors hover:bg-oreo-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20"
+          variant="ghost"
+          size="icon-sm"
           title={`当前 CLI: ${providerDisplayName(provider)}`}
           type="button"
         >
           <CliBrandLogo provider={provider} size={15} />
-        </button>
+        </Button>
       </ActionMenu>
       <ActionMenu
         align="start"
         side="top"
         sideOffset={8}
-        className={pKey === "agy" || pKey === "pi" ? "w-80" : "w-[232px]"}
+        className={pKey === "agy" || pKey === "pi" ? "w-80" : "w-58"}
         disabled={disabled || running || (!models.length && !onLoadOptions)}
         label={
           loadingOptions
@@ -129,20 +131,22 @@ export function ModelSelector({
         error={optionsError}
         items={modelItems}
       >
-        <button
-          aria-label="选择模型与思考强度"
-          className="-mx-1 inline-flex h-6 min-w-0 cursor-pointer items-center gap-[5px] rounded-[6px] px-1 whitespace-nowrap transition-colors hover:bg-oreo-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20"
-          type="button"
+        <Button
+          variant="ghost"
+          size="sm"
+          className="min-w-0 shrink"
         >
-          <span className="truncate font-medium text-foreground">
+          <span className="truncate font-medium text-content-primary">
             {modelLabel}
           </span>
           {separateEffort && (
-            <span className="font-normal text-oreo-tertiary capitalize">
+            <span className="font-normal text-content-tertiary capitalize">
               {thinkingEffort}
             </span>
           )}
-        </button>
+          <ChevronDown className="size-3 text-content-tertiary" aria-hidden="true" />
+          <span className="sr-only">选择模型与思考强度</span>
+        </Button>
       </ActionMenu>
     </div>
   );
@@ -170,7 +174,7 @@ export function ModeSelector({
         ? modeLabel(effectiveModeId)
         : "默认权限";
   return (
-    <div className="-mx-1 min-w-0 max-w-[35%] shrink-0">
+    <div className="min-w-0 max-w-2/5 shrink-0">
       <ActionMenu
         align="end"
         className="max-w-64"
@@ -193,11 +197,12 @@ export function ModeSelector({
           },
         }))}
       >
-        <button
-          aria-label="选择 Agent 权限模式"
-          className="flex h-6 max-w-full cursor-pointer items-center rounded-md px-1 hover:bg-oreo-subtle focus-visible:ring-2 focus-visible:ring-ring/20"
-          type="button"
+        <Button
+          variant="ghost"
+          size="sm"
+          className="max-w-full"
         >
+          <Shield aria-hidden="true" />
           <span
             className={
               isAgy && effectiveModeId === agyFullAccess
@@ -207,7 +212,8 @@ export function ModeSelector({
           >
             {switchingMode ? "切换权限中…" : effectiveLabel}
           </span>
-        </button>
+          <span className="sr-only">选择 Agent 权限模式</span>
+        </Button>
       </ActionMenu>
     </div>
   );
@@ -227,29 +233,25 @@ export function SpeedSelector({
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <button
+        <Button
           type="button"
           aria-label={toggle.ariaLabel}
           aria-pressed={toggle.active}
           disabled={disabled || running}
           onClick={() => onSelectSpeed(toggle.nextValue)}
-          className={cn(
-            "-mx-1 inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-[6px] transition-colors hover:bg-oreo-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 disabled:pointer-events-none disabled:opacity-40",
-            toggle.active
-              ? "text-status-warning"
-              : "text-oreo-secondary hover:text-foreground",
-          )}
+          variant="ghost"
+          size="icon-sm"
         >
           <Zap
-            className={cn("size-[15px]", toggle.active && "fill-current")}
+            className={cn(toggle.active && "fill-current")}
             strokeWidth={1.75}
             aria-hidden="true"
           />
-        </button>
+        </Button>
       </TooltipTrigger>
-      <TooltipContent side="top" sideOffset={8} className="text-left">
+      <TooltipContent side="top" sideOffset={8}>
         <div className="font-medium">{toggle.tooltipTitle}</div>
-        <div className="text-[11px] opacity-75">
+        <div className="text-meta opacity-75">
           {toggle.tooltipDescription}
         </div>
       </TooltipContent>

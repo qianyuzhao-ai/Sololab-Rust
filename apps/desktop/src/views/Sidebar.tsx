@@ -43,6 +43,7 @@ import {
   getKeys,
   MenuItems,
   NativeMenuContext,
+  NavigationItem,
   subscribeKeys,
   type MenuEntry,
   DropdownMenuTrigger,
@@ -83,6 +84,22 @@ export interface SidebarProps {
 
 const PINS_KEY = "sololab-sidebar-pins";
 
+function rowId(kind: "project" | "session", id: string) {
+  return `sidebar-${kind}-${encodeURIComponent(id)}`;
+}
+
+function restoreRowFocus(item: WorkspaceProject | SessionViewModel) {
+  if (document.activeElement !== document.body || !document.hasFocus()) return;
+  // Pinning remounts the trigger. Respect collapsed destinations on unpin.
+  const session = "acpSessionId" in item;
+  const row = document.getElementById(rowId(session ? "session" : "project", item.id));
+  const parent = session && item.workspaceId
+    ? document.getElementById(rowId("project", item.workspaceId))
+    : null;
+  const group = session && !item.workspaceId ? "sidebar-recent" : "sidebar-projects";
+  (row ?? parent ?? document.getElementById(group))?.focus();
+}
+
 function sessionPinKey(session: SessionViewModel) {
   return sessionKey(session.provider, session.acpSessionId);
 }
@@ -109,22 +126,19 @@ function useSidebarWidth(inspectorOpen: boolean) {
 }
 
 function GroupToggle({
+  id,
   label,
   expanded,
   onToggle,
 }: {
+  id: string;
   label: string;
   expanded: boolean;
   onToggle: () => void;
 }) {
   return (
     <h2 className="h-full flex-1">
-      <button
-        type="button"
-        aria-expanded={expanded}
-        onClick={onToggle}
-        className="flex h-full w-full cursor-pointer items-center gap-1 rounded-md pl-2.5 text-xs font-medium text-oreo-tertiary hover:text-foreground"
-      >
+      <NavigationItem id={id} variant="section" aria-expanded={expanded} onClick={onToggle}>
         {label}
         {!expanded && (
           <ChevronRightIcon
@@ -133,7 +147,7 @@ function GroupToggle({
             strokeWidth={1.75}
           />
         )}
-      </button>
+      </NavigationItem>
     </h2>
   );
 }
@@ -169,12 +183,18 @@ export function Sidebar({
   const [manualPath, setManualPath] = useState("");
 
   const [pins, setPins] = useState(readPins);
+  const movedRow = useRef<WorkspaceProject | SessionViewModel | null>(null);
+  useEffect(() => {
+    if (movedRow.current) restoreRowFocus(movedRow.current);
+    movedRow.current = null;
+  }, [pins]);
   const [pinnedOpen, setPinnedOpen] = useState(true);
   const [context, setContext] = useState<{
     kind: "project" | "session";
     id: string;
     x: number;
     y: number;
+    keyboard: boolean;
   } | null>(null);
   useEffect(() => {
     const dismiss = () => setContext(null);
@@ -245,24 +265,38 @@ export function Sidebar({
     }
   }
 
-  function pinMenuItem(key: string) {
+  function pinMenuItem(item: WorkspaceProject | SessionViewModel) {
+    const key = "acpSessionId" in item ? sessionPinKey(item) : item.id;
     const pinned = pins.has(key);
     return {
       label: pinned ? "取消置顶" : "置顶",
       icon: pinned ? PinOffIcon : PinIcon,
-      action: () => togglePin(key),
+      action: () => {
+        movedRow.current = item;
+        togglePin(key);
+      },
     };
   }
 
   const showNativeMenu = useContext(NativeMenuContext);
 
   function openRowMenu(
-    event: React.MouseEvent<HTMLDivElement>,
+    event: React.MouseEvent<HTMLDivElement> | React.KeyboardEvent<HTMLButtonElement>,
     kind: "project" | "session",
     id: string,
   ) {
     if (!event.currentTarget.contains(event.target as Node)) return;
-    const target = { kind, id, x: event.clientX, y: event.clientY };
+    const keyboard = "key" in event;
+    if (keyboard && event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) {
+      return;
+    }
+    event.preventDefault();
+    const anchor = keyboard
+      ? event.currentTarget.getBoundingClientRect()
+      : { left: event.clientX, bottom: event.clientY };
+    const target = {
+      kind, id, keyboard, x: anchor.left, y: anchor.bottom,
+    };
     if (showNativeMenu) {
       const ws =
         kind === "project" && workspaces.find((item) => item.id === id);
@@ -299,7 +333,7 @@ export function Sidebar({
       (ws) => ws.id !== session.workspaceId,
     );
     return [
-      pinMenuItem(sessionPinKey(session)),
+      pinMenuItem(session),
       {
         label: "重命名",
         icon: TextCursorInputIcon,
@@ -332,7 +366,7 @@ export function Sidebar({
     const eligible = rows.filter(canArchive);
     const nativeSeparator = showNativeMenu ? [null] : [];
     return [
-      pinMenuItem(ws.id),
+      pinMenuItem(ws),
       ...nativeSeparator,
       { label: "在 Finder 中显示", icon: FolderOpenIcon },
       ...nativeSeparator,
@@ -358,7 +392,7 @@ export function Sidebar({
 
   function renderSession(session: SessionViewModel) {
     const pinKey = sessionPinKey(session);
-    const actions = [pinMenuItem(pinKey), archiveSessionItem(session)];
+    const actions = [pinMenuItem(session), archiveSessionItem(session)];
     const selected = session.id === activeSessionId;
     const menuOpen = contextSession === session;
     const waiting =
@@ -369,38 +403,33 @@ export function Sidebar({
         key={session.id}
         onContextMenu={(event) => openRowMenu(event, "session", session.id)}
         className={cn(
-          "group/session relative rounded-lg",
-          selected ? "bg-oreo-subtle" : "hover:bg-oreo-hover",
-          menuOpen && !selected && "bg-oreo-hover",
+          "group/session relative rounded-control",
+          menuOpen && !selected && "bg-hover",
         )}
       >
-        <button
-          type="button"
+        <NavigationItem
+          id={rowId("session", session.id)}
+          variant="session"
+          nested={Boolean(session.workspaceId && !pins.has(pinKey))}
           aria-label={session.title}
-          aria-current={selected || undefined}
+          aria-keyshortcuts="Shift+F10"
+          onKeyDown={(event) => openRowMenu(event, "session", session.id)}
+          aria-current={selected ? "page" : undefined}
           title={session.title + "\n" + session.cwd}
           onClick={() => onSelectSession(session.id)}
-          className={cn(
-            "flex h-[31px] w-full cursor-pointer items-center gap-[9px] pr-8 text-left text-[12.5px] group-hover/session:pr-14 group-focus-within/session:pr-14",
-            session.workspaceId && !pins.has(pinKey) ? "pl-[33px]" : "pl-3",
-            selected && "font-medium",
-            selected || menuOpen
-              ? "text-foreground"
-              : "text-oreo-secondary hover:text-foreground",
-          )}
         >
           <CliBrandLogo provider={session.provider} size={14} />
-          <span className="truncate">{session.title}</span>
+          <span className="truncate pr-4 group-hover/session:pr-11 group-focus-within/session:pr-11">{session.title}</span>
           {(waiting || session.runningTurn) && (
             <span
               title={waiting ? "等待权限审批" : "执行中"}
               className={cn(
-                "absolute right-[13px] size-1.5 rounded-full group-hover/session:hidden group-focus-within/session:hidden",
+                "absolute right-3 size-1.5 rounded-pill group-hover/session:hidden group-focus-within/session:hidden",
                 waiting ? "bg-status-warning" : "bg-status-progress",
               )}
             />
           )}
-        </button>
+        </NavigationItem>
         <div className="pointer-events-none absolute inset-y-0 right-1 flex items-center gap-0.5 opacity-0 group-hover/session:pointer-events-auto group-hover/session:opacity-100 group-focus-within/session:pointer-events-auto group-focus-within/session:opacity-100">
           {actions.map(({ label, icon: Icon, action }) => (
             <Button
@@ -408,13 +437,12 @@ export function Sidebar({
               type="button"
               size="icon-xs"
               variant="ghost"
-              className="size-[22px]"
               aria-label={`${label} ${session.title}`}
               title={label}
               disabled={!action}
               onClick={action}
             >
-              <Icon className="size-[14px]" strokeWidth={1.75} />
+              <Icon className="size-icon-sm" strokeWidth={1.75} />
             </Button>
           ))}
         </div>
@@ -429,12 +457,14 @@ export function Sidebar({
         <div
           onContextMenu={(event) => openRowMenu(event, "project", ws.id)}
           className={cn(
-            "group flex h-[34px] items-center gap-1 rounded-lg pr-1.5 pl-2.5 hover:bg-oreo-subtle has-[[data-state=open]]:bg-oreo-subtle",
-            contextProject === ws && "bg-oreo-subtle",
+            "group flex h-nav-row items-center gap-1 rounded-control pr-1.5 pl-2.5 hover:bg-surface-muted has-[[data-state=open]]:bg-surface-muted",
+            contextProject === ws && "bg-surface-muted",
           )}
         >
-          <button
-            className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 text-[13px] font-medium"
+          <NavigationItem variant="project" className="flex-1"
+            id={rowId("project", ws.id)}
+            aria-keyshortcuts="Shift+F10"
+            onKeyDown={(event) => openRowMenu(event, "project", ws.id)}
             title={ws.rootPath}
             aria-expanded={expanded}
             onClick={() => {
@@ -447,42 +477,42 @@ export function Sidebar({
           >
             {!expanded ? (
               <FolderIcon
-                className="size-[15px] shrink-0"
+                className="size-3.75 shrink-0"
                 strokeWidth={1.75}
                 aria-hidden="true"
               />
             ) : (
               <FolderOpenIcon
-                className="size-[15px] shrink-0"
+                className="size-3.75 shrink-0"
                 strokeWidth={1.75}
                 aria-hidden="true"
               />
             )}
-            <span className="truncate text-oreo-secondary group-hover:text-foreground">{ws.name}</span>
-          </button>
-          <ActionMenu align="end" items={projectActions(ws)}>
+            <span className="truncate text-content-secondary group-hover:text-content-primary">{ws.name}</span>
+          </NavigationItem>
+          <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 has-[[data-state=open]]:opacity-100">
+            <ActionMenu align="end" items={projectActions(ws)}>
+              <Button
+                aria-label={`项目 ${ws.name} 操作`}
+                variant="ghost"
+                size="icon-xs"
+              >
+                <MoreHorizontalIcon />
+              </Button>
+            </ActionMenu>
             <Button
-              aria-label={`项目 ${ws.name} 操作`}
-              className="size-[22px] opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 data-[state=open]:opacity-100"
-              variant="ghost"
+              aria-label={`在 ${ws.name} 中新聊天`}
+              title="新聊天"
               size="icon-xs"
+              variant="ghost"
+              onClick={() => {
+                setExpandedProjects((prev) => ({ ...prev, [ws.id]: true }));
+                onCreateSession(ws.id);
+              }}
             >
-              <MoreHorizontalIcon />
+              <SquarePenIcon strokeWidth={1.75} />
             </Button>
-          </ActionMenu>
-          <Button
-            aria-label={`在 ${ws.name} 中新聊天`}
-            title="新聊天"
-            className="size-[23px] opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 hover:bg-oreo-surface"
-            size="icon-xs"
-            variant="ghost"
-            onClick={() => {
-              setExpandedProjects((prev) => ({ ...prev, [ws.id]: true }));
-              onCreateSession(ws.id);
-            }}
-          >
-            <SquarePenIcon strokeWidth={1.75} />
-          </Button>
+          </div>
         </div>
         {expanded &&
           unpinned.filter((s) => s.workspaceId === ws.id).map(renderSession)}
@@ -503,25 +533,26 @@ export function Sidebar({
   return (
     <>
       {!inSettings && (
-        <Button
-          aria-label={open ? "收起左侧栏" : "展开左侧栏"}
-          aria-expanded={open}
-          aria-controls="workspace-sidebar"
-          className="sl-sidebar-toggle absolute top-2 z-20 size-7 rounded-[7px] text-oreo-secondary hover:bg-oreo-subtle hover:text-foreground"
-          onClick={onToggleOpen}
-          size="icon-sm"
-          title={`${open ? "收起侧栏" : "展开侧栏"} (${formatKeys(binding("toggleSidebar", shortcutKeys))})`}
-          type="button"
-          variant="ghost"
-        >
-          <ToggleIcon className="size-[15px]" strokeWidth={1.75} />
-        </Button>
+        <div className="sl-sidebar-toggle absolute top-2 z-20">
+          <Button
+            aria-label={open ? "收起左侧栏" : "展开左侧栏"}
+            aria-expanded={open}
+            aria-controls="workspace-sidebar"
+            onClick={onToggleOpen}
+            size="icon-sm"
+            title={`${open ? "收起侧栏" : "展开侧栏"} (${formatKeys(binding("toggleSidebar", shortcutKeys))})`}
+            type="button"
+            variant="ghost"
+          >
+            <ToggleIcon className="size-3.75" strokeWidth={1.75} />
+          </Button>
+        </div>
       )}
       <aside
         id="workspace-sidebar"
         inert={!open}
         style={{ "--sidebar-width": `${width}px` } as CSSProperties}
-        className="sl-sidebar relative flex h-full shrink-0 flex-col justify-between border-r border-oreo-border-subtle bg-oreo-elevated px-3 pt-2 pb-3 select-none"
+        className="sl-sidebar relative flex h-full shrink-0 flex-col justify-between border-r border-line-subtle bg-surface-panel px-3 pt-2 pb-3 select-none"
       >
         {settingsNav}
         <div
@@ -533,186 +564,157 @@ export function Sidebar({
           )}
         >
           <div className="mb-1 h-7 shrink-0" data-tauri-drag-region />
-          <nav
-            aria-label="主导航"
-            className="mr-3 flex shrink-0 flex-col gap-[3px]"
-          >
-            <button
-              className="flex h-[34px] w-full cursor-pointer items-center justify-between rounded-oreo-control px-2.5 text-[13px] font-medium text-foreground transition-colors hover:bg-oreo-hover focus-visible:bg-oreo-hover"
-              onClick={onStartNewChat}
-              type="button"
-            >
-              <span className="inline-flex items-center gap-[9px]">
-                <SquarePenIcon className="size-[15px]" strokeWidth={1.75} />
-                <span>新聊天</span>
-              </span>
-            </button>
-            <button
-              className="flex h-[34px] w-full cursor-pointer items-center justify-between rounded-oreo-control px-2.5 text-[13px] font-medium text-foreground transition-colors hover:bg-oreo-hover focus-visible:bg-oreo-hover"
-              onClick={onOpenBrowser}
-              type="button"
-            >
-              <span className="inline-flex items-center gap-[9px]">
-                <GlobeIcon className="size-[15px]" strokeWidth={1.75} />
-                <span>浏览器</span>
-              </span>
-            </button>
+          <nav aria-label="主导航" className="mr-3 flex shrink-0 flex-col gap-0.5">
+            <NavigationItem onClick={onStartNewChat} aria-current={!activeSessionId ? "page" : undefined}>
+              <SquarePenIcon aria-hidden="true" />
+              <span>新聊天</span>
+            </NavigationItem>
+            <NavigationItem onClick={onOpenBrowser}>
+              <GlobeIcon aria-hidden="true" />
+              <span>浏览器</span>
+            </NavigationItem>
           </nav>
 
-          <ScrollShadow
-            className="sl-code-scroll flex-1 pr-3"
-            contentClassName="flex flex-col gap-4"
-          >
-            {(pinnedProjects.length > 0 || pinnedSessions.length > 0) && (
+          <ScrollShadow className="flex-1">
+            <div className="flex flex-col gap-4 pr-3">
+              {(pinnedProjects.length > 0 || pinnedSessions.length > 0) && (
+                <section className="flex flex-col gap-0.5">
+                  <div className="flex h-7 items-center pr-2.5">
+                    <GroupToggle
+                      id="sidebar-pinned"
+                      label="置顶"
+                      expanded={pinnedOpen}
+                      onToggle={() => setPinnedOpen(!pinnedOpen)}
+                    />
+                  </div>
+                  {pinnedOpen && pinnedProjects.map(renderProject)}
+                  {pinnedOpen && pinnedSessions.map(renderSession)}
+                </section>
+              )}
               <section className="flex flex-col gap-0.5">
-                <div className="flex h-7 items-center pr-2.5">
+                <div className="group/header flex h-7 items-center pr-2.5">
                   <GroupToggle
-                    label="置顶"
-                    expanded={pinnedOpen}
-                    onToggle={() => setPinnedOpen(!pinnedOpen)}
+                    id="sidebar-projects"
+                    label="项目"
+                    expanded={projectsOpen}
+                    onToggle={() => setProjectsOpen(!projectsOpen)}
                   />
+                  <ActionMenu
+                    align="start"
+                    className="w-48"
+                    items={[
+                      {
+                        label: "打开项目文件夹…",
+                        icon: FolderOpenIcon,
+                        action: () => {
+                          setProjectsOpen(true);
+                          onPickWorkspace();
+                        },
+                      },
+                      {
+                        label: "手动输入路径",
+                        icon: TextCursorInputIcon,
+                        action: () => {
+                          setProjectsOpen(true);
+                          setShowPathInput(!projectsOpen || !showPathInput);
+                        },
+                      },
+                    ]}
+                  >
+                    <Button
+                      aria-label="项目添加方式"
+                      size="icon-xs"
+                      title="选择项目添加方式"
+                      type="button"
+                      variant="ghost"
+                    >
+                      <FolderPlusIcon className="size-4" strokeWidth={1.75} />
+                    </Button>
+                  </ActionMenu>
                 </div>
-                {pinnedOpen && pinnedProjects.map(renderProject)}
-                {pinnedOpen && pinnedSessions.map(renderSession)}
+
+                {projectsOpen && showPathInput ? (
+                  <form
+                    className="flex items-center gap-1.5 py-1"
+                    onSubmit={handleManualSubmit}
+                  >
+                    <Input
+                      aria-label="本地仓库绝对路径"
+                      fieldSize="sm"
+                      className="flex-1"
+                      onChange={(e) => setManualPath(e.target.value)}
+                      placeholder="/Users/.../repo"
+                      value={manualPath}
+                    />
+                    <Button
+                      size="sm"
+                      type="submit"
+                    >
+                      添加
+                    </Button>
+                  </form>
+                ) : null}
+
+                {projectsOpen && !projects.length && (
+                  <Button variant="dashed" size="lg" onClick={onPickWorkspace}>
+                    <FolderPlusIcon aria-hidden="true" />
+                    添加本地项目
+                  </Button>
+                )}
+                {projectsOpen && projects.map(renderProject)}
               </section>
-            )}
-            <section className="flex flex-col gap-0.5">
-              <div className="group/header flex h-7 items-center pr-2.5">
-                <GroupToggle
-                  label="项目"
-                  expanded={projectsOpen}
-                  onToggle={() => setProjectsOpen(!projectsOpen)}
-                />
-                <ActionMenu
-                  align="start"
-                  className="w-48"
-                  items={[
-                    {
-                      label: "打开项目文件夹…",
-                      icon: FolderOpenIcon,
-                      action: () => {
-                        setProjectsOpen(true);
-                        onPickWorkspace();
-                      },
-                    },
-                    {
-                      label: "手动输入路径",
-                      icon: TextCursorInputIcon,
-                      action: () => {
-                        setProjectsOpen(true);
-                        setShowPathInput(!projectsOpen || !showPathInput);
-                      },
-                    },
-                  ]}
-                >
+              <section className="flex flex-col gap-0.5">
+                <div className="group/header flex h-7 items-center pr-2.5 text-content-tertiary">
+                  <GroupToggle
+                    id="sidebar-recent"
+                    label="最近"
+                    expanded={recentOpen}
+                    onToggle={() => setRecentOpen(!recentOpen)}
+                  />
                   <Button
-                    aria-label="添加本地项目"
-                    className="size-5 rounded-[5px] text-oreo-tertiary hover:bg-oreo-subtle hover:text-foreground opacity-0 group-hover/header:opacity-100 focus-visible:opacity-100"
                     size="icon-xs"
-                    title="添加本地项目"
-                    type="button"
                     variant="ghost"
+                    className="ml-auto"
+                    aria-label="同步 CLI 会话"
+                    title={syncError || "同步 CLI 会话"}
+                    disabled={syncing}
+                    onClick={onRefresh}
                   >
-                    <FolderPlusIcon className="size-4" strokeWidth={1.75} />
+                    <RefreshCwIcon
+                      className={cn(
+                        "size-3.5",
+                        syncing && "motion-safe:animate-spin",
+                        syncError && "text-status-warning",
+                      )}
+                    />
                   </Button>
-                </ActionMenu>
-              </div>
-
-              {projectsOpen && showPathInput ? (
-                <form
-                  className="flex items-center gap-1.5 py-1"
-                  onSubmit={handleManualSubmit}
-                >
-                  <Input
-                    aria-label="本地仓库绝对路径"
-                    className="h-7 flex-1 text-xs"
-                    onChange={(e) => setManualPath(e.target.value)}
-                    placeholder="/Users/.../repo"
-                    value={manualPath}
-                  />
-                  <Button
-                    className="h-7 px-2.5 text-xs"
-                    size="sm"
-                    type="submit"
-                  >
-                    添加
+                </div>
+                {recentOpen && syncError && (
+                  <Button size="xs" variant="link" title={syncError} onClick={onRefresh}>
+                    部分 CLI 同步失败，点击重试
                   </Button>
-                </form>
-              ) : null}
-
-              {projectsOpen && !projects.length && (
-                <button
-                  className="h-11 cursor-pointer rounded-lg border border-dashed border-oreo-border text-[13px] text-oreo-secondary hover:bg-oreo-hover"
-                  onClick={onPickWorkspace}
-                >
-                  ＋ 添加本地项目
-                </button>
-              )}
-              {projectsOpen && projects.map(renderProject)}
-            </section>
-            <section className="flex flex-col gap-0.5">
-              <div className="group/header flex h-7 items-center pr-2.5 text-oreo-tertiary">
-                <GroupToggle
-                  label="最近"
-                  expanded={recentOpen}
-                  onToggle={() => setRecentOpen(!recentOpen)}
-                />
-                <Button
-                  size="icon-xs"
-                  variant="ghost"
-                  className="ml-auto opacity-0 disabled:opacity-0 group-hover/header:opacity-100 group-hover/header:disabled:opacity-45 focus-visible:opacity-100"
-                  aria-label="同步 CLI 会话"
-                  title={syncError || "同步 CLI 会话"}
-                  disabled={syncing}
-                  onClick={onRefresh}
-                >
-                  <RefreshCwIcon
-                    className={cn(
-                      "size-3.5",
-                      syncing && "motion-safe:animate-spin",
-                      syncError && "text-status-warning",
-                    )}
-                  />
-                </Button>
-              </div>
-              {recentOpen && syncError && (
-                <button
-                  className="px-3 py-1 text-left text-xs text-status-warning"
-                  title={syncError}
-                  onClick={onRefresh}
-                >
-                  部分 CLI 同步失败，点击重试
-                </button>
-              )}
-              {recentOpen &&
-                (recent.length ? (
-                  recent.map(renderSession)
-                ) : (
-                  <span className="px-3 py-1 text-xs text-oreo-tertiary">
-                    {syncing ? "正在同步…" : "暂无会话"}
-                  </span>
-                ))}
-            </section>
+                )}
+                {recentOpen &&
+                  (recent.length ? (
+                    recent.map(renderSession)
+                  ) : (
+                    <span className="px-3 py-1 text-caption text-content-tertiary">
+                      {syncing ? "正在同步…" : "暂无会话"}
+                    </span>
+                  ))}
+              </section>
+            </div>
           </ScrollShadow>
         </div>
         {!inSettings && (
-          <div className="mt-3 flex shrink-0 items-center gap-1">
+          <div className="mt-3 flex shrink-0 items-center gap-1 border-t border-line-subtle pt-2">
+            <NavigationItem className="flex-1" title="设置" onClick={onSettings}>
+              <SettingsIcon aria-hidden="true" />
+              设置
+            </NavigationItem>
             <Button
-              type="button"
               variant="ghost"
               size="icon-sm"
-              className="size-8 rounded-lg text-oreo-secondary hover:bg-oreo-subtle hover:text-foreground"
-              aria-label="设置"
-              title="设置"
-              onClick={onSettings}
-            >
-              <SettingsIcon className="size-4" strokeWidth={1.75} />
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              className="size-8 rounded-lg text-oreo-secondary hover:bg-oreo-subtle hover:text-foreground"
               aria-label="截屏"
               title={
                 onScreenshot
@@ -746,10 +748,21 @@ export function Sidebar({
             />
           </DropdownMenuTrigger>
           <DropdownMenuContent
+            aria-labelledby={rowId(context.kind, context.id)}
             align="start"
             sideOffset={2}
             collisionPadding={6}
-            onCloseAutoFocus={(event) => event.preventDefault()}
+            onFocus={(event) => {
+              const menu = event.currentTarget;
+              if (context.keyboard && event.target === menu && !menu.contains(event.relatedTarget)) {
+                menu.querySelector<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])')?.focus();
+              }
+            }}
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              const item = contextProject || contextSession;
+              if (item) restoreRowFocus(item);
+            }}
           >
             {contextProject && (
               <MenuItems items={projectActions(contextProject)} />

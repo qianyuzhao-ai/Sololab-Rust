@@ -422,97 +422,20 @@ If no readable text is present in the image, output:
     }
 }
 
-// MARK: - Oreo Design Tokens (Mirrors packages/ui/src/styles/tokens.css)
-
-private struct OreoTheme {
-    let isDark: Bool
-    let bgBase: NSColor
-    let bgElevated: NSColor
-    let bgSubtle: NSColor
-    let bgHover: NSColor
-    let bgPress: NSColor
-    let bgInverse: NSColor
-    let textPrimary: NSColor
-    let textSecondary: NSColor
-    let textTertiary: NSColor
-    let textOnInverse: NSColor
-    let borderDefault: NSColor
-    let borderSubtle: NSColor
-    let statusSuccess: NSColor
-    let statusWarning: NSColor
-    let statusError: NSColor
-    let codeBg: NSColor
-
-    static let light = OreoTheme(
-        isDark: false,
-        bgBase: NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 1.0),
-        bgElevated: NSColor(srgbRed: 0.976, green: 0.976, blue: 0.976, alpha: 1.0), // #F9F9F9
-        bgSubtle: NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.05),
-        bgHover: NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.04),
-        bgPress: NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.08),
-        bgInverse: NSColor(srgbRed: 0.125, green: 0.125, blue: 0.125, alpha: 1.0), // #202020
-        textPrimary: NSColor(srgbRed: 0.06, green: 0.06, blue: 0.06, alpha: 1.0),
-        textSecondary: NSColor(srgbRed: 0.392, green: 0.392, blue: 0.392, alpha: 1.0), // #646464
-        textTertiary: NSColor(srgbRed: 0.514, green: 0.514, blue: 0.514, alpha: 1.0), // #838383
-        textOnInverse: NSColor.white,
-        borderDefault: NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.12),
-        borderSubtle: NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.08),
-        statusSuccess: NSColor(srgbRed: 0.071, green: 0.647, blue: 0.580, alpha: 1.0), // #12A594
-        statusWarning: NSColor(srgbRed: 0.937, green: 0.373, blue: 0.0, alpha: 1.0), // #EF5F00
-        statusError: NSColor(srgbRed: 0.863, green: 0.243, blue: 0.259, alpha: 1.0), // #DC3E42
-        codeBg: NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.055)
-    )
-
-    static let dark = OreoTheme(
-        isDark: true,
-        bgBase: NSColor(srgbRed: 0.102, green: 0.102, blue: 0.102, alpha: 1.0), // #1A1A1A
-        bgElevated: NSColor(srgbRed: 0.078, green: 0.078, blue: 0.078, alpha: 1.0), // #141414
-        bgSubtle: NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.07),
-        bgHover: NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.06),
-        bgPress: NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.11),
-        bgInverse: NSColor(srgbRed: 0.988, green: 0.988, blue: 0.988, alpha: 1.0), // #FCFCFC
-        textPrimary: NSColor.white,
-        textSecondary: NSColor(srgbRed: 0.706, green: 0.706, blue: 0.706, alpha: 1.0), // #B4B4B4
-        textTertiary: NSColor(srgbRed: 0.482, green: 0.482, blue: 0.482, alpha: 1.0), // #7B7B7B
-        textOnInverse: NSColor(srgbRed: 0.06, green: 0.06, blue: 0.06, alpha: 1.0),
-        borderDefault: NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.15),
-        borderSubtle: NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.09),
-        statusSuccess: NSColor(srgbRed: 0.071, green: 0.647, blue: 0.580, alpha: 1.0),
-        statusWarning: NSColor(srgbRed: 0.937, green: 0.373, blue: 0.0, alpha: 1.0),
-        statusError: NSColor(srgbRed: 0.863, green: 0.243, blue: 0.259, alpha: 1.0),
-        codeBg: NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.09)
-    )
-
-    static func resolve(for appearance: NSAppearance? = nil) -> OreoTheme {
-        let effective = appearance ?? preferredAppAppearance()
-        let match = effective.bestMatch(from: [.darkAqua, .aqua])
-        return match == .darkAqua ? .dark : .light
-    }
-
-    static func preferredAppAppearance() -> NSAppearance {
-        // Respect SoloLab's main window theme override (Light / Dark / System).
-        if let mainWin = NSApp.windows.first(where: { !$0.isKind(of: NSPanel.self) && $0.isVisible }),
-           let explicit = mainWin.appearance {
-            return explicit
-        }
-        return NSApp.effectiveAppearance
-    }
-}
-
 // MARK: - Rich Text Formatting (Comfortable Leading + Subtle Inline Code)
 
-private func makeOreoAttributedText(
+private func makeTranslationText(
     _ text: String,
     fontSize: CGFloat,
     color: NSColor,
-    theme: OreoTheme
+    theme: SoloLabTheme
 ) -> NSAttributedString {
     let paragraph = NSMutableParagraphStyle()
     paragraph.lineSpacing = 5.0
     paragraph.paragraphSpacing = 6.0
 
     let baseFont = NSFont.systemFont(ofSize: fontSize, weight: .regular)
-    let codeFont = NSFont.monospacedSystemFont(ofSize: max(11.5, fontSize - 1.0), weight: .regular)
+    let codeFont = NSFont.monospacedSystemFont(ofSize: max(SoloLabTheme.fontCaption, fontSize - 1.0), weight: .regular)
     let baseAttrs: [NSAttributedString.Key: Any] = [
         .font: baseFont,
         .foregroundColor: color,
@@ -545,9 +468,9 @@ private func makeOreoAttributedText(
     return result
 }
 
-// MARK: - Custom Oreo Controls (Zero Stock Aqua Chrome)
+// MARK: - Translation controls
 
-private final class OreoRootView: NSView {
+private final class TranslationRootView: NSView {
     var onAppearanceChanged: (() -> Void)?
 
     override func viewDidChangeEffectiveAppearance() {
@@ -556,25 +479,25 @@ private final class OreoRootView: NSView {
     }
 }
 
-private enum OreoButtonStyle {
+private enum TranslationButtonStyle {
     case primary
     case outline
     case ghost
 }
 
-private final class OreoButton: NSView {
+private final class TranslationButton: NSView {
     var title: String { didSet { invalidateIntrinsicContentSize(); needsDisplay = true } }
     var symbolName: String? { didSet { invalidateIntrinsicContentSize(); needsDisplay = true } }
-    var style: OreoButtonStyle { didSet { needsDisplay = true } }
+    var style: TranslationButtonStyle { didSet { needsDisplay = true } }
     var isEnabled: Bool = true { didSet { needsDisplay = true } }
-    var theme: OreoTheme = .light { didSet { needsDisplay = true } }
+    var theme: SoloLabTheme = .light { didSet { needsDisplay = true } }
     var onClick: (() -> Void)?
 
     private var hovered = false
     private var pressed = false
     private var tracking: NSTrackingArea?
 
-    init(title: String, symbolName: String? = nil, style: OreoButtonStyle) {
+    init(title: String, symbolName: String? = nil, style: TranslationButtonStyle) {
         self.title = title
         self.symbolName = symbolName
         self.style = style
@@ -584,7 +507,7 @@ private final class OreoButton: NSView {
     required init?(coder: NSCoder) { fatalError() }
 
     override var intrinsicContentSize: NSSize {
-        let font = NSFont.systemFont(ofSize: 12, weight: .medium)
+        let font = NSFont.systemFont(ofSize: SoloLabTheme.fontCaption, weight: .medium)
         let textW = title.isEmpty ? 0 : ceil((title as NSString).size(withAttributes: [.font: font]).width)
         let iconW: CGFloat = symbolName != nil ? 13 : 0
         let gap: CGFloat = (symbolName != nil && !title.isEmpty) ? 5 : 0
@@ -633,7 +556,7 @@ private final class OreoButton: NSView {
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         let alpha: CGFloat = isEnabled ? 1.0 : 0.42
-        let path = CGPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), cornerWidth: 8, cornerHeight: 8, transform: nil)
+        let path = CGPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), cornerWidth: SoloLabTheme.radiusControl, cornerHeight: SoloLabTheme.radiusControl, transform: nil)
 
         ctx.saveGState()
         ctx.setAlpha(alpha)
@@ -642,12 +565,12 @@ private final class OreoButton: NSView {
         switch style {
         case .primary:
             let bg = pressed
-                ? theme.bgInverse.withAlphaComponent(0.82)
-                : (hovered ? theme.bgInverse.withAlphaComponent(0.90) : theme.bgInverse)
+                ? theme.action.withAlphaComponent(0.82)
+                : (hovered ? theme.action.withAlphaComponent(0.90) : theme.action)
             ctx.setFillColor(bg.cgColor)
             ctx.addPath(path)
             ctx.fillPath()
-            fgColor = theme.textOnInverse
+            fgColor = theme.onAction
 
         case .outline:
             let bg = pressed ? theme.bgPress : (hovered ? theme.bgHover : theme.bgBase)
@@ -669,7 +592,7 @@ private final class OreoButton: NSView {
             fgColor = hovered ? theme.textPrimary : theme.textSecondary
         }
 
-        let font = NSFont.systemFont(ofSize: 12, weight: .medium)
+        let font = NSFont.systemFont(ofSize: SoloLabTheme.fontCaption, weight: .medium)
         let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: fgColor]
         let textSize = title.isEmpty ? .zero : (title as NSString).size(withAttributes: attrs)
         let iconSide: CGFloat = symbolName != nil ? 12.5 : 0
@@ -696,16 +619,16 @@ private final class OreoButton: NSView {
     }
 }
 
-private final class OreoLanguagePill: NSView {
+private final class TranslationLanguagePill: NSView {
     var selected: TranslateLanguage = .auto { didSet { invalidateIntrinsicContentSize(); needsDisplay = true } }
-    var theme: OreoTheme = .light { didSet { needsDisplay = true } }
+    var theme: SoloLabTheme = .light { didSet { needsDisplay = true } }
     var onSelect: ((TranslateLanguage) -> Void)?
 
     private var hovered = false
     private var tracking: NSTrackingArea?
 
     override var intrinsicContentSize: NSSize {
-        let font = NSFont.systemFont(ofSize: 12, weight: .medium)
+        let font = NSFont.systemFont(ofSize: SoloLabTheme.fontCaption, weight: .medium)
         let w = ceil((selected.label as NSString).size(withAttributes: [.font: font]).width)
         return NSSize(width: w + 28, height: 26)
     }
@@ -755,7 +678,7 @@ private final class OreoLanguagePill: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
-        let path = CGPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), cornerWidth: 7, cornerHeight: 7, transform: nil)
+        let path = CGPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), cornerWidth: SoloLabTheme.radiusControl, cornerHeight: SoloLabTheme.radiusControl, transform: nil)
         ctx.setFillColor((hovered ? theme.bgSubtle : theme.bgElevated).cgColor)
         ctx.addPath(path)
         ctx.fillPath()
@@ -765,7 +688,7 @@ private final class OreoLanguagePill: NSView {
         ctx.strokePath()
 
         let fg = hovered ? theme.textPrimary : theme.textSecondary
-        let font = NSFont.systemFont(ofSize: 12, weight: .medium)
+        let font = NSFont.systemFont(ofSize: SoloLabTheme.fontCaption, weight: .medium)
         let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: fg]
         let textSize = (selected.label as NSString).size(withAttributes: attrs)
         (selected.label as NSString).draw(
@@ -789,10 +712,10 @@ private final class OreoLanguagePill: NSView {
     }
 }
 
-private final class OreoDrawerHeader: NSView {
+private final class TranslationDrawerHeader: NSView {
     var expanded: Bool = false { didSet { needsDisplay = true } }
     var previewText: String = "" { didSet { needsDisplay = true } }
-    var theme: OreoTheme = .light { didSet { needsDisplay = true } }
+    var theme: SoloLabTheme = .light { didSet { needsDisplay = true } }
     var onToggle: (() -> Void)?
 
     private var hovered = false
@@ -851,7 +774,7 @@ private final class OreoDrawerHeader: NSView {
         ctx.restoreGState()
 
         let title = "识别原文"
-        let titleFont = NSFont.systemFont(ofSize: 11.5, weight: .medium)
+        let titleFont = NSFont.systemFont(ofSize: SoloLabTheme.fontCaption, weight: .medium)
         let titleAttrs: [NSAttributedString.Key: Any] = [
             .font: titleFont,
             .foregroundColor: hovered ? theme.textPrimary : theme.textSecondary,
@@ -867,7 +790,7 @@ private final class OreoDrawerHeader: NSView {
             let para = NSMutableParagraphStyle()
             para.lineBreakMode = .byTruncatingTail
             let previewAttrs: [NSAttributedString.Key: Any] = [
-                .font: NSFont.systemFont(ofSize: 11.5, weight: .regular),
+                .font: NSFont.systemFont(ofSize: SoloLabTheme.fontCaption, weight: .regular),
                 .foregroundColor: theme.textTertiary,
                 .paragraphStyle: para,
             ]
@@ -886,8 +809,8 @@ private final class OreoDrawerHeader: NSView {
     }
 }
 
-private final class OreoDivider: NSView {
-    var color: NSColor = OreoTheme.light.borderSubtle { didSet { needsDisplay = true } }
+private final class TranslationDivider: NSView {
+    var color: NSColor = SoloLabTheme.light.borderSubtle { didSet { needsDisplay = true } }
 
     override func draw(_ dirtyRect: NSRect) {
         color.setFill()
@@ -908,7 +831,7 @@ private extension NSImage {
     }
 }
 
-// MARK: - Floating Translation Result Window (Oreo Minimalist Style)
+// MARK: - Floating Translation Result Window (SoloLab)
 
 final class ScreenshotTranslateManager {
     static let shared = ScreenshotTranslateManager()
@@ -963,32 +886,32 @@ private final class TranslateResultPanel: NSPanel {
     private var lastTranslation: String = ""
     private var statusKind: TranslateStatusKind = .loading
     private var originalExpanded: Bool = false
-    private var theme: OreoTheme
+    private var theme: SoloLabTheme
 
-    private let rootView = OreoRootView()
+    private let rootView = TranslationRootView()
     private let titleLabel = NSTextField(labelWithString: "截图翻译")
     private let modelLabel = NSTextField(labelWithString: "")
-    private let langPill = OreoLanguagePill()
-    private let closeButton = OreoButton(title: "", symbolName: "xmark", style: .ghost)
-    private let topDivider = OreoDivider()
+    private let langPill = TranslationLanguagePill()
+    private let closeButton = TranslationButton(title: "", symbolName: "xmark", style: .ghost)
+    private let topDivider = TranslationDivider()
 
     private let transScroll = NSScrollView()
     private let transTextView = NSTextView()
 
-    private let origDivider = OreoDivider()
-    private let origDrawerHeader = OreoDrawerHeader()
+    private let origDivider = TranslationDivider()
+    private let origDrawerHeader = TranslationDrawerHeader()
     private let origScroll = NSScrollView()
     private let origTextView = NSTextView()
     private var origScrollHeightConstraint: NSLayoutConstraint!
 
-    private let bottomDivider = OreoDivider()
+    private let bottomDivider = TranslationDivider()
     private let statusDot = NSView()
     private let spinner = NSProgressIndicator()
     private let statusLabel = NSTextField(labelWithString: "")
-    private let settingsButton = OreoButton(title: "前往截图设置", symbolName: "gearshape", style: .primary)
-    private let retryButton = OreoButton(title: "", symbolName: "arrow.clockwise", style: .ghost)
-    private let copyOrigButton = OreoButton(title: "复制原文", symbolName: nil, style: .ghost)
-    private let copyTransButton = OreoButton(title: "复制译文", symbolName: "doc.on.doc", style: .primary)
+    private let settingsButton = TranslationButton(title: "前往截图设置", symbolName: "gearshape", style: .primary)
+    private let retryButton = TranslationButton(title: "", symbolName: "arrow.clockwise", style: .ghost)
+    private let copyOrigButton = TranslationButton(title: "复制原文", symbolName: nil, style: .ghost)
+    private let copyTransButton = TranslationButton(title: "复制译文", symbolName: "doc.on.doc", style: .primary)
 
     init(
         cgImage: CGImage,
@@ -1003,8 +926,8 @@ private final class TranslateResultPanel: NSPanel {
         self.onClose = onClose
         let cfg = ScreenshotTranslateStore.loadConfig()
         self.selectedLang = TranslateLanguage(rawValue: cfg.targetLang) ?? .auto
-        let preferredAppearance = OreoTheme.preferredAppAppearance()
-        self.theme = OreoTheme.resolve(for: preferredAppearance)
+        let preferredAppearance = SoloLabTheme.preferredAppAppearance()
+        self.theme = SoloLabTheme.resolve(for: preferredAppearance)
 
         let panelSize = NSSize(width: 440, height: 310)
         let frame = Self.computeInitialFrame(size: panelSize, near: anchorScreenFrame)
@@ -1056,22 +979,22 @@ private final class TranslateResultPanel: NSPanel {
         rootView.frame = NSRect(origin: .zero, size: frame.size)
         rootView.autoresizingMask = [.width, .height]
         rootView.wantsLayer = true
-        rootView.layer?.cornerRadius = 16
+        rootView.layer?.cornerRadius = SoloLabTheme.radiusPanel
         rootView.layer?.masksToBounds = true
         rootView.layer?.borderWidth = 1
         rootView.onAppearanceChanged = { [weak self] in
             guard let self else { return }
-            self.theme = OreoTheme.resolve(for: self.effectiveAppearance)
+            self.theme = SoloLabTheme.resolve(for: self.effectiveAppearance)
             self.applyTheme()
         }
         contentView = rootView
 
         // Header
-        titleLabel.font = NSFont.systemFont(ofSize: 13.5, weight: .semibold)
+        titleLabel.font = NSFont.systemFont(ofSize: SoloLabTheme.fontBody, weight: .semibold)
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
 
         modelLabel.stringValue = "·  \(modelName)"
-        modelLabel.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+        modelLabel.font = NSFont.monospacedSystemFont(ofSize: SoloLabTheme.fontMeta, weight: .regular)
         modelLabel.lineBreakMode = .byTruncatingTail
         modelLabel.translatesAutoresizingMaskIntoConstraints = false
 
@@ -1113,7 +1036,7 @@ private final class TranslateResultPanel: NSPanel {
         spinner.isDisplayedWhenStopped = false
         spinner.translatesAutoresizingMaskIntoConstraints = false
 
-        statusLabel.font = NSFont.systemFont(ofSize: 11.5, weight: .regular)
+        statusLabel.font = NSFont.systemFont(ofSize: SoloLabTheme.fontCaption, weight: .regular)
         statusLabel.lineBreakMode = .byTruncatingTail
         statusLabel.translatesAutoresizingMaskIntoConstraints = false
 
@@ -1285,12 +1208,12 @@ private final class TranslateResultPanel: NSPanel {
     private func rerenderCurrentText() {
         if !lastTranslation.isEmpty {
             transTextView.textStorage?.setAttributedString(
-                makeOreoAttributedText(lastTranslation, fontSize: 13.5, color: theme.textPrimary, theme: theme)
+                makeTranslationText(lastTranslation, fontSize: SoloLabTheme.fontBody, color: theme.textPrimary, theme: theme)
             )
         }
         if !lastOriginal.isEmpty {
             origTextView.textStorage?.setAttributedString(
-                makeOreoAttributedText(lastOriginal, fontSize: 12.5, color: theme.textSecondary, theme: theme)
+                makeTranslationText(lastOriginal, fontSize: SoloLabTheme.fontUI, color: theme.textSecondary, theme: theme)
             )
         }
     }
@@ -1310,7 +1233,7 @@ private final class TranslateResultPanel: NSPanel {
             nextFrame.origin.y = visible.minY + 12
         }
         NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = 0.16
+            ctx.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : SoloLabTheme.toggleDuration
             ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
             self.animator().setFrame(nextFrame, display: true)
         }
@@ -1368,7 +1291,7 @@ private final class TranslateResultPanel: NSPanel {
         statusLabel.stringValue = "正在识别与翻译…"
         spinner.startAnimation(nil)
         transTextView.textStorage?.setAttributedString(
-            makeOreoAttributedText("正在识别画面文字并翻译…", fontSize: 13.5, color: theme.textTertiary, theme: theme)
+            makeTranslationText("正在识别画面文字并翻译…", fontSize: SoloLabTheme.fontBody, color: theme.textTertiary, theme: theme)
         )
 
         let lang = selectedLang
@@ -1407,16 +1330,16 @@ private final class TranslateResultPanel: NSPanel {
         origDrawerHeader.previewText = original
         if !original.isEmpty {
             origTextView.textStorage?.setAttributedString(
-                makeOreoAttributedText(original, fontSize: 12.5, color: theme.textSecondary, theme: theme)
+                makeTranslationText(original, fontSize: SoloLabTheme.fontUI, color: theme.textSecondary, theme: theme)
             )
         }
         if !translation.isEmpty {
             transTextView.textStorage?.setAttributedString(
-                makeOreoAttributedText(translation, fontSize: 13.5, color: theme.textPrimary, theme: theme)
+                makeTranslationText(translation, fontSize: SoloLabTheme.fontBody, color: theme.textPrimary, theme: theme)
             )
         } else if !original.isEmpty {
             transTextView.textStorage?.setAttributedString(
-                makeOreoAttributedText("已识别原文，正在生成译文…", fontSize: 13.5, color: theme.textTertiary, theme: theme)
+                makeTranslationText("已识别原文，正在生成译文…", fontSize: SoloLabTheme.fontBody, color: theme.textTertiary, theme: theme)
             )
         }
         copyOrigButton.isEnabled = !original.isEmpty
@@ -1429,15 +1352,15 @@ private final class TranslateResultPanel: NSPanel {
         lastTranslation = translation.isEmpty ? original : translation
         origDrawerHeader.previewText = original
         origTextView.textStorage?.setAttributedString(
-            makeOreoAttributedText(
+            makeTranslationText(
                 original.isEmpty ? "（未识别到文字）" : original,
-                fontSize: 12.5,
+                fontSize: SoloLabTheme.fontUI,
                 color: theme.textSecondary,
                 theme: theme
             )
         )
         transTextView.textStorage?.setAttributedString(
-            makeOreoAttributedText(lastTranslation, fontSize: 13.5, color: theme.textPrimary, theme: theme)
+            makeTranslationText(lastTranslation, fontSize: SoloLabTheme.fontBody, color: theme.textPrimary, theme: theme)
         )
         copyOrigButton.isEnabled = !original.isEmpty
         copyTransButton.isEnabled = !lastTranslation.isEmpty
@@ -1450,9 +1373,9 @@ private final class TranslateResultPanel: NSPanel {
     private func showConfigMissing() {
         spinner.stopAnimation(nil)
         transTextView.textStorage?.setAttributedString(
-            makeOreoAttributedText(
+            makeTranslationText(
                 "尚未配置截图翻译所需的视觉模型 API Key。\n\n请前往「设置 → 截屏」填写密钥（默认使用 DeepSeek Flash，也支持自定义 OpenAI 兼容视觉模型）。",
-                fontSize: 13.5,
+                fontSize: SoloLabTheme.fontBody,
                 color: theme.textSecondary,
                 theme: theme
             )
@@ -1472,7 +1395,7 @@ private final class TranslateResultPanel: NSPanel {
     private func showError(_ message: String) {
         spinner.stopAnimation(nil)
         transTextView.textStorage?.setAttributedString(
-            makeOreoAttributedText(message, fontSize: 13.5, color: theme.statusError, theme: theme)
+            makeTranslationText(message, fontSize: SoloLabTheme.fontBody, color: theme.statusError, theme: theme)
         )
         statusKind = .error
         statusLabel.stringValue = "翻译失败"

@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import { MessageResponse } from "../../ai-elements/message";
 import { CommitFiles } from "../../ai-elements/commit";
-import { Button } from "../../ai-elements/ui/button";
+import { Button } from "../../ui/button";
 import { FileEditJumpCard } from "../FileEditJumpCard";
 import { SubagentDetails } from "../SubagentProgressCard";
 import { ExecutionRow } from "./ExecutionRow";
@@ -75,12 +75,12 @@ function isEdit(step: ExecutionStep) {
 
 function Output({ title, text }: { title: string; text: string }) {
   return (
-    <div className="min-w-0 overflow-hidden rounded-lg border bg-muted/50">
-      <div className="flex items-center justify-between border-b px-3 py-1 text-xs">
+    <div className="min-w-0 overflow-hidden rounded-card border bg-surface-panel/50">
+      <div className="flex items-center justify-between border-b px-3 py-1 text-caption">
         {title}
         <TextActions text={text} />
       </div>
-      <pre className="max-h-72 overflow-auto p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap wrap-anywhere text-foreground">
+      <pre className="max-h-72 overflow-auto p-3 font-mono text-caption leading-relaxed whitespace-pre-wrap wrap-anywhere text-content-primary">
         {text}
       </pre>
     </div>
@@ -89,29 +89,29 @@ function Output({ title, text }: { title: string; text: string }) {
 
 function AskQuestionDetail({ items }: { items: ParsedAskQuestionItem[] }) {
   return (
-    <div className="divide-y divide-border/60 overflow-hidden rounded-lg border border-border bg-background">
+    <div className="divide-y divide-line-subtle/60 overflow-hidden rounded-card border border-line-subtle bg-surface-base">
       {items.map((item, idx) => (
         <div key={idx} className="px-3 py-2.5">
-          <p className="font-medium leading-snug text-foreground">
+          <p className="font-medium leading-snug text-content-primary">
             {items.length > 1 ? `${idx + 1}. ` : ""}
             {item.question}
             {item.multiSelect && (
-              <span className="ml-1.5 text-xs font-normal text-muted-foreground">
+              <span className="ml-1.5 text-caption font-normal text-content-secondary">
                 多选
               </span>
             )}
           </p>
           {item.options.length > 0 && (
-            <ul className="mt-1.5 flex flex-col gap-1 text-xs text-muted-foreground">
+            <ul className="mt-1.5 flex flex-col gap-1 text-caption text-content-secondary">
               {item.options.map((opt, optIdx) => (
                 <li key={optIdx} className="flex items-start gap-1.5">
-                  <span className="shrink-0 tabular-nums text-muted-foreground/80">
+                  <span className="shrink-0 tabular-nums text-content-tertiary">
                     {optIdx + 1}.
                   </span>
                   <span className="min-w-0 wrap-anywhere">
                     {opt.label}
                     {opt.recommended && (
-                      <span className="ml-1.5 rounded bg-green-500/10 px-1 py-0.5 text-[10px] font-medium text-green-700 dark:text-green-400">
+                      <span className="ml-1.5 rounded-tiny bg-status-success-subtle px-1 py-0.5 text-micro font-medium text-status-success">
                         推荐
                       </span>
                     )}
@@ -181,7 +181,7 @@ function StepDetail({
         </CommitFiles>
       ) : (
         tool.locations.map(({ path, line }, index) => (
-          <p className="font-mono text-xs" key={index}>
+          <p className="font-mono text-caption" key={index}>
             {path}
             {line ? `:${line}` : ""}
           </p>

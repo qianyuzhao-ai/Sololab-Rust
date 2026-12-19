@@ -41,10 +41,10 @@ export function CreateCanvasDialog({ library, onClose }: {
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
-      <DialogContent className="w-[min(380px,92vw)] gap-4 rounded-[18px] bg-oreo-base p-5">
+      <DialogContent size="sm">
         <DialogTitle>新建画布</DialogTitle>
-        <DialogDescription className="sr-only">输入画布名称，创建后自动切换到新画布。</DialogDescription>
-        <form className="grid gap-4 text-xs" onSubmit={(event) => {
+        <DialogDescription visuallyHidden>输入画布名称，创建后自动切换到新画布。</DialogDescription>
+        <form className="grid gap-4 text-caption" onSubmit={(event) => {
           event.preventDefault();
           if (!trimmed || duplicate || library.disabled) return;
           const board = { id: crypto.randomUUID(), name: trimmed, tokens: { ...current.tokens } };
@@ -56,7 +56,7 @@ export function CreateCanvasDialog({ library, onClose }: {
               aria-invalid={duplicate} onChange={(event) => setName(event.target.value)} />
           </label>
           {(duplicate || library.error) && (
-            <p className="text-destructive" role="alert">{duplicate ? "已有同名画布，请换个名称。" : library.error}</p>
+            <p className="text-status-error" role="alert">{duplicate ? "已有同名画布，请换个名称。" : library.error}</p>
           )}
           <div className="flex justify-end gap-2">
             <Button type="button" variant="ghost" size="sm" onClick={onClose}>取消</Button>

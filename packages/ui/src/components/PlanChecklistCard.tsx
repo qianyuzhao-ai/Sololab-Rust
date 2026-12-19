@@ -27,16 +27,16 @@ export function PlanChecklistCard({ entries }: { entries: PlanEntry[] }) {
 
   return (
     <Plan
-      className="gap-0 rounded-oreo-card-md border-oreo-border-subtle bg-oreo-elevated py-0 shadow-none"
+      className="gap-0 rounded-panel border-line-subtle bg-surface-panel py-0 shadow-none"
       defaultOpen={false}
       isStreaming={hasActive}
     >
       <PlanHeader className="items-center px-3.5 py-2.5">
         <div className="flex items-center gap-2">
-          <PlanTitle className="text-[13px] font-medium text-foreground">
+          <PlanTitle className="text-ui font-medium text-content-primary">
             执行计划
           </PlanTitle>
-          <PlanDescription className="tabular-nums font-mono text-[11px] text-oreo-tertiary">
+          <PlanDescription className="tabular-nums font-mono text-meta text-content-tertiary">
             {`${doneCount} / ${entries.length}`}
           </PlanDescription>
         </div>
@@ -44,7 +44,7 @@ export function PlanChecklistCard({ entries }: { entries: PlanEntry[] }) {
           <PlanTrigger />
         </PlanAction>
       </PlanHeader>
-      <PlanContent className="border-t border-oreo-border-subtle px-3.5 py-2.5">
+      <PlanContent className="border-t border-line-subtle px-3.5 py-2.5">
         <div className="flex flex-col gap-1.5">
           {entries.map((entry, idx) => {
             const done =
@@ -55,27 +55,27 @@ export function PlanChecklistCard({ entries }: { entries: PlanEntry[] }) {
             const active = entry.status === "in_progress";
             return (
               <div
-                className="flex items-center gap-2 text-xs leading-5"
+                className="flex items-center gap-2 text-caption leading-5"
                 key={`${idx}-${entry.content}`}
               >
                 {done ? (
                   <CheckIcon className="size-3.5 shrink-0 text-status-success" />
                 ) : skipped ? (
-                  <CircleSlashIcon className="size-3.5 shrink-0 text-oreo-disabled" />
+                  <CircleSlashIcon className="size-3.5 shrink-0 text-content-disabled" />
                 ) : failed ? (
                   <AlertCircleIcon className="size-3.5 shrink-0 text-status-error" />
                 ) : active ? (
-                  <LoadingSpinner className="size-3.5 shrink-0 text-oreo-secondary" />
+                  <LoadingSpinner size="sm" />
                 ) : (
-                  <CircleDashedIcon className="size-3.5 shrink-0 text-oreo-tertiary" />
+                  <CircleDashedIcon className="size-3.5 shrink-0 text-content-tertiary" />
                 )}
                 <span
                   className={cn(
                     done || skipped
-                      ? "text-oreo-disabled line-through"
+                      ? "text-content-disabled line-through"
                       : active
-                        ? "font-medium text-foreground"
-                        : "text-oreo-secondary",
+                        ? "font-medium text-content-primary"
+                        : "text-content-secondary",
                   )}
                 >
                   {entry.content}

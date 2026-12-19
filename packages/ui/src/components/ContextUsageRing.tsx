@@ -9,6 +9,7 @@ import {
   ContextIcon,
   ContextTrigger,
 } from "../ai-elements/context";
+import { Button } from "../ui/button";
 import { Progress } from "../ui/progress";
 
 export interface ContextUsageRingProps {
@@ -39,17 +40,19 @@ export function ContextUsageRing({ usage }: ContextUsageRingProps) {
       usedTokens={Math.min(used, size)}
     >
       <ContextTrigger>
-        <button
-          type="button"
+        <Button
+          variant="ghost"
+          size="icon-sm"
           aria-label={snapshot ? `上下文已用 ${display}` : "暂无上下文用量"}
           aria-expanded={open}
           onClick={() => setOpen(true)}
-          className="ml-auto grid size-[18px] shrink-0 place-items-center rounded-md text-oreo-secondary hover:text-foreground [&_svg]:size-[18px]"
+          onKeyDown={(e) => { if (e.key === "Escape") setOpen(false); }}
+          className="ml-auto"
         >
           {snapshot ? <ContextIcon /> : <CircleDashed />}
-        </button>
+        </Button>
       </ContextTrigger>
-      <ContextContent side="top" align="end" sideOffset={10} className="text-xs tabular-nums">
+      <ContextContent side="top" align="end" sideOffset={10} className="text-caption tabular-nums">
         <ContextContentBody className="space-y-2">
           <div className="flex justify-between font-medium">
             上下文用量
@@ -57,13 +60,13 @@ export function ContextUsageRing({ usage }: ContextUsageRingProps) {
           </div>
           {snapshot ? (
             <>
-              <Progress className="h-1.5" value={Math.min(percent, 100)} aria-label="上下文用量" />
-              <p className="text-oreo-secondary">
+              <Progress size="sm" value={Math.min(percent, 100)} aria-label="上下文用量" />
+              <p className="text-content-secondary">
                 已用 {used.toLocaleString()} / {size.toLocaleString()} Tokens
               </p>
             </>
           ) : (
-            <p className="text-oreo-secondary">当前会话尚未上报上下文用量。</p>
+            <p className="text-content-secondary">当前会话尚未上报上下文用量。</p>
           )}
         </ContextContentBody>
         {details.some(([, value]) => value != null) && (
@@ -71,7 +74,7 @@ export function ContextUsageRing({ usage }: ContextUsageRingProps) {
             <p className="font-medium">本轮 Tokens</p>
             {details.map(([label, value]) => value != null && (
               <div key={label} className="flex justify-between">
-                <span className="text-oreo-secondary">{label}</span>
+                <span className="text-content-secondary">{label}</span>
                 {value.toLocaleString()}
               </div>
             ))}

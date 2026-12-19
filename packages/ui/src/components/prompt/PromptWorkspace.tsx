@@ -1,4 +1,5 @@
-import { Folder, FolderOpen, FolderX, GitBranch } from "lucide-react";
+import { Button } from "../../ui/button";
+import { ChevronDown, Folder, FolderOpen, FolderX, GitBranch } from "lucide-react";
 import { ActionMenu } from "../../ui/action-menu";
 import type { ProjectContext, WorkspaceProject } from "@sololab/shared-types";
 
@@ -19,14 +20,14 @@ export function PromptWorkspace({
   context,
   selectBranch,
 }: WorkspaceControls) {
-  const ProjectIcon = project ? Folder : FolderX;
+  const ProjectIcon = project ? FolderOpen : Folder;
   return (
-    <div className="flex h-[18px] min-w-0 items-center gap-4 pr-3 pl-[9px] text-[13px] leading-[18px] font-medium">
+    <div className="flex min-w-0 max-w-full items-center gap-0.5">
       <ActionMenu
         label="项目文件夹"
         align="start"
         side="top"
-        className="max-h-72 w-72 overflow-auto"
+        className="w-72"
         disabled={locked}
         items={[
           { label: "无项目", icon: FolderX, action: () => selectProject(null) },
@@ -43,21 +44,23 @@ export function PromptWorkspace({
           },
         ]}
       >
-        <button
-          type="button"
-          className="-mr-1 flex h-6 min-w-0 items-center gap-3 rounded-lg pr-1 pl-2 enabled:cursor-pointer hover:bg-oreo-hover"
+        <Button
+          variant="ghost"
+          size="sm"
+          className="min-w-0 shrink"
           title={project?.rootPath}
         >
-          <ProjectIcon className="size-4 shrink-0" aria-hidden="true" />
+          <ProjectIcon aria-hidden="true" />
           <span className="truncate">{project?.name ?? "无项目"}</span>
-        </button>
+          <ChevronDown className="size-3 text-content-tertiary" aria-hidden="true" />
+        </Button>
       </ActionMenu>
       {context?.branch && (
         <ActionMenu
           label="本地分支"
           align="start"
           side="top"
-          className="max-h-72 w-64 overflow-auto"
+          className="w-64"
           disabled={locked || !selectBranch || !context.branches.length}
           items={context.branches.map((branch) => ({
             label: branch,
@@ -66,13 +69,10 @@ export function PromptWorkspace({
             action: () => selectBranch?.(branch),
           }))}
         >
-          <button
-            type="button"
-            className="-mx-1 flex h-6 min-w-0 items-center gap-[5px] rounded-lg px-1 text-xs font-normal text-oreo-secondary enabled:cursor-pointer hover:bg-oreo-hover"
-          >
-            <GitBranch className="size-[13px] shrink-0" />
+          <Button variant="ghost" size="sm" className="min-w-0 shrink">
+            <GitBranch className="size-3.25 shrink-0" />
             <span className="truncate">{context.branch}</span>
-          </button>
+          </Button>
         </ActionMenu>
       )}
     </div>

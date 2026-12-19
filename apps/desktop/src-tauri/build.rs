@@ -35,6 +35,8 @@ fn build_macos() {
             "-module-name",
             "SoloVoice",
             "macos/DisplayRefresh.swift",
+            "macos/Theme.generated.swift",
+            "macos/Theme.swift",
             "voice/Voice.swift",
             "voice/VoiceHud.swift",
             "voice/Stream.swift",

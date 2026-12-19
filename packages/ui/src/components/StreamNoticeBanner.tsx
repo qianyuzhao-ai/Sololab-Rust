@@ -1,5 +1,5 @@
 import type { StreamNoticeInfo } from "@sololab/shared-types";
-import { Button } from "../ai-elements/ui/button";
+import { Button } from "../ui/button";
 
 export interface StreamNoticeBannerProps {
   notice: StreamNoticeInfo;
@@ -15,10 +15,10 @@ export function StreamNoticeBanner({
       role={notice.severity === "error" ? "alert" : "status"}
       className={
         notice.severity === "error"
-          ? "text-sm text-destructive"
+          ? "text-body text-status-error"
           : notice.severity === "warning"
-            ? "text-sm text-amber-600 dark:text-amber-400"
-            : "text-xs text-muted-foreground"
+            ? "text-body text-status-warning"
+            : "text-caption text-content-secondary"
       }
     >
       {[notice.title, notice.description].filter(Boolean).join(" · ")}

@@ -1,7 +1,8 @@
 import { matchesKey } from "../../shortcuts";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, Quote, Search, X } from "lucide-react";
-import { Button } from "../../ai-elements/ui/button";
+import { SearchField } from "../../ui/search-field";
+import { ArrowDown, ArrowUp, Quote, X } from "lucide-react";
+import { Button } from "../../ui/button";
 
 export function ReadingTools({
   children,
@@ -89,21 +90,18 @@ export function ReadingTools({
     <div
       ref={root}
       data-message-search-scope=""
-      className="relative flex min-h-0 flex-1 flex-col [&_[data-search-hit]]:rounded-lg [&_[data-search-hit]]:ring-2 [&_[data-search-hit]]:ring-ring"
+      className="relative flex min-h-0 flex-1 flex-col [&_[data-search-hit]]:rounded-card [&_[data-search-hit]]:ring-2 [&_[data-search-hit]]:ring-focus"
     >
       {opened && (
-        <div className="absolute top-2 right-5 z-30 flex max-w-[90%] items-center gap-1 rounded-xl border bg-background p-1.5 shadow-md">
-          <Search className="ml-1 size-4 text-muted-foreground" />
-          <input
+        <div className="absolute top-2 right-5 z-30 flex max-w-9/10 items-center gap-1 rounded-panel border bg-surface-base p-1.5 shadow-panel">
+          <SearchField
+            fieldSize="sm"
+            onValueChange={(next) => { setQuery(next); select(0); }}
             ref={field}
             aria-label="搜索消息"
             placeholder="搜索消息"
-            className="min-w-0 flex-1 bg-transparent px-1 text-sm outline-none"
+            className="min-w-0 flex-1"
             value={query}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              select(0);
-            }}
             onKeyDown={(e) => {
               if (e.nativeEvent.isComposing || !count) return;
               const previous = matchesKey("previous", e);
@@ -113,7 +111,7 @@ export function ReadingTools({
               }
             }}
           />
-          <span className="font-mono text-xs text-muted-foreground">
+          <span className="font-mono text-caption text-content-secondary">
             {count ? (index % count) + 1 : 0}/{count}
           </span>
           <Button
@@ -145,22 +143,22 @@ export function ReadingTools({
         </div>
       )}
       {selection && onQuote && (
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className="fixed z-40 bg-background shadow-md"
-          style={{ left: selection.x, top: selection.y }}
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => {
-            onQuote(selection.text);
-            setSelection(undefined);
-            window.getSelection()?.removeAllRanges();
-          }}
-        >
-          <Quote />
-          引用到输入框
-        </Button>
+        <div className="fixed z-40 shadow-panel" style={{ left: selection.x, top: selection.y }}>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              onQuote(selection.text);
+              setSelection(undefined);
+              window.getSelection()?.removeAllRanges();
+            }}
+          >
+            <Quote />
+            引用到输入框
+          </Button>
+        </div>
       )}
       {children}
     </div>

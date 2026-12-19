@@ -41,7 +41,7 @@ export function buildModelMenu({
         <>
           <span className="truncate">{label}</span>
           {defaultModel === m.modelId && (
-            <span className="ml-auto text-xs text-oreo-tertiary">默认</span>
+            <span className="ml-auto text-caption text-content-tertiary">默认</span>
           )}
           {m.badge && <Badge variant="blue">{m.badge}</Badge>}
         </>
@@ -72,8 +72,8 @@ export function buildModelMenu({
         content: (
           <>
             <span className="shrink-0">{name}</span>
-            <span className="truncate text-oreo-secondary">{detail}</span>
-            {active && <Check className="size-3.5 shrink-0 text-foreground" />}
+            <span className="truncate text-content-secondary">{detail}</span>
+            {active && <Check className="size-3.5 shrink-0 text-content-primary" />}
           </>
         ),
         children: choices.map(({ model, label }) =>

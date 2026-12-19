@@ -96,7 +96,7 @@ export function ConversationStream({
     >
       {navigation && <CodingTurnNav items={navigation} />}
       <ConversationContent
-        scrollClassName="overflow-auto [overflow-anchor:none]"
+        scrollClassName="overflow-auto sl-conversation-scroll"
         className={`${conversationColumn} gap-8 px-0 pt-6 pb-12`}
       >
         {children}
@@ -104,7 +104,7 @@ export function ConversationStream({
       <ConversationShadow watchKey={watchKey ?? navigation?.at(-1)?.id} running={running} />
       <ConversationScrollButton
         aria-label="回到底部"
-        className="bottom-2 size-8 shadow-sm"
+        className="bottom-2 size-8 shadow-control"
       />
     </Conversation>
   );
