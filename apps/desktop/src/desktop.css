@@ -30,12 +30,27 @@ body {
   initial-value: 0;
 }
 
+@property --inspector-closed {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 1;
+}
+
 .sl-workbench {
   --sidebar-closed: 0;
 }
 
 .sl-workbench[data-sidebar-open="false"] {
   --sidebar-closed: 1;
+}
+
+.sl-workarea {
+  --inspector-closed: 1;
+  overflow: hidden;
+}
+
+.sl-workarea[data-inspector-open="true"] {
+  --inspector-closed: 0;
 }
 
 .sl-sidebar-toggle {
@@ -45,6 +60,21 @@ body {
 .sl-sidebar {
   width: var(--sidebar-width);
   margin-left: calc(-1 * var(--sidebar-width) * var(--sidebar-closed));
+}
+
+.sl-inspector {
+  width: var(--inspector-width);
+  margin-right: calc(-1 * var(--inspector-width) * var(--inspector-closed));
+}
+
+.sl-inspector[data-fullscreen="true"] {
+  width: 100%;
+  margin-right: 0;
+}
+
+.sl-inspector[data-open="false"] > .sl-sidebar-resizer {
+  pointer-events: none;
+  visibility: hidden;
 }
 
 .sl-chat-welcome {
@@ -68,6 +98,10 @@ body {
 @media (prefers-reduced-motion: no-preference) {
   .sl-workbench {
     transition: --sidebar-closed var(--transition-duration-pane) var(--ease-pane);
+  }
+
+  .sl-workarea {
+    transition: --inspector-closed var(--transition-duration-pane) var(--ease-pane);
   }
 
   :root.mac-vibrancy {

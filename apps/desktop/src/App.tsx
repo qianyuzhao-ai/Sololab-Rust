@@ -227,6 +227,7 @@ export function App() {
         <div
           hidden={!!settings}
           inert={!!settings}
+          data-inspector-open={wb.inspectorOpen}
           className={
             settings
               ? "sl-workarea hidden min-w-0 flex-1"

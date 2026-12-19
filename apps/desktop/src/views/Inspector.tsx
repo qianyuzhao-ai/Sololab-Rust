@@ -1,4 +1,4 @@
-import { lazy, Suspense, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { lazy, Suspense, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import {
   ChevronDownIcon,
   GitBranchIcon,
@@ -79,17 +79,18 @@ export function Inspector({
   const { width, handle } = usePaneWidth("right", available);
 
   useLayoutEffect(() => {
+    if (!open) setFullscreen(false);
+  }, [open]);
+
+  useLayoutEffect(() => {
     const area = pane.current?.parentElement;
-    if (!open || !area) {
-      setFullscreen(false);
-      return;
-    }
+    if (!area) return;
     const measure = () => setAvailable(area.clientWidth - 380);
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(area);
     return () => observer.disconnect();
-  }, [open]);
+  }, []);
 
   const tabStrip = useRef<HTMLDivElement>(null);
   const [overflow, setOverflow] = useState(false);
@@ -128,11 +129,12 @@ export function Inspector({
   return (
     <aside
       ref={pane}
+      inert={!open}
+      data-open={open}
       data-fullscreen={fullscreen}
-      style={{ width: fullscreen ? "100%" : width }}
+      style={{ "--inspector-width": `${width}px` } as CSSProperties}
       className={cn(
-        open ? "flex" : "hidden",
-        "sl-inspector relative h-full min-w-80 flex-col bg-surface-base",
+        "sl-inspector relative flex h-full shrink-0 flex-col bg-surface-base",
         !fullscreen && "border-l border-line-subtle",
       )}
     >
@@ -245,6 +247,7 @@ export function Inspector({
         .map((tab) => (
           <InspectorContent
             key={tab.id}
+            visible={tab.id === activeTabId}
             active={open && tab.id === activeTabId}
             item={tab}
             {...content}
@@ -259,7 +262,7 @@ export function Inspector({
         <div
           className={cn(
             "min-h-0 flex-1 flex-col",
-            isBrowserActive ? "flex" : "hidden",
+            activeTab?.view === "browser" ? "flex" : "hidden",
           )}
         >
           <BrowserPane
@@ -285,6 +288,7 @@ export function Inspector({
 function InspectorContent({
   projects,
   onProject,
+  visible,
   active,
   activeWorkspaceId,
   canvasSessionId,
@@ -293,7 +297,7 @@ function InspectorContent({
   onInsertIntoChat,
   item,
   onSelectView,
-}: ContentProps & { active: boolean; item: InspectorTab }) {
+}: ContentProps & { visible: boolean; active: boolean; item: InspectorTab }) {
   const { view: tab } = item;
   const [launcherQuery, setLauncherQuery] = useState("");
 
@@ -307,7 +311,7 @@ function InspectorContent({
   };
 
   return (
-    <div className={cn("sl-code-scroll min-h-0 flex-1 flex-col overflow-y-auto", active ? "flex" : "hidden")}>
+    <div className={cn("sl-code-scroll min-h-0 flex-1 flex-col overflow-y-auto", visible ? "flex" : "hidden")}>
       {tab === "launcher" ? (
         <div className="flex flex-1 flex-col gap-7 px-9 pt-28 pb-12">
           <form onSubmit={handleOmniboxSubmit}>
