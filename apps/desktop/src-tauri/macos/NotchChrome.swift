@@ -231,12 +231,72 @@ final class NotchSurfaceView: NSView {
         return NotchMetrics.notchPath(in: inset, ear: earWidth, bottomRadius: max(0, radius - 0.5))
     }
 
-    func reveal(from start: CGPath) {
-        layoutSubtreeIfNeeded()
+    private var transitionID = 0
+    private var contentLayer: CALayer? { subviews.first { $0 !== visual }?.layer }
+
+    private func clearTransition() {
         surfaceMask.removeAnimation(forKey: "reveal")
         rimLayer.removeAnimation(forKey: "reveal")
-        let content = subviews.first { $0 !== visual }?.layer
-        content?.removeAnimation(forKey: "contentFade")
+        contentLayer?.removeAnimation(forKey: "contentFade")
+    }
+
+    func collapse(completion: @escaping () -> Void) {
+        guard let window, window.isVisible,
+              !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            clearTransition()
+            window?.orderOut(nil)
+            completion()
+            return
+        }
+
+        transitionID += 1
+        let id = transitionID
+        window.ignoresMouseEvents = true
+        let width = NotchMetrics.hardwareNotchWidth(for: window.screen) + 2 * earWidth
+        let height = NotchMetrics.topBand(for: window.screen)
+        let target = CGRect(x: bounds.midX - width / 2, y: bounds.maxY - height,
+                            width: width, height: height)
+        let mask = NotchMetrics.notchPath(in: target, ear: earWidth, bottomRadius: 12)
+        let rim = rimPath(in: target, radius: 12)
+
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { [weak self] in
+            guard let self, self.transitionID == id else { return }
+            self.window?.orderOut(nil)
+            self.clearTransition()
+            completion()
+        }
+        for (layer, path) in [(surfaceMask, mask), (rimLayer, rim)] {
+            let close = CABasicAnimation(keyPath: "path")
+            close.fromValue = layer.presentation()?.path ?? layer.path
+            close.toValue = path
+            close.duration = 0.24
+            close.timingFunction = CAMediaTimingFunction(controlPoints: 0.42, 0, 0.18, 1)
+            close.fillMode = .forwards
+            close.isRemovedOnCompletion = false
+            layer.add(close, forKey: "reveal")
+        }
+        if let content = contentLayer {
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = content.presentation()?.opacity ?? content.opacity
+            fade.toValue = 0
+            fade.duration = 0.09
+            fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            fade.fillMode = .forwards
+            fade.isRemovedOnCompletion = false
+            content.add(fade, forKey: "contentFade")
+        }
+        CATransaction.commit()
+    }
+
+    func reveal(from initialPath: CGPath) {
+        layoutSubtreeIfNeeded()
+        transitionID += 1
+        let reversing = window?.ignoresMouseEvents == true && window?.isVisible == true
+        let start = reversing ? surfaceMask.presentation()?.path ?? initialPath : initialPath
+        let opacity = reversing ? contentLayer?.presentation()?.opacity ?? 0 : 0
+        window?.ignoresMouseEvents = false
+        clearTransition()
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
               let finalMask = surfaceMask.path, let finalRim = rimLayer.path else { return }
 
@@ -271,13 +331,13 @@ final class NotchSurfaceView: NSView {
         }
 
         let fade = CABasicAnimation(keyPath: "opacity")
-        fade.fromValue = 0
+        fade.fromValue = opacity
         fade.toValue = 1
-        fade.beginTime = CACurrentMediaTime() + 0.075
+        fade.beginTime = CACurrentMediaTime() + (reversing ? 0 : 0.075)
         fade.fillMode = .backwards
         fade.duration = SoloLabTheme.discloseDuration
         fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
-        content?.add(fade, forKey: "contentFade")
+        contentLayer?.add(fade, forKey: "contentFade")
     }
 
     private static func spring(_ t: Double, frequency: Double, damping: Double) -> CGFloat {
@@ -368,12 +428,17 @@ final class NotchPeekController {
     }
 
     func setUsageVisible(_ visible: Bool) {
-        if visible, !usageVisible, let surface = usageSurface, let frame = surface.window?.frame, let peekView {
+        guard usageVisible != visible else { return }
+        usageVisible = visible
+        if !visible, let surface = usageSurface {
+            surface.collapse { [weak self] in self?.updateVisibility() }
+            return
+        }
+        if let surface = usageSurface, let frame = surface.window?.frame, let peekView {
             // Rust sets the unpadded, screen-clamped frame before each open.
             surface.place(in: frame)
             surface.reveal(from: peekView.currentPath(in: surface.bounds))
         }
-        usageVisible = visible
         updateVisibility()
     }
 

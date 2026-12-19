@@ -39,8 +39,7 @@ objc2::define_class!(
         // Escape can reach AppKit before the web view has a first responder.
         #[unsafe(method(cancelOperation:))]
         fn cancel_operation(&self, _sender: Option<&objc2::runtime::AnyObject>) {
-            self.orderOut(None);
-            unsafe { sololab_notch_set_usage_visible(false) };
+            hide();
         }
 
         #[unsafe(method(resignKeyWindow))]
@@ -48,8 +47,7 @@ objc2::define_class!(
             // SAFETY: forward the NSWindow override before dismissing.
             unsafe { let _: () = msg_send![super(self), resignKeyWindow]; }
             if self.isVisible() {
-                self.orderOut(None);
-                unsafe { sololab_notch_set_usage_visible(false) };
+                hide();
             }
         }
     }
@@ -93,13 +91,7 @@ fn make_panel(mtm: MainThreadMarker, frame: NSRect) -> Retained<UsagePanel> {
 }
 
 pub fn hide() {
-    PANEL.with_borrow(|panel| {
-        if let Some(panel) = panel {
-            if panel.isVisible() {
-                panel.orderOut(None);
-            }
-        }
-    });
+    // Swift orders the panel out after its silhouette has closed.
     unsafe { sololab_notch_set_usage_visible(false) };
 }
 
@@ -203,9 +195,10 @@ fn show_in_notch(
     let native = PANEL
         .with_borrow(Clone::clone)
         .ok_or_else(|| std::io::Error::other("Missing usage panel"))?;
-    if native.isVisible() {
-        native.orderOut(None);
-        unsafe { sololab_notch_set_usage_visible(false) };
+    // A closing panel is still on screen, but no longer accepts clicks.
+    // A second toggle should reverse that animation.
+    if native.isVisible() && !native.ignoresMouseEvents() {
+        hide();
         return Ok(false);
     }
     let mtm = MainThreadMarker::new().expect("Usage notch runs on the main thread");

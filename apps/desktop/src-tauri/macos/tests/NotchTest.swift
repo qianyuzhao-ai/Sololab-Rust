@@ -69,6 +69,29 @@ import AppKit
         panel.setFrame(NotchMetrics.anchoredFrame(size: size, on: screen), display: false)
         sololabNotchSetUsageVisible(true)
         precondition(panel.convertToScreen(content.frame) == NotchMetrics.anchoredFrame(size: size, on: screen))
-        print("Notch position and reveal passed")
+        panel.orderFrontRegardless()
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.5))
+        sololabNotchSetUsageVisible(false)
+        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            precondition(panel.isVisible && panel.ignoresMouseEvents)
+            let close = mask.animation(forKey: "reveal") as! CABasicAnimation
+            let target = (close.toValue as! CGPath).boundingBoxOfPath
+            precondition(target.maxY == surface.bounds.maxY && target.height == NotchMetrics.topBand(for: panel.screen))
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.12))
+            let partial = mask.presentation()!.path!.boundingBoxOfPath
+            precondition(partial.height < end.height && partial.height > target.height)
+            // A new toggle reverses the animation before the old completion runs.
+            panel.setFrame(NotchMetrics.anchoredFrame(size: size, on: screen), display: false)
+            sololabNotchSetUsageVisible(true)
+            let reopened = mask.animation(forKey: "reveal") as! CAKeyframeAnimation
+            let first = (reopened.values as! [CGPath])[0].boundingBoxOfPath
+            precondition(abs(first.height - partial.height) < 10)
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.35))
+            precondition(panel.isVisible && !panel.ignoresMouseEvents)
+            sololabNotchSetUsageVisible(false)
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.4))
+        }
+        precondition(!panel.isVisible && peek.isVisible)
+        print("Notch position, reveal, reversal and collapse passed")
     }
 }

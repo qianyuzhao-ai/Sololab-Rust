@@ -581,13 +581,15 @@ final class VoiceHud {
     }
 
     func hide() {
+        guard isVisible else { return }
         hideWork?.cancel()
         stopClock()
         state = .hidden
-        transcript.string = ""
-        orb.stopAnimating()
-        panel.orderOut(nil)
-        NotchPeekController.shared.setVoiceVisible(false)
+        surface.collapse { [weak self] in
+            self?.transcript.string = ""
+            self?.orb.stopAnimating()
+            NotchPeekController.shared.setVoiceVisible(false)
+        }
     }
 
     private func stopClock() {

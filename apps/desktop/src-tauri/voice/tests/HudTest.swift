@@ -89,7 +89,13 @@ func sololabHideUsagePanelStub() {}
         precondition(board.string(forType: .string) == text)
         button("退出").performClick(nil)
         precondition(!hud.isVisible && cancels == 0)
+        if !reduced {
+            precondition(panel.isVisible && panel.ignoresMouseEvents && body.string == text)
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+        }
         hud.show(.recording(text: "", toggleHint: "⇧ ⌘ Space", cancelHint: ""))
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.35))
+        precondition(panel.isVisible && !panel.ignoresMouseEvents && body.string.contains("⇧ ⌘ Space"))
         precondition(button("退出").attributedTitle.string == "退出")
         button("退出").performClick(nil)
         precondition(cancels == 1 && stops == 1)
@@ -102,6 +108,8 @@ func sololabHideUsagePanelStub() {}
         precondition(button("结束录制").frame.maxX < button("退出").frame.minX)
         precondition(button("退出").frame.maxX == scroll.frame.maxX)
         hud.hide()
-        print("Voice HUD actions and transcript passed")
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.4))
+        precondition(!panel.isVisible && body.string.isEmpty)
+        print("Voice HUD actions, transcript and collapse passed")
     }
 }
