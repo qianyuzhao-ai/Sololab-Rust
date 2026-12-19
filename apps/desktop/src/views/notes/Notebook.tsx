@@ -135,7 +135,7 @@ export default function Notebook({ store, space, onCapture, onExpand, onWorkbenc
               </article> :
               <div className="note-home">
                 <NotebookPen aria-hidden="true" />
-                <h1>{recent.length ? "最近打开" : "开始写笔记"}</h1>
+                <h1>{recent.length ? "最近编辑" : "开始写笔记"}</h1>
                 <div className="flex flex-wrap justify-center gap-2">
                   <Button onClick={() => panel("new")}><Plus />新建页面</Button>
                   <Button variant="outline" onClick={today}><CalendarDays />打开今日笔记</Button>

@@ -1,13 +1,14 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
-import type { MemoryMode, NoteDocument, NoteVersion } from "@sololab/shared-types";
+import type { NoteDocument, NoteVersion } from "@sololab/shared-types";
 import {
   Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
-  Input, NativeSelect, SegmentedControl,
+  Input, NativeSelect,
 } from "@sololab/ui";
 import type { Panel } from "./controls";
 import { isTauriRuntime } from "../../bridge/tauriBridge";
 import { pageName, previewText, type PageTree } from "./model";
 import type { NotesStore } from "./store";
+import { memoryModeHelp, MemoryModePicker, MemorySuggestions } from "./MemoryControls";
 
 interface Props {
   store: NotesStore;
@@ -75,16 +76,6 @@ export function Panels({ store, tree, page, kind, parentId, close }: Props) {
     return store.flush();
   }
 
-  async function configure(mode: MemoryMode) {
-    await store.call({ kind: "setMemoryMode", mode });
-    await store.refresh();
-  }
-  async function review(id: string, accept: boolean) {
-    await store.flush();
-    await store.call({ kind: "reviewMemory", id, accept });
-    await store.externalChange();
-  }
-
   const disabled = busy || (kind === "new" && !value.trim()) ||
     (kind === "move" && destination === (page?.parentId ?? "")) ||
     (kind === "history" && (!selected || selected.revision === page?.revision));
@@ -130,29 +121,19 @@ export function Panels({ store, tree, page, kind, parentId, close }: Props) {
           </div>}
         </>}
         {kind === "memory" && <>
-          <SegmentedControl label="记忆写入模式" value={index.memoryMode}
-            options={[["manual","手动"],["review","半自动"],["auto","自动"]]}
-            onValueChange={mode => void perform(() => configure(mode), false)} />
-          <p className="text-ui text-content-secondary">
-            {{ manual: "由你亲自记录，Agent 可以查阅记忆。", review: "Agent 提出建议，由你确认后写入。", auto: "允许 Agent 直接写入，之后可以从版本历史恢复。" }[index.memoryMode]}
-          </p>
-          {!!index.suggestions.length && <div className="grid max-h-64 gap-3 overflow-y-auto">
-            {index.suggestions.map(s => <section key={s.id} className="grid gap-2 border-t border-line-subtle pt-3">
-              <strong className="text-ui">{s.title}</strong>
-              <p className="text-body whitespace-pre-wrap">{s.text}</p>
-              <div className="flex justify-end gap-2">
-                <Button variant="ghost" size="sm" disabled={busy} onClick={() => void perform(() => review(s.id, false), false)}>忽略</Button>
-                <Button size="sm" disabled={busy} onClick={() => void perform(() => review(s.id, true), false)}>接受建议</Button>
-              </div>
-            </section>)}
+          <MemoryModePicker value={index.memoryMode} busy={busy}
+            onChange={mode => void perform(() => store.setMemoryMode(mode), false)} />
+          <p className="text-ui text-content-secondary">{memoryModeHelp[index.memoryMode]}</p>
+          {!!index.suggestions.length && <div className="max-h-64 divide-y divide-line-subtle overflow-y-auto border-t border-line-subtle">
+            <MemorySuggestions items={index.suggestions} busy={busy}
+              onReview={(id, accept) => void perform(() => store.reviewMemory(id, accept), false)} />
           </div>}
         </>}
         {error && <p role="alert" className="text-ui text-status-error">{error}</p>}
         <DialogFooter>
           <Button variant="ghost" disabled={busy} onClick={close}>{kind === "memory" || file ? "完成" : "取消"}</Button>
           {kind === "backup" && !file && <Button disabled={busy} onClick={() => void perform(async () => {
-            await store.flush();
-            setFile(await store.call({ kind: "backup" }));
+            setFile(await store.backup());
           }, false)}>创建备份</Button>}
           {kind === "conflict" && <>
             <Button disabled={busy} variant="destructive" onClick={() => void perform(store.reload)}>放弃草稿并读取最新版本</Button>

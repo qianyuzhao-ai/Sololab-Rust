@@ -1,4 +1,4 @@
-import type { NoteDocument, NotePage, NoteReference, NotesIndex, NoteTask } from "@sololab/shared-types";
+import type { MemoryMode, NoteDocument, NotePage, NotePreference, NoteReference, NotesIndex, NoteTask } from "@sololab/shared-types";
 import { localDay, mergeDocument } from "./model";
 
 type Call = typeof import("../../bridge/notes").notesRequest;
@@ -190,6 +190,8 @@ export class NotesStore {
     if (this.state.location || this.state.busy) return;
     return this.action(async () => {
       const index = await this.ensureIndex();
+      if (index.startPage === "home") return this.show(undefined, { id: "home" });
+      if (index.startPage === "today") return this.showToday();
       const last = localStorage.getItem(key);
       const selected = index.pages.find(p => p.id === last) ?? index.pages.find(p => p.id !== "memory");
       if (selected) await this.show(await this.call({ kind: "read", id: selected.id }));
@@ -217,12 +219,36 @@ export class NotesStore {
     await this.show(created, { id: created.id, focus: true });
   });
 
-  today = () => this.action(async () => {
+  private async showToday() {
     const day = localDay();
     const doc = await this.call({ kind: "daily", day, requestId: requestId() });
     await this.refresh();
     if (doc.id !== this.base?.id) await this.show(doc);
-  });
+  }
+
+  today = () => this.action(() => this.showToday());
+
+  async setPreference(preference: NotePreference) {
+    await this.call({ kind: "setPreference", ...preference });
+    await this.refresh();
+  }
+
+  async setMemoryMode(mode: MemoryMode) {
+    await this.call({ kind: "setMemoryMode", mode });
+    await this.refresh();
+  }
+
+  async reviewMemory(id: string, accept: boolean) {
+    if (accept) await this.flush();
+    await this.call({ kind: "reviewMemory", id, accept });
+    await this.externalChange();
+  }
+
+  async backup() {
+    await this.flush();
+    if (this.pending) throw Error("请等待笔记保存后再备份。");
+    return this.call({ kind: "backup" });
+  }
 
   capture = (day: string, capture: string, token: string) => this.action(async () => {
     const doc = await this.call({ kind: "daily", day, capture, requestId: token });

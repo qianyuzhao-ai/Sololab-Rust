@@ -124,8 +124,11 @@ export function PageEditor(props: Props) {
   const [canUndo, setUndo] = useState(false);
   const [canRedo, setRedo] = useState(false);
   const children = tree.childrenOf(page.id);
-  const linked = store.index()?.links.filter(l => l.targetId === page.id && l.pageId !== page.id)
-    .flatMap(l => tree.byId.get(l.pageId) ?? []) ?? [];
+  const index = store.index();
+  const linked = index?.showBacklinks
+    ? index.links.filter(l => l.targetId === page.id && l.pageId !== page.id)
+      .flatMap(l => tree.byId.get(l.pageId) ?? [])
+    : [];
   const addChild = () => panel("new", page.id);
   const protectedPage = page.id === "journal" || page.id === "memory" || !!page.day;
 

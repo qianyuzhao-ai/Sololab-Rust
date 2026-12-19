@@ -50,8 +50,15 @@ export interface NoteVersion {
 }
 
 export type MemoryMode = "manual" | "review" | "auto";
+export type NotePreferences = {
+  startPage: "last" | "home" | "today";
+  showBacklinks: boolean;
+};
+export type NotePreference = {
+  [K in keyof NotePreferences]: { key: K; value: NotePreferences[K] };
+}[keyof NotePreferences];
 
-export interface NotesIndex {
+export interface NotesIndex extends NotePreferences {
   pages: NotePage[];
   links: { pageId: string; targetId: string }[];
   tasks: NoteTask[];
@@ -83,6 +90,7 @@ export interface NoteOperations {
   version: [{ id: string; revision: number }, NoteDocument];
   revert: [CurrentPage & { targetRevision: number }, NoteDocument];
   backup: [unknown, string];
+  setPreference: [NotePreference, null];
   setMemoryMode: [{ mode: MemoryMode }, null];
   reviewMemory: [{ id: string; accept: boolean }, null];
 }

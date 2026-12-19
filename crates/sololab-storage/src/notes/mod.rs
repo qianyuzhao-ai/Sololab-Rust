@@ -11,7 +11,8 @@ use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior, MAIN_
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use sololab_protocol::notes::{
-    MemoryMode, NoteBlock, NoteDocument, NotePage, NoteReference, NoteRequest,
+    MemoryMode, NoteBlock, NoteDocument, NotePage, NotePreference, NoteReference, NoteRequest,
+    NoteStartPage,
 };
 use std::{
     collections::HashMap,
@@ -230,13 +231,11 @@ impl Notes {
                 doc.blocks = source.blocks;
                 json!(write(&tx, doc, "restore")?)
             }
-            SetMemoryMode { mode } => {
-                tx.execute(
-                    "INSERT OR REPLACE INTO preferences(key,value) VALUES ('memoryMode',?)",
-                    [serde_json::to_string(&mode)?],
-                )?;
-                Value::Null
-            }
+            SetMemoryMode { mode } => set_preference(&tx, "memoryMode", mode)?,
+            SetPreference { preference } => match preference {
+                NotePreference::StartPage(page) => set_preference(&tx, "startPage", page)?,
+                NotePreference::ShowBacklinks(show) => set_preference(&tx, "showBacklinks", show)?,
+            },
             ReviewMemory { id, accept } => {
                 if accept {
                     let (raw, author): (String, String) = tx.query_row(
@@ -433,18 +432,28 @@ fn titles(pages: &[NotePage]) -> HashMap<String, String> {
         .collect()
 }
 
-fn memory_mode(tx: &Connection) -> Result<MemoryMode> {
-    let mode = tx
-        .query_row(
-            "SELECT value FROM preferences WHERE key='memoryMode'",
-            [],
-            |r| r.get::<_, String>(0),
-        )
+fn set_preference(tx: &Connection, key: &str, value: impl serde::Serialize) -> Result<Value> {
+    tx.execute(
+        "INSERT OR REPLACE INTO preferences(key,value) VALUES (?,?)",
+        params![key, serde_json::to_string(&value)?],
+    )?;
+    Ok(Value::Null)
+}
+
+fn preference<T: serde::de::DeserializeOwned>(tx: &Connection, key: &str, default: T) -> Result<T> {
+    let value = tx
+        .query_row("SELECT value FROM preferences WHERE key=?", [key], |r| {
+            r.get::<_, String>(0)
+        })
         .optional()?;
-    Ok(match mode {
+    Ok(match value {
         Some(raw) => serde_json::from_str(&raw)?,
-        None => MemoryMode::Review,
+        None => default,
     })
+}
+
+fn memory_mode(tx: &Connection) -> Result<MemoryMode> {
+    preference(tx, "memoryMode", MemoryMode::Review)
 }
 
 fn index(tx: &Connection) -> Result<Value> {
@@ -461,6 +470,8 @@ fn index(tx: &Connection) -> Result<Value> {
         .collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(
         json!({"pages":pages(tx,false)?,"trash":pages(tx,true)?,"links":links,"tasks":tasks,
+        "startPage":preference(tx, "startPage", NoteStartPage::Last)?,
+        "showBacklinks":preference(tx, "showBacklinks", true)?,
         "memoryMode":memory_mode(tx)?,"suggestions":suggestions}),
     )
 }

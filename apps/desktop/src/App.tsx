@@ -308,6 +308,11 @@ export function App() {
           <SettingsContent
             tab={settings}
             onSelectTab={openSettings}
+            notes={notes.store}
+            onOpenNotebook={() => {
+              setSettings(null);
+              notes.setSpace(true);
+            }}
             navTick={settingsNavTick}
             archive={{
               sessions: wb.archivedSessions,

@@ -34,6 +34,41 @@ fn save(db: &mut Notes, doc: &NoteDocument) -> Result<NoteDocument> {
 }
 
 #[test]
+fn note_preferences_round_trip_individually_across_restarts() -> Result<()> {
+    let dir = Temp::new();
+    let mut db = dir.open();
+    let initial = db.execute(Index)?;
+    assert_eq!(initial["startPage"], "last");
+    assert_eq!(initial["showBacklinks"], true);
+    for (key, value) in [
+        ("startPage", json!("today")),
+        ("showBacklinks", json!(false)),
+    ] {
+        let message = json!({"kind":"setPreference", "key":key, "value":value});
+        let request: NoteRequest = serde_json::from_value(message.clone())?;
+        assert_eq!(serde_json::to_value(&request)?, message);
+        db.execute(request)?;
+    }
+    for (key, value) in [
+        ("showBacklinks", "true"),
+        ("startPage", "trash"),
+        ("memoryMode", "auto"),
+    ] {
+        assert!(serde_json::from_value::<NoteRequest>(
+            json!({"kind":"setPreference","key":key,"value":value})
+        )
+        .is_err());
+    }
+    drop(db);
+    let saved = dir.open().execute(Index)?;
+    assert_eq!(saved["startPage"], "today");
+    assert_eq!(saved["showBacklinks"], false);
+    assert_eq!(saved["memoryMode"], "review");
+    assert_eq!(saved["pages"], initial["pages"]);
+    Ok(())
+}
+
+#[test]
 fn nested_blocks_links_and_tasks_survive_restart_and_a_checked_online_backup() -> Result<()> {
     let root = Temp::new();
     let mut db = root.open();

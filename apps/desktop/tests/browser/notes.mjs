@@ -376,4 +376,75 @@ export function notesTests({ open, workspace, checkAccessibility, engine }) {
     await page.waitForFunction(() => window.prompts.length === 3);
     assert.equal(await page.evaluate(() => window.prompts[2].notes ?? null),null);
   });
+
+  test("note and memory settings retain focus, persist, and share the notebook controls", async t => {
+    const page = await open(t, "/");
+    const { button, label, full, menu, press } = controls(page);
+    const radio = name => page.getByRole("radio", { name, exact: true });
+    const selected = name => radio(name).and(page.locator(":checked")).waitFor();
+    const nav = page.getByRole("navigation", { name: "设置导航" });
+    const settings = async () => {
+      await button("设置").click();
+      await button("笔记", nav).click();
+      await label("显示反向链接").waitFor({ timeout: 60_000 });
+    };
+    const readIndex = () => page.evaluate(async () => {
+      const { notesRequest } = await import("/src/bridge/notes.ts");
+      return notesRequest({ kind: "index" });
+    });
+    const current = await readIndex();
+    try {
+      await settings();
+      await checkAccessibility(page);
+      await radio("上次的页面").focus();
+      for (const name of ["首页", "今日笔记"]) {
+        await press("ArrowRight");
+        await selected(name);
+        assert.ok(await radio(name).evaluate(el => el === document.activeElement));
+      }
+      const backlinks = label("显示反向链接");
+      await backlinks.focus();
+      await press("Space");
+      await backlinks.and(page.locator('[aria-busy="false"]:not(:checked)')).waitFor();
+      assert.ok(await backlinks.evaluate(el => el === document.activeElement));
+      assert.equal((await readIndex()).pages.length, current.pages.length);
+      await button("创建备份").click();
+      await page.getByText(/备份已校验.*sqlite3/).waitFor();
+      await button("修改快捷键").click();
+      await label("搜索快捷键").fill("快速捕获");
+      await page.getByText("快速捕获到今日笔记", { exact: true }).waitFor();
+      await label("搜索设置").fill("半自动");
+      await press("Enter");
+      await selected("半自动");
+      await checkAccessibility(page);
+      await radio("半自动").focus();
+      await press("ArrowRight");
+      await selected("自动");
+      await button("打开记忆页").click();
+      await page.waitForFunction(() => document.querySelector("h1 input")?.value === "Agent 记忆");
+      await menu("管理 Agent 记忆");
+      await selected("自动");
+      await radio("自动").focus();
+      await press("ArrowLeft");
+      await selected("半自动");
+      await button("完成").click();
+      await page.reload();
+      await settings();
+      await selected("今日笔记");
+      assert.equal(await backlinks.isChecked(), false);
+      await button("记忆", nav).click();
+      await selected("半自动");
+      await button("返回应用").click();
+      await full();
+      await page.waitForFunction(() => /年 .*月 .*日/.test(document.querySelector("h1 input")?.value ?? ""));
+    } finally {
+      // Both browser engines share a temporary Rust process.
+      await page.evaluate(async ({ startPage, showBacklinks, memoryMode }) => {
+        const { notesRequest } = await import("/src/bridge/notes.ts");
+        await notesRequest({ kind: "setPreference", key: "startPage", value: startPage });
+        await notesRequest({ kind: "setPreference", key: "showBacklinks", value: showBacklinks });
+        await notesRequest({ kind: "setMemoryMode", mode: memoryMode });
+      }, current);
+    }
+  });
 }

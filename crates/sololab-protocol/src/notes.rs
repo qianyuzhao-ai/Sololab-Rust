@@ -55,6 +55,22 @@ pub enum MemoryMode {
     Auto,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum NoteStartPage {
+    Last,
+    Home,
+    Today,
+}
+
+/// Update a single preference so an older view cannot overwrite unrelated changes.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(tag = "key", content = "value", rename_all = "camelCase")]
+pub enum NotePreference {
+    StartPage(NoteStartPage),
+    ShowBacklinks(bool),
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(
     tag = "kind",
@@ -126,6 +142,10 @@ pub enum NoteRequest {
         request_id: String,
     },
     Backup,
+    SetPreference {
+        #[serde(flatten)]
+        preference: NotePreference,
+    },
     SetMemoryMode {
         mode: MemoryMode,
     },

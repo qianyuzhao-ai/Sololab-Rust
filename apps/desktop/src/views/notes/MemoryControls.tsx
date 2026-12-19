@@ -1,0 +1,40 @@
+import type { MemoryMode, NotesIndex } from "@sololab/shared-types";
+import { Button, SegmentedControl } from "@sololab/ui";
+
+const memoryModes = [
+  ["manual", "手动"],
+  ["review", "半自动"],
+  ["auto", "自动"],
+] as const;
+
+export const memoryModeHelp: Record<MemoryMode, string> = {
+  manual: "由你亲自记录，Agent 可以查阅记忆。",
+  review: "Agent 提出建议，由你确认后写入。",
+  auto: "允许 Agent 直接写入，之后可以从版本历史恢复。",
+};
+
+export function MemoryModePicker({ value, onChange, busy }: {
+  value: MemoryMode;
+  onChange: (mode: MemoryMode) => void;
+  busy: boolean;
+}) {
+  return <SegmentedControl label="记忆写入模式" options={memoryModes} value={value}
+    aria-busy={busy} onValueChange={onChange} />;
+}
+
+export function MemorySuggestions({ items, onReview, busy }: {
+  items: NotesIndex["suggestions"];
+  onReview: (id: string, accept: boolean) => void;
+  busy: boolean;
+}) {
+  return items.map(s => (
+    <section key={s.id} className="grid min-w-0 gap-2 py-3 wrap-anywhere">
+      <h3 className="text-ui font-medium">{s.title}</h3>
+      <p className="select-text text-body whitespace-pre-wrap">{s.text}</p>
+      <div className="flex justify-end gap-2">
+        <Button variant="ghost" size="sm" disabled={busy} onClick={() => onReview(s.id, false)}>忽略</Button>
+        <Button size="sm" disabled={busy} onClick={() => onReview(s.id, true)}>接受建议</Button>
+      </div>
+    </section>
+  ));
+}

@@ -2,11 +2,13 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import {
   Archive,
   ArrowLeft,
+  Brain,
   ChartNoAxesColumn,
   ChevronDown,
   Keyboard,
   MessageSquare,
   Mic,
+  NotebookPen,
   Plus,
   RefreshCw,
   Scissors,
@@ -53,10 +55,14 @@ import { ScreenshotSettings } from "./ScreenshotSettings";
 import { UsageSettings } from "./usage/UsageSettings";
 import { AppearanceSettings, appearanceCopy } from "./AppearanceSettings";
 import { VoiceSettings } from "./VoiceSettings";
+import { NotebookSettings } from "./notes/NotebookSettings";
+import type { NotesStore } from "./notes/store";
 
 export type SettingsTab =
   | "appearance"
   | "chat"
+  | "notes"
+  | "memory"
   | "health"
   | "archive"
   | "usage"
@@ -82,6 +88,22 @@ function getSettingsNav(agents: AgentHealthStatus[]) {
       icon: MessageSquare,
       keywords:
         "对话 回复 回车 排队 队列 打断 引导 插话 发送 Enter Command 快捷键",
+    },
+    {
+      id: "notes",
+      group: "个人偏好",
+      label: "笔记",
+      description: "所有项目和会话共用本机的笔记库。",
+      icon: NotebookPen,
+      keywords: "笔记库 首页 启动页 最近 每日笔记 今日笔记 反向链接 双向链接 快速捕获 备份 SQLite",
+    },
+    {
+      id: "memory",
+      group: "个人偏好",
+      label: "记忆",
+      description: "管理 Agent 跨会话使用的偏好和约定。",
+      icon: Brain,
+      keywords: "Agent 记忆 写入模式 手动 半自动 自动 建议 审核 长期记忆",
     },
     {
       id: "shortcuts",
@@ -229,6 +251,8 @@ export function SettingsSidebar({
 export interface SettingsContentProps {
   tab: SettingsTab;
   onSelectTab: (tab: SettingsTab) => void;
+  notes: NotesStore;
+  onOpenNotebook: () => void;
   navTick: number;
   archive: ArchivedSessionsProps;
   menuStyle: MenuStyle;
@@ -246,6 +270,8 @@ export interface SettingsContentProps {
 export function SettingsContent({
   tab,
   onSelectTab,
+  notes,
+  onOpenNotebook,
   navTick,
   archive,
   menuStyle,
@@ -362,6 +388,15 @@ export function SettingsContent({
 
             {tab === "shortcuts" ? (
               <ShortcutSettings runningSubmitMode={runningSubmitMode} />
+            ) : tab === "notes" || tab === "memory" ? (
+              <NotebookSettings
+                key={tab}
+                section={tab}
+                store={notes}
+                onOpenNotebook={onOpenNotebook}
+                captureKeys={formatKeys(binding("captureNote", shortcutKeys))}
+                onOpenShortcuts={() => onSelectTab("shortcuts")}
+              />
             ) : tab === "chat" ? (
               <div className="space-y-4">
                 <SettingsGroup>
