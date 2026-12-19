@@ -213,9 +213,13 @@ final class VoiceOrbView: NSView {
         CATransaction.commit()
     }
 
-    private func updateGlyphPath(size s: CGFloat) {
-        guard s > 0 else { return }
-        glyphLayer.frame = sphereLayer.bounds
+    private func updateGlyphPath(size: CGFloat) {
+        guard size > 0 else { return }
+        // Keep the glass visible around the status glyph.
+        let s = size * 0.52
+        let inset = (size - s) / 2
+        glyphLayer.frame = CGRect(x: inset, y: inset, width: s, height: s)
+        glyphLayer.cornerRadius = s / 2
         let p = CGMutablePath()
         if mood == .error {
             glyphLayer.lineWidth = max(2.0, s * 0.082)
@@ -336,6 +340,13 @@ final class VoiceOrbView: NSView {
 
 private final class VoiceButton: NSButton {
     private let primary: Bool
+    private var hovered = false { didSet { needsDisplay = true } }
+    private var actionLabel = NSAttributedString(string: "")
+    private var hint = NSAttributedString(string: "")
+
+    var preferredWidth: CGFloat {
+        ceil(actionLabel.size().width) + 24 + (hint.length == 0 ? 0 : ceil(hint.size().width) + 18)
+    }
 
     init(primary: Bool) {
         self.primary = primary
@@ -343,55 +354,75 @@ private final class VoiceButton: NSButton {
         isBordered = false
         setButtonType(.momentaryChange)
         refusesFirstResponder = true
+        addTrackingArea(NSTrackingArea(rect: .zero,
+            options: [.activeAlways, .inVisibleRect, .mouseEnteredAndExited],
+            owner: self, userInfo: nil))
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
+    override func mouseEntered(with event: NSEvent) { hovered = true }
+    override func mouseExited(with event: NSEvent) { hovered = false }
+
     func configure(_ label: String, shortcut: String = "") {
-        title = label
-        let color = primary ? SoloLabTheme.dark.onAction : SoloLabTheme.dark.textPrimary
-        let text = NSMutableAttributedString(string: label, attributes: [
-            .font: NSFont.systemFont(ofSize: SoloLabTheme.fontUI, weight: .semibold),
+        let theme = SoloLabTheme.dark
+        let color = primary ? theme.onAction : theme.textPrimary
+        actionLabel = NSAttributedString(string: label, attributes: [
+            .font: NSFont.systemFont(ofSize: SoloLabTheme.fontUI, weight: .medium),
             .foregroundColor: color
         ])
+        hint = NSAttributedString(string: shortcut, attributes: [
+            .font: NSFont.systemFont(ofSize: SoloLabTheme.fontMeta, weight: .medium),
+            .foregroundColor: color.withAlphaComponent(0.82)
+        ])
+        let text = NSMutableAttributedString(attributedString: actionLabel)
         if !shortcut.isEmpty {
-            text.append(NSAttributedString(string: "  " + shortcut, attributes: [
-                .font: NSFont.systemFont(ofSize: SoloLabTheme.fontMeta, weight: .medium),
-                .foregroundColor: color.withAlphaComponent(0.75)
-            ]))
+            text.append(NSAttributedString(string: " "))
+            text.append(hint)
         }
         attributedTitle = text
         setAccessibilityLabel(shortcut.isEmpty ? label : "\(label)，\(shortcut)")
+        needsDisplay = true
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 16, yRadius: 16)
-        let color = primary ? SoloLabTheme.dark.action : NSColor.white
-        let opacity: CGFloat = primary ? (isHighlighted ? 0.72 : 0.97) : (isHighlighted ? 0.24 : 0.13)
-        NSGradient(starting: color.withAlphaComponent(opacity),
-                   ending: color.withAlphaComponent(opacity * 0.68))?.draw(in: shape, angle: 90)
-        NSColor.white.withAlphaComponent(primary ? 0.46 : 0.20).setStroke()
-        shape.lineWidth = 0.75
-        shape.stroke()
-        let label = attributedTitle
-        let size = label.size()
-        let scale = min(1, (bounds.width - 12) / max(size.width, 1))
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current?.cgContext.translateBy(x: bounds.midX, y: bounds.midY)
-        NSGraphicsContext.current?.cgContext.scaleBy(x: scale, y: scale)
-        label.draw(at: NSPoint(x: round(-size.width / 2), y: round(-size.height / 2)))
-        NSGraphicsContext.restoreGraphicsState()
+        let theme = SoloLabTheme.dark
+        let radius = SoloLabTheme.radiusControl
+        let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 0, dy: 2),
+                                 xRadius: radius, yRadius: radius)
+        let fill = primary
+            ? theme.action.withAlphaComponent(isHighlighted ? 0.76 : hovered ? 1 : 0.94)
+            : (isHighlighted ? theme.borderDefault : hovered ? theme.bgPress : theme.bgSubtle)
+        fill.setFill()
+        shape.fill()
+
+        // Keep the action legible even when a custom shortcut is too long.
+        let labelSize = actionLabel.size()
+        let hintSize = hint.size()
+        let showHint = hint.length > 0 && labelSize.width + hintSize.width + 32 <= bounds.width
+        let width = labelSize.width + (showHint ? hintSize.width + 18 : 0)
+        let x = round(bounds.midX - width / 2)
+        actionLabel.draw(at: NSPoint(x: x, y: round(bounds.midY - labelSize.height / 2)))
+        if showHint {
+            let key = NSRect(x: x + ceil(labelSize.width) + 8, y: bounds.midY - 9,
+                             width: ceil(hintSize.width) + 10, height: 18)
+            (primary ? theme.onAction : theme.textPrimary).withAlphaComponent(0.09).setFill()
+            NSBezierPath(roundedRect: key, xRadius: radius / 2, yRadius: radius / 2).fill()
+            hint.draw(at: NSPoint(x: key.minX + 5, y: round(key.midY - hintSize.height / 2)))
+        }
     }
 }
 
 final class VoiceHud {
+    private static let bodyHeight: CGFloat = 160
     private let panel: NSPanel
     private let surface: NotchSurfaceView
     private let content = NSView()
     private let orb = VoiceOrbView(frame: .zero)
     private let heading = NSTextField(labelWithString: "")
+    private let recordingDot = NSView()
     private let timerLabel = NSTextField(labelWithString: "00:00")
     private let scroll = NSScrollView()
     private let transcript = NSTextView()
@@ -412,7 +443,7 @@ final class VoiceHud {
         self.pasteboard = pasteboard
         self.onStop = onStop
         self.onCancel = onCancel
-        let initial = NSRect(x: 0, y: 0, width: 460, height: 206)
+        let initial = NSRect(x: 0, y: 0, width: 460, height: NotchMetrics.defaultTopBand + Self.bodyHeight)
         panel = NSPanel(contentRect: initial, styleMask: [.borderless, .nonactivatingPanel],
                         backing: .buffered, defer: false)
         panel.level = NotchMetrics.windowLevel()
@@ -437,6 +468,11 @@ final class VoiceHud {
         timerLabel.alignment = .right
         content.addSubview(heading)
         content.addSubview(timerLabel)
+        recordingDot.wantsLayer = true
+        recordingDot.layer?.cornerRadius = 3
+        recordingDot.layer?.backgroundColor = SoloLabTheme.dark.statusError.cgColor
+        recordingDot.setAccessibilityElement(false)
+        content.addSubview(recordingDot)
 
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
@@ -510,7 +546,7 @@ final class VoiceHud {
         let band = NotchMetrics.topBand(for: screen)
         // Reserve space for custom shortcuts without moving either action
         // as partial transcripts arrive.
-        let size = NSSize(width: 460, height: band + 174)
+        let size = NSSize(width: 460, height: band + Self.bodyHeight)
         let frame = NotchMetrics.anchoredFrame(size: size, on: screen)
         surface.place(in: frame)
         if opening { surface.updateMaterial() }
@@ -584,6 +620,7 @@ final class VoiceHud {
             stopClock()
         }
         timerLabel.isHidden = recordingStart == nil
+        recordingDot.isHidden = timerLabel.isHidden
 
         switch next {
         case .waking:
@@ -625,34 +662,34 @@ final class VoiceHud {
 
         let left = NotchMetrics.earWidth + 22
         let right = width - left
-        let column = min(248, width - 2 * left - 118)
-        let x = right - column
-        let diameter = min(126, x - left - 20)
-        orb.frame = NSRect(x: left + (x - left - diameter - 12) / 2, y: (174 - diameter) / 2,
-                           width: diameter, height: diameter)
-        heading.frame = NSRect(x: x, y: 131, width: column - 50, height: 20)
-        timerLabel.frame = NSRect(x: right - 48, y: 132, width: 48, height: 18)
-        scroll.frame = NSRect(x: x, y: 64, width: column, height: 60)
+        let diameter = min(96, max(0, width - 2 * left - 264))
+        let x = left + diameter + 22
+        let column = right - x
+        orb.frame = NSRect(x: left, y: (Self.bodyHeight - diameter) / 2, width: diameter, height: diameter)
+        let timeWidth = max(40, ceil(timerLabel.intrinsicContentSize.width))
+        heading.frame = NSRect(x: x - 2, y: 126, width: column - timeWidth - 14, height: 20)
+        timerLabel.frame = NSRect(x: right - timeWidth + 2, y: 127, width: timeWidth, height: 18)
+        recordingDot.frame = NSRect(x: right - timeWidth - 10, y: 134, width: 6, height: 6)
+        scroll.frame = NSRect(x: x, y: 60, width: column, height: 60)
         if case .recording(let text, let toggle, _) = next {
             updateRecording(text: text, shortcut: toggle)
         } else {
             displayText(body, followEnd: followEnd)
         }
 
-        let gap: CGFloat = 10
+        let gap: CGFloat = 8
         let available = column - gap
-        let primaryWidth = ceil(primary.attributedTitle.size().width) + 20
-        let exitWidth = ceil(exit.attributedTitle.size().width) + 20
-        let preferred = min(available - exitWidth, round(available * 0.58))
-        let buttonWidth = primary.isHidden ? 0 : min(available * 0.65, max(primaryWidth, preferred))
-        primary.frame = NSRect(x: x, y: 20, width: buttonWidth, height: 33)
-        exit.frame = NSRect(x: primary.isHidden ? x : x + buttonWidth + gap, y: 20,
-                            width: primary.isHidden ? column : available - buttonWidth, height: 33)
+        let preferred = max(primary.preferredWidth, round(available * 0.56))
+        let buttonWidth = min(preferred, available - min(exit.preferredWidth, available * 0.44))
+        primary.frame = NSRect(x: x, y: 14, width: buttonWidth, height: 40)
+        exit.frame = NSRect(x: primary.isHidden ? x : x + buttonWidth + gap, y: 14,
+                            width: primary.isHidden ? column : available - buttonWidth, height: 40)
     }
 
     private func updateRecording(text: String, shortcut: String) {
         orb.setMood(text.isEmpty ? .listening : .speaking)
-        let body = text.isEmpty ? "再按 \(shortcut) 结束录制并转写。" : text
+        let prompt = shortcut.isEmpty ? "说完后，点击「结束录制」。" : "说完后，再按 \(shortcut) 结束录制。"
+        let body = text.isEmpty ? prompt : text
         displayText(body, followEnd: !text.isEmpty, muted: text.isEmpty)
     }
 

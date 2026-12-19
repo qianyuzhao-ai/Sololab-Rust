@@ -44,10 +44,15 @@ func sololabHideUsagePanelStub() {}
         }
         precondition(body.string.contains("⌃ ⌥ D"))
         precondition(button("退出").attributedTitle.string.contains("Esc"))
+        let stopFrame = button("结束录制").frame
+        precondition(stopFrame.height >= 40 && button("退出").frame.height >= 40)
+        precondition(stopFrame.maxX < button("退出").frame.minX)
+        precondition(orb.frame.maxX < scroll.frame.minX)
         let text = String(repeating: "测试长文本。", count: 60) + "最后一行"
         hud.show(.recording(text: text, toggleHint: "⌃ ⌥ D", cancelHint: "Esc"))
         precondition(body.string == text && body.frame.height > scroll.contentSize.height)
         let stop = button("结束录制")
+        precondition(stop.frame == stopFrame)
         let point = stop.convert(NSPoint(x: stop.bounds.midX, y: stop.bounds.midY), to: nil)
         precondition(panel.contentView!.hitTest(point) === stop)
         precondition(scroll.documentVisibleRect.minY > 0)
@@ -88,6 +93,14 @@ func sololabHideUsagePanelStub() {}
         precondition(button("退出").attributedTitle.string == "退出")
         button("退出").performClick(nil)
         precondition(cancels == 1 && stops == 1)
+        hud.hide()
+        hud.show(.recording(text: "", toggleHint: "", cancelHint: ""))
+        precondition(body.string.contains("点击「结束录制」"))
+        precondition(button("结束录制").attributedTitle.string == "结束录制")
+        hud.hide()
+        hud.show(.recording(text: "", toggleHint: "⌃ ⌥ ⇧ ⌘ Space", cancelHint: "⇧ ⌘ Escape"))
+        precondition(button("结束录制").frame.maxX < button("退出").frame.minX)
+        precondition(button("退出").frame.maxX == scroll.frame.maxX)
         hud.hide()
         print("Voice HUD actions and transcript passed")
     }
