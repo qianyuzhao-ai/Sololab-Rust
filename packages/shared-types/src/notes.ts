@@ -53,6 +53,8 @@ export type MemoryMode = "manual" | "review" | "auto";
 export type NotePreferences = {
   startPage: "last" | "home" | "today";
   showBacklinks: boolean;
+  recallMemory: boolean;
+  extractMemory: boolean;
 };
 export type NotePreference = {
   [K in keyof NotePreferences]: { key: K; value: NotePreferences[K] };

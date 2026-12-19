@@ -61,13 +61,32 @@ export function NotebookSettings({ section, store, captureKeys, onOpenNotebook, 
 
   if (section === "memory") {
     const root = index.pages.find(page => page.id === "memory");
+    const manual = index.memoryMode === "manual";
     return (
       <div className="space-y-5">
         <SettingsGroup>
+          <SettingRow label="自动召回" htmlFor="memory-recall"
+            description="随消息向当前 Agent 提供最多 4 页相关记忆的摘录，优先使用记忆首页和带「常驻」标签的页面。">
+            <Switch id="memory-recall" checked={index.recallMemory} aria-busy={busy}
+              onChange={e => {
+                const value = e.currentTarget.checked;
+                void perform(() => store.setPreference({ key: "recallMemory", value }));
+              }} />
+          </SettingRow>
           <SettingRow label="记忆写入模式" description={memoryModeHelp[index.memoryMode]}>
             <MemoryModePicker value={index.memoryMode} busy={busy}
               onChange={mode => void perform(() => store.setMemoryMode(mode))} />
           </SettingRow>
+          <SettingRow label="自动提炼" htmlFor="memory-extract"
+            description={manual ? "手动模式下不提炼记忆。" : "回复完成后，在本机从「请记住」「我习惯」等表述中提取长期偏好，按写入模式处理。"}>
+            <Switch id="memory-extract" checked={!manual && index.extractMemory} disabled={manual} aria-busy={busy}
+              onChange={e => {
+                const value = e.currentTarget.checked;
+                void perform(() => store.setPreference({ key: "extractMemory", value }));
+              }} />
+          </SettingRow>
+        </SettingsGroup>
+        <SettingsGroup>
           <SettingRow label="记忆页面"
             description={`设置适用于「${root ? pageName(root) : "Agent 记忆"}」及其子页面。普通笔记不受影响。`}>
             <Button variant="outline" size="sm" disabled={busy} onClick={() => void perform(async () => {

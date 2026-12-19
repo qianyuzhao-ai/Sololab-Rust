@@ -103,7 +103,7 @@ function getSettingsNav(agents: AgentHealthStatus[]) {
       label: "记忆",
       description: "管理 Agent 跨会话使用的偏好和约定。",
       icon: Brain,
-      keywords: "Agent 记忆 写入模式 手动 半自动 自动 建议 审核 长期记忆",
+      keywords: "Agent 记忆 写入模式 手动 半自动 自动 建议 审核 长期记忆 召回 提炼 常驻 偏好 跨会话",
     },
     {
       id: "shortcuts",

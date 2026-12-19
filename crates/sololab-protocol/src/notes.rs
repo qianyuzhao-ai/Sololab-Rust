@@ -69,6 +69,8 @@ pub enum NoteStartPage {
 pub enum NotePreference {
     StartPage(NoteStartPage),
     ShowBacklinks(bool),
+    RecallMemory(bool),
+    ExtractMemory(bool),
 }
 
 #[derive(Debug, Serialize, Deserialize)]

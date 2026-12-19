@@ -60,6 +60,9 @@ export function replayedPrompt(text: string) {
     const docs = JSON.parse(text.slice(start).trim().split("\n").at(-2) ?? "");
     if (!Array.isArray(docs) || !docs.every(d => typeof d.pageId === "string" && typeof d.text === "string")) return { text };
     const body = text.slice(0, start);
-    return { text: body, noteIds: retainedNotes(body, docs.map(d => d.pageId)) };
+    // Automatically recalled material never becomes an explicit @ mention,
+    // even when plain Markdown happens to contain a matching internal anchor.
+    const selected = docs.filter(d => d.origin !== "memory").map(d => d.pageId);
+    return selected.length ? { text: body, noteIds: retainedNotes(body, selected) } : { text: body };
   } catch { return { text }; }
 }

@@ -418,6 +418,20 @@ export function notesTests({ open, workspace, checkAccessibility, engine }) {
       await selected("半自动");
       await checkAccessibility(page);
       await radio("半自动").focus();
+      await press("ArrowLeft");
+      await selected("手动");
+      assert.equal(await label("自动提炼").isDisabled(), true);
+      assert.equal(await label("自动提炼").isChecked(), false);
+      assert.equal(await label("自动召回").isChecked(), true);
+      await press("ArrowRight");
+      await selected("半自动");
+      for (const name of ["自动召回", "自动提炼"]) {
+        const toggle = label(name);
+        assert.equal(await toggle.isChecked(), true);
+        await toggle.press("Space");
+        await toggle.and(page.locator('[aria-busy="false"]:not(:checked)')).waitFor();
+      }
+      await radio("半自动").focus();
       await press("ArrowRight");
       await selected("自动");
       await button("打开记忆页").click();
@@ -434,15 +448,19 @@ export function notesTests({ open, workspace, checkAccessibility, engine }) {
       assert.equal(await backlinks.isChecked(), false);
       await button("记忆", nav).click();
       await selected("半自动");
+      assert.equal(await label("自动提炼").isChecked(), false);
+      assert.equal(await label("自动召回").isChecked(), false);
       await button("返回应用").click();
       await full();
       await page.waitForFunction(() => /年 .*月 .*日/.test(document.querySelector("h1 input")?.value ?? ""));
     } finally {
       // Both browser engines share a temporary Rust process.
-      await page.evaluate(async ({ startPage, showBacklinks, memoryMode }) => {
+      await page.evaluate(async ({ startPage, showBacklinks, memoryMode, extractMemory, recallMemory }) => {
         const { notesRequest } = await import("/src/bridge/notes.ts");
         await notesRequest({ kind: "setPreference", key: "startPage", value: startPage });
         await notesRequest({ kind: "setPreference", key: "showBacklinks", value: showBacklinks });
+        await notesRequest({ kind: "setPreference", key: "extractMemory", value: extractMemory });
+        await notesRequest({ kind: "setPreference", key: "recallMemory", value: recallMemory });
         await notesRequest({ kind: "setMemoryMode", mode: memoryMode });
       }, current);
     }

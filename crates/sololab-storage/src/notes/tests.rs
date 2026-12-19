@@ -503,3 +503,208 @@ fn task_and_search_link_labels_follow_rename_trash_and_restore_without_changing_
     assert_eq!(read(&db.db, &saved.page.id)?, saved);
     Ok(())
 }
+
+#[test]
+fn recall_is_bounded_and_only_uses_current_approved_memory_descendants() -> Result<()> {
+    let dir = Temp::new();
+    let mut db = dir.open();
+    let mut root: NoteDocument = serde_json::from_value(db.execute(Read { id: MEMORY.into() })?)?;
+    root.blocks = vec![paragraph("请用中文交流。")];
+    save(&mut db, &root)?;
+    let mut pinned = create(&mut db, "协作规则", Some(MEMORY));
+    pinned.page.tags = vec!["常驻".into()];
+    pinned.blocks = vec![paragraph("遇到同一文件有改动先停下。")];
+    save(&mut db, &pinned)?;
+    let group = create(&mut db, "项目约定", Some(MEMORY));
+    let mut code = create(&mut db, "代码提交", Some(&group.page.id));
+    code.blocks = vec![paragraph("先跑 cargo test。")];
+    let code = save(&mut db, &code)?;
+    for (parent, title) in [(None, "代码提交"), (Some(MEMORY), "旅行计划")] {
+        let mut unrelated = create(&mut db, title, parent);
+        unrelated.blocks = vec![paragraph("不应附上这句话")];
+        save(&mut db, &unrelated)?;
+    }
+    db.agent(
+        "client",
+        "notes_create",
+        &json!({"requestId":"draft","parentId":MEMORY,"title":"代码提交","text":"未经确认的内容"}),
+    )?;
+    let prompt = "提交前检查一下";
+    let result = db.prepare_memory("one", prompt, &[])?;
+    assert_eq!(result.recalled.len(), 3);
+    let data = json!(result.recalled).to_string();
+    assert!(data.contains("中文交流") && data.contains("同一文件") && data.contains("cargo test"));
+    assert!(!data.contains("不应附上") && !data.contains("未经确认"));
+    let refs = [NoteReference {
+        page_id: code.page.id.clone(),
+        revision: code.page.revision,
+    }];
+    let omitted = db.prepare_memory("other", prompt, &refs)?;
+    assert_eq!(omitted.recalled.len(), 2);
+    db.execute(Trash {
+        id: group.page.id,
+        revision: group.page.revision,
+        request_id: new_id(),
+    })?;
+    assert_eq!(db.prepare_memory("one", prompt, &[])?.recalled.len(), 2);
+    db.execute(SetPreference {
+        preference: NotePreference::RecallMemory(false),
+    })?;
+    assert!(db.prepare_memory("one", prompt, &[])?.recalled.is_empty());
+    assert_eq!(
+        db.context(&[NoteReference {
+            page_id: pinned.page.id,
+            revision: 2
+        }])?
+        .len(),
+        1
+    );
+    Ok(())
+}
+
+#[test]
+fn capture_obeys_user_choice_and_never_recreates_ignored_or_deleted_memory() -> Result<()> {
+    let dir = Temp::new();
+    let mut db = dir.open();
+    let prompt = "请记住，以后提交之前先运行单元测试。";
+    let pending = db.prepare_memory("1", prompt, &[])?.capture.unwrap();
+    assert_eq!(
+        db.execute(Index)?["suggestions"].as_array().unwrap().len(),
+        0
+    );
+    assert!(db.finish_memory(pending)?);
+    let suggestions = db.execute(Index)?["suggestions"].clone();
+    assert_eq!(suggestions.as_array().unwrap().len(), 1);
+    assert!(suggestions[0]["text"]
+        .as_str()
+        .unwrap()
+        .contains("提交之前先运行单元测试"));
+    db.execute(ReviewMemory {
+        id: suggestions[0]["id"].as_str().unwrap().into(),
+        accept: false,
+    })?;
+    db.execute(SetMemoryMode {
+        mode: MemoryMode::Auto,
+    })?;
+    let repeat = db.prepare_memory("2", prompt, &[])?.capture.unwrap();
+    assert!(!db.finish_memory(repeat)?);
+    let prompt = "我习惯用简体中文阅读技术文档。";
+    let pending = db.prepare_memory("2", prompt, &[])?.capture.unwrap();
+    assert!(db.finish_memory(pending)?);
+    let page: NotePage = serde_json::from_value(db.execute(Index)?["pages"][1].clone())?;
+    assert_eq!(page.parent_id.as_deref(), Some(MEMORY));
+    assert_eq!(
+        db.prepare_memory("3", "阅读技术文档", &[])?.recalled.len(),
+        1
+    );
+    db.execute(Trash {
+        id: page.id,
+        revision: page.revision,
+        request_id: new_id(),
+    })?;
+    let repeat = db.prepare_memory("3", prompt, &[])?.capture.unwrap();
+    assert!(!db.finish_memory(repeat)?);
+    assert!(db
+        .prepare_memory("4", "阅读技术文档", &[])?
+        .recalled
+        .is_empty());
+    Ok(())
+}
+
+#[test]
+fn extraction_is_local_optional_and_yields_to_agent_writes_in_the_same_turn() -> Result<()> {
+    let dir = Temp::new();
+    let mut db = dir.open();
+    let prompt = "我更喜欢先看结论再看细节。";
+    for input in [
+        "继续",
+        "/clear",
+        "记住了吗？",
+        "我喜欢咖啡，这次先不喝。",
+        "我喜欢红色，但不要记录。",
+        "请记住，密码是不能存储的",
+        "> 我喜欢引用内容",
+        "我喜欢读[@文档](#sololab-note-a)",
+        "I prefer tea, don't remember this.",
+        "Please remember that my api key is private.",
+    ] {
+        assert!(
+            db.prepare_memory("a", input, &[])?.capture.is_none(),
+            "{input}"
+        );
+    }
+    let plan = db.prepare_memory("a", prompt, &[])?.capture.unwrap();
+    db.execute(SetPreference {
+        preference: NotePreference::ExtractMemory(false),
+    })?;
+    assert!(!db.finish_memory(plan)?);
+    assert!(db.prepare_memory("a", prompt, &[])?.capture.is_none());
+    db.execute(SetPreference {
+        preference: NotePreference::ExtractMemory(true),
+    })?;
+    let plan = db.prepare_memory("a", prompt, &[])?.capture.unwrap();
+    db.execute(SetMemoryMode {
+        mode: MemoryMode::Manual,
+    })?;
+    assert!(!db.finish_memory(plan)?);
+    assert!(db.prepare_memory("a", prompt, &[])?.capture.is_none());
+    db.execute(SetMemoryMode {
+        mode: MemoryMode::Review,
+    })?;
+    let plan = db.prepare_memory("a", prompt, &[])?.capture.unwrap();
+    db.agent(
+        "a",
+        "notes_create",
+        &json!({"requestId":"agent","parentId":MEMORY,"title":"表达偏好","text":"先讲结论。"}),
+    )?;
+    assert!(!db.finish_memory(plan)?);
+    let index = db.execute(Index)?;
+    assert_eq!(index["suggestions"].as_array().unwrap().len(), 1);
+    assert_eq!(index["suggestions"][0]["title"], "表达偏好");
+    Ok(())
+}
+
+#[test]
+fn recall_keeps_always_on_rules_and_the_matching_passage_within_the_budget() -> Result<()> {
+    let dir = Temp::new();
+    let mut db = dir.open();
+    let mut standing = create(&mut db, "代码提交与多会话协作", Some(MEMORY));
+    standing.page.tags = vec!["常驻".into()];
+    standing.blocks = vec![
+        paragraph("完成功能后只提交当前会话的改动。"),
+        paragraph("如果还改了其他会话改过的文件，暂停提交并告知用户。"),
+    ];
+    let standing = save(&mut db, &standing)?;
+    let mut other = create(&mut db, "常规笔记", None);
+    other.page.tags = standing.page.tags.clone();
+    other.blocks = vec![paragraph("只有记忆区的常驻标签能触发召回。")];
+    save(&mut db, &other)?;
+    for n in 0..8 {
+        let mut page = create(&mut db, &format!("专题 {n}"), Some(MEMORY));
+        page.blocks = vec![paragraph(&format!("{}本期读书心得。", "甲乙".repeat(700)))];
+        save(&mut db, &page)?;
+    }
+    let no_match = db.prepare_memory("s", "继续", &[])?;
+    assert_eq!(no_match.recalled.len(), 1);
+    assert_eq!(no_match.recalled[0]["pageId"], standing.page.id);
+    assert!(no_match.recalled[0]["text"]
+        .as_str()
+        .unwrap()
+        .contains("暂停提交"));
+    let matched = db.prepare_memory("next", "总结读书心得", &[])?;
+    assert_eq!(matched.recalled.len(), 4);
+    assert_eq!(matched.recalled[0]["pageId"], standing.page.id);
+    for row in &matched.recalled[1..] {
+        let text = row["text"].as_str().unwrap();
+        assert!(text.contains("本期读书心得"));
+        assert!(text.chars().count() <= 640);
+    }
+    for bypass in ["/help", "", "  /compact "] {
+        assert!(db.prepare_memory("s", bypass, &[])?.recalled.is_empty());
+    }
+    let mut moved = standing;
+    moved.page.parent_id = None;
+    save(&mut db, &moved)?;
+    assert!(db.prepare_memory("s", "继续", &[])?.recalled.is_empty());
+    Ok(())
+}

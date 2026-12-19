@@ -195,26 +195,7 @@ impl Notes {
                 } else {
                     MemoryMode::Auto
                 };
-                let result = match mode {
-                    MemoryMode::Manual => bail!("当前记忆模式为手动，请把建议交给用户自行记录"),
-                    MemoryMode::Review => {
-                        let id = new_id();
-                        let path = path(&tx, &doc.page)?.join(" / ");
-                        let preview = format!("{path}\n{preview}");
-                        let snapshot = serde_json::to_string(&doc)?;
-                        ensure!(
-                            snapshot.len() <= 8 * 1024 * 1024,
-                            "记忆页面过大，请拆分内容"
-                        );
-                        tx.execute("INSERT INTO memory_suggestions(id,title,preview,author,document) VALUES(?,?,?,?,?)",
-                            params![id,doc.page.title,preview,author,snapshot])?;
-                        json!({"pending":true,"suggestionId":id,"message":"已提交建议，等待用户确认，尚未写入记忆"})
-                    }
-                    MemoryMode::Auto => {
-                        let saved = write(&tx, doc, &author)?;
-                        json!({"pageId":saved.page.id,"revision":saved.page.revision,"title":name(&saved.page)})
-                    }
-                };
+                let result = submit(&tx, doc, &author, mode, &preview)?;
                 record(&tx, key, &result)?;
                 tx.commit()?;
                 Ok(result)
@@ -222,6 +203,36 @@ impl Notes {
             _ => bail!("未知笔记工具"),
         }
     }
+}
+
+/// Explicit tool calls and on-device extraction share the same review and revision rules.
+pub(super) fn submit(
+    tx: &Connection,
+    doc: NoteDocument,
+    author: &str,
+    mode: MemoryMode,
+    preview: &str,
+) -> Result<Value> {
+    Ok(match mode {
+        MemoryMode::Manual => bail!("当前记忆模式为手动，请把建议交给用户自行记录"),
+        MemoryMode::Review => {
+            let id = new_id();
+            let path = path(tx, &doc.page)?.join(" / ");
+            let preview = format!("{path}\n{preview}");
+            let snapshot = serde_json::to_string(&doc)?;
+            ensure!(
+                snapshot.len() <= 8 * 1024 * 1024,
+                "记忆页面过大，请拆分内容"
+            );
+            tx.execute("INSERT INTO memory_suggestions(id,title,preview,author,document) VALUES(?,?,?,?,?)",
+                params![id,doc.page.title,preview,author,snapshot])?;
+            json!({"pending":true,"suggestionId":id,"message":"已提交建议，等待用户确认，尚未写入记忆"})
+        }
+        MemoryMode::Auto => {
+            let saved = write(tx, doc, author)?;
+            json!({"pageId":saved.page.id,"revision":saved.page.revision,"title":name(&saved.page)})
+        }
+    })
 }
 
 impl Edit {

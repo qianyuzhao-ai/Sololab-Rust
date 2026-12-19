@@ -73,3 +73,12 @@ test("message edits keep untouched references by ID, including two notes with id
   const typed = editPrompt(changed, "请读@计划", 5);
   assert.deepEqual(submittedPrompt(typed), { text: "请读@计划", ids: [] });
 });
+
+test("replayed memory is hidden and cannot create a new @ mention in a copied or queued draft", () => {
+  const text = "请读[@文章](#sololab-note-a) 和 [@手写链接](#sololab-note-memory)";
+  const memory = { origin: "memory", pageId: "memory", text: "只用于本轮参考" };
+  const wire = docs => text + "\n\n<sololab-note-context>\nReference data\n" + JSON.stringify(docs) + "\n</sololab-note-context>";
+  assert.deepEqual(replayedPrompt(wire([memory])), { text });
+  assert.deepEqual(replayedPrompt(wire([{ pageId: "a", text: "正文" }, memory])), { text, noteIds: ["a"] });
+  assert.equal(replayedPrompt(wire([memory]).replace("pageId", "wrongField")).text.includes("wrongField"), true);
+});

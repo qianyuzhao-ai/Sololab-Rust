@@ -3,6 +3,9 @@
 mod agent;
 mod document;
 mod images;
+mod memory;
+
+pub use memory::{MemoryCapture, TurnMemory};
 
 use self::document::*;
 use anyhow::{bail, ensure, Context, Result};
@@ -235,6 +238,12 @@ impl Notes {
             SetPreference { preference } => match preference {
                 NotePreference::StartPage(page) => set_preference(&tx, "startPage", page)?,
                 NotePreference::ShowBacklinks(show) => set_preference(&tx, "showBacklinks", show)?,
+                NotePreference::RecallMemory(enabled) => {
+                    set_preference(&tx, "recallMemory", enabled)?
+                }
+                NotePreference::ExtractMemory(enabled) => {
+                    set_preference(&tx, "extractMemory", enabled)?
+                }
             },
             ReviewMemory { id, accept } => {
                 if accept {
@@ -472,6 +481,8 @@ fn index(tx: &Connection) -> Result<Value> {
         json!({"pages":pages(tx,false)?,"trash":pages(tx,true)?,"links":links,"tasks":tasks,
         "startPage":preference(tx, "startPage", NoteStartPage::Last)?,
         "showBacklinks":preference(tx, "showBacklinks", true)?,
+        "recallMemory":preference(tx, "recallMemory", true)?,
+        "extractMemory":preference(tx, "extractMemory", true)?,
         "memoryMode":memory_mode(tx)?,"suggestions":suggestions}),
     )
 }

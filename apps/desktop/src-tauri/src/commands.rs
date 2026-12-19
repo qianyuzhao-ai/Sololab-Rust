@@ -610,16 +610,20 @@ pub async fn start_acp_session(
 
 #[tauri::command]
 pub async fn send_acp_prompt(
+    window: tauri::Window,
     session_id: String,
     mut text: String,
     attachments: Option<Vec<PromptContentBlock>>,
     notes: Option<Vec<sololab_protocol::notes::NoteReference>>,
     state: State<'_, DesktopHostState>,
 ) -> Result<PromptResult, String> {
-    let mut blocks = Vec::new();
-    if let Some(refs) = notes.filter(|items| !items.is_empty()) {
-        text.push_str(&crate::notes::prompt_context(refs).await?);
+    if window.label() != "main" {
+        return Err("请在主窗口发送消息".into());
     }
+    let mut blocks = Vec::new();
+    let context =
+        crate::notes::prompt_context(&session_id, &text, notes.unwrap_or_default()).await?;
+    text.push_str(&context.suffix);
     if !text.trim().is_empty() {
         blocks.push(PromptContentBlock::Text { text });
     }
@@ -627,11 +631,13 @@ pub async fn send_acp_prompt(
     if blocks.is_empty() {
         return Err("消息不能为空".into());
     }
-    state
+    let result = state
         .session_manager
         .send_prompt(&session_id, blocks)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    crate::notes::complete_turn(&window, context, &result.stop_reason).await;
+    Ok(result)
 }
 
 #[tauri::command]
