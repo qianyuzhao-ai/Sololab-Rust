@@ -11,126 +11,190 @@ const server = await createServer({
   optimizeDeps: { noDiscovery: true },
 });
 after(() => server.close());
-const { openCanvasStorage } = await server.ssrLoadModule("/src/views/canvas/canvasStorage.ts");
+const { openCanvasStorage, LegacyImportError } = await server.ssrLoadModule("/src/views/canvas/canvasStorage.ts");
 const root = "sololab:canvas:v1:project:demo";
+const standalone = "sololab:canvas:v1:local";
+const webKey = "sololab:canvas:v2";
 const frames = appendPages([], [{ name: "首页", width: 390, height: 844, html: "<main>Hello</main>" }]);
+const label = { id: "note", kind: "text", text: "下一步", color: "blue", size: "m", x: -30, y: 20, width: 72, height: 24 };
+const stroke = { id: "line", kind: "pen", color: "ink", size: "s", x: 0, y: 0, width: 2, height: 1, points: [[0, 1], [2, 0]] };
+const second = { id: "b", name: "读书笔记", tokens: {} };
+const empty = { version: 1, frames: [] };
 
-function setup() {
+function source(sourceId, html) {
+  return { sourceId, error: null, data: {
+    library: { version: 1, active: "main", boards: [{ id: "main", name: "主画布", tokens: {} }] },
+    boards: { main: { version: 1, frames: [{ ...frames[0], html, previewScripts: true }], drawings: [stroke] } },
+  } };
+}
+
+function setup(desktop = true) {
   const local = new Map();
   const errors = [];
   const writes = [];
-  const disk = { revision: null, project: null };
+  const disk = { snapshot: null, legacy: [] };
   const storage = {
+    get length() { return local.size; },
+    key: (i) => [...local.keys()][i] ?? null,
     getItem: (key) => local.get(key) ?? null,
     setItem: (key, value) => local.set(key, value),
-    removeItem: (key) => local.delete(key),
   };
   Object.defineProperty(globalThis, "localStorage", { value: storage, configurable: true });
-  globalThis.window = { __TAURI_INTERNALS__: {
-    async invoke(command, args) {
-      assert.equal(args.workspaceId, "demo");
-      if (command === "load_project_canvas") return structuredClone(disk);
-      assert.equal(command, "save_project_canvas");
-      if (args.expected !== disk.revision) throw Error("conflict");
-      writes.push(args.expected);
-      disk.project = structuredClone(args.project);
-      disk.revision = "r" + writes.length;
-      return disk.revision;
-    },
-  } };
-  return { local, disk, errors, writes, open: () => openCanvasStorage("demo", (error) => errors.push(error)) };
+  async function invoke(command, args = {}) {
+    assert.equal(Object.hasOwn(args, "workspaceId"), false);
+    if (command === "load_canvas_library") return structuredClone(disk);
+    assert.equal(command, "save_canvas_library");
+    const { expected, change } = structuredClone(args);
+    if (expected !== (disk.snapshot?.revision ?? null)) throw Error("conflict");
+    writes.push({ expected, change });
+    if (change.kind === "initialize") {
+      assert.equal(disk.snapshot, null);
+      disk.snapshot = { data: change.data };
+    } else if (change.kind === "scene") {
+      assert.equal(disk.snapshot.data.library.active, change.id);
+      disk.snapshot.data.boards[change.id] = change.board;
+    } else {
+      assert.equal(change.kind, "library");
+      const boards = Object.fromEntries(change.library.boards.map(({ id }) => [id, disk.snapshot.data.boards[id] ?? empty]));
+      disk.snapshot.data = { library: change.library, boards };
+    }
+    disk.snapshot.revision = "r" + writes.length;
+    return disk.snapshot.revision;
+  }
+  globalThis.window = desktop ? { __TAURI_INTERNALS__: { invoke } } : {};
+  return { local, disk, errors, writes, open: (skip = false) => openCanvasStorage((e) => errors.push(e), skip) };
 }
 
-test("migrates all legacy boards once, leaves backups intact and prefers project files on reopen", async () => {
+test("one personal library merges local, project and WebView boards without clobbering names or IDs", async () => {
   const { local, open, writes, disk } = setup();
-  local.set(root + ":library", JSON.stringify({
+  local.set(standalone + ":library", JSON.stringify({
     active: "other",
     boards: [{ id: "main", name: "主画布", tokens: {} }, { id: "other", name: "详情", tokens: { "--brand": "red" } }],
   }));
-  local.set(root, writeFrames(frames));
-  local.set(root + ":board:other", writeFrames(frames));
+  local.set(standalone, writeFrames(frames));
+  local.set(standalone + ":board:other", JSON.stringify({ ...empty, drawings: [label] }));
+  local.set(root, "stale WebView copy");
+  local.set("sololab:canvas:v1:project:older", writeFrames(frames));
+  disk.legacy.push(source("demo", "<p>A</p>"), source("second", "<p>B</p>"));
   const backup = new Map(local);
-  const store = await open();
-  assert.equal(store.library.active, "other");
-  assert.equal(store.library.boards[1].tokens["--brand"], "red");
+  const [store, concurrent] = await Promise.all([open(), open()]);
+  const { boards, active } = store.library;
+  assert.deepEqual(store.library, concurrent.library);
+  assert.equal(active, "other");
+  assert.deepEqual(boards.map((b) => b.name), ["主画布", "详情", "主画布（2）", "主画布（3）", "主画布（4）"]);
+  assert.equal(new Set(boards.map((b) => b.id)).size, 5);
+  assert.equal(boards[1].tokens["--brand"], "red");
   assert.deepEqual(store.scene("main").frames, frames);
-  assert.deepEqual(store.scene("other").frames, frames);
+  assert.deepEqual(store.scene("other").drawings, [label]);
+  for (const [index, html] of [[2, "<p>A</p>"], [3, "<p>B</p>"], [4, frames[0].html]]) {
+    const doc = store.scene(boards[index].id);
+    assert.deepEqual(doc.frames, [{ ...frames[0], html, previewScripts: false }]);
+    if (index !== 4) assert.deepEqual(doc.drawings, [stroke]);
+  }
+  assert.equal(disk.legacy[0].data.boards.main.frames[0].previewScripts, true);
+  assert.equal(JSON.stringify(disk.snapshot).includes("sourceId"), false);
   assert.deepEqual(local, backup);
-  disk.project.boards.main.frames[0].html = "external";
-  assert.equal((await open()).scene("main").frames[0].html, "external");
-  assert.deepEqual(writes, [null]);
+  disk.legacy = [source("new-project", "new")];
+  local.set(standalone, "invalid");
+  assert.deepEqual((await open()).library, store.library);
+  assert.equal(writes.length, 1);
 });
 
-test("serializes rapid edits and board changes, then stops on disk conflict", async () => {
-  const { disk, writes, errors, open } = setup();
+test("desktop writes each gesture and list change in order, including a rapid tab reopen", async () => {
+  const { local, disk, writes, errors, open } = setup();
   const store = await open();
-  assert.deepEqual(writes, []);
-  store.saveScene("main", { frames, drawings: [] });
-  store.saveLibrary({ active: "b", boards: [...store.library.boards, { id: "b", name: "B", tokens: {} }] });
-  store.saveScene("b", { frames, drawings: [] });
-  await store.flush();
-  assert.deepEqual(writes, [null, "r1", "r2"]);
-  assert.deepEqual((await open()).scene("b").frames, frames);
-  disk.revision = "external";
+  store.saveScene("main", { frames, drawings: [stroke, label] });
+  store.saveLibrary({ active: "b", boards: [...store.library.boards, second] });
+  assert.throws(() => store.saveScene("main", { frames: [], drawings: [] }), /切换/);
+  store.saveScene("b", { frames: [], drawings: [label] });
+  const reopened = await open();
+  assert.equal(local.size, 0);
+  assert.deepEqual(writes.map(({ expected, change }) => [expected, change.kind]),
+    [[null, "initialize"], ["r1", "scene"], ["r2", "library"], ["r3", "scene"]]);
+  assert.equal(Object.hasOwn(writes.at(-1).change, "library"), false);
+  assert.equal(reopened.library.active, "b");
+  assert.deepEqual(reopened.scene("main"), { frames, drawings: [stroke, label] });
+  assert.deepEqual(reopened.scene("b"), { frames: [], drawings: [label] });
+  disk.snapshot.revision = "external";
   store.saveScene("b", { frames: [], drawings: [] });
+  store.saveScene("b", { frames, drawings: [] });
   await assert.rejects(store.flush(), /conflict/);
   assert.equal(store.failed, true);
   assert.equal(errors.length, 1);
-  assert.throws(() => store.saveScene("main", { frames: [], drawings: [] }), /conflict/);
-  assert.deepEqual((await open()).scene("b").frames, frames);
+  assert.throws(() => store.saveScene("b", { frames: [], drawings: [] }), /conflict/);
+  assert.deepEqual((await open()).scene("b").drawings, [label]);
 });
 
-test("aborts migration without writing when a legacy document is corrupt", async () => {
-  const { local, open, writes } = setup();
+test("migration never publishes partial data unless the user chooses to skip unreadable sources", async () => {
+  const { local, disk, open, writes } = setup();
+  local.set(standalone, JSON.stringify({ ...empty, drawings: [label] }));
   local.set(root, "invalid");
-  await assert.rejects(open());
+  await assert.rejects(open(), LegacyImportError);
+  local.set(root, writeFrames(frames));
+  disk.legacy.push({ sourceId: "demo", data: null, error: "missing file" });
+  await assert.rejects(open(), /missing file/);
   assert.deepEqual(writes, []);
-  assert.equal(local.get(root), "invalid");
+  const available = await open(true);
+  assert.equal(available.library.boards.length, 1);
+  assert.deepEqual(available.scene("main"), { frames: [], drawings: [label] });
+  assert.equal(local.get(root), writeFrames(frames));
+  disk.snapshot.data.library.active = "missing";
+  await assert.rejects(open(true), /画布列表损坏/);
+  assert.equal(writes.length, 1);
 });
 
-test("standalone canvas stays local and never calls the host", async () => {
-  const { local } = setup();
-  const store = await openCanvasStorage(null, assert.fail);
-  store.saveScene("main", { frames, drawings: [] });
-  await store.flush();
-  assert.equal(local.get("sololab:canvas:v1:local"), writeFrames(frames));
+test("web preview has a single key, keeps v1 backups and rejects stale tabs", async () => {
+  const { local, writes, errors, open } = setup(false);
+  local.set(standalone, writeFrames(frames));
+  const first = await open();
+  const stale = await open();
+  assert.deepEqual(first.scene("main").frames, frames);
+  first.saveScene("main", { frames: [], drawings: [label] });
+  assert.throws(() => stale.saveScene("main", { frames, drawings: [] }), /其他窗口/);
+  assert.equal(errors.length, 1);
+  assert.equal(local.get(standalone), writeFrames(frames));
+  assert.deepEqual(JSON.parse(local.get(webKey)).boards.main.drawings, [label]);
+  assert.deepEqual(writes, []);
 });
 
-test("mixed legacy boards expose only HTML and preserve opaque records during migration and saves", async () => {
+test("mixed legacy boards expose only HTML and preserve opaque records and assets when saved", async () => {
   const { local, disk, open } = setup();
   const old = { ...frames[0], id: "component", html: "", react: { bundle: 0 } };
   const bundles = [{ js: "legacy code", styles: "", sources: {} }];
   const original = JSON.stringify({ version: 1, frames: [old, ...frames], bundles });
-  local.set(root, original);
+  local.set(standalone, original);
   const store = await open();
   assert.deepEqual(store.scene("main").frames, frames);
   const updated = [{ ...frames[0], html: "<p>Updated</p>" }];
   store.saveScene("main", { frames: updated, drawings: [] });
   await store.flush();
-  assert.deepEqual(disk.project.boards.main.frames, [old, ...updated]);
-  assert.deepEqual(disk.project.boards.main.bundles, bundles);
-  assert.equal(local.get(root), original);
+  const doc = disk.snapshot.data.boards.main;
+  assert.deepEqual(doc.frames, [old, ...updated]);
+  assert.deepEqual(doc.bundles, bundles);
+  assert.equal(local.get(standalone), original);
   assert.deepEqual((await open()).scene("main").frames, updated);
 });
 
-const label = { id: "note", kind: "text", text: "下一步", color: "blue", size: "m", x: -30, y: 20, width: 72, height: 24 };
-const stroke = { id: "line", kind: "pen", color: "ink", size: "s", x: 0, y: 0, width: 2, height: 1, points: [[0, 1], [2, 0]] };
-
-test("drawings round-trip alone and alongside HTML, including board switches and removing the last stroke", async () => {
-  for (const project of [false, true]) {
-    const { open } = setup();
-    const reopen = project ? open : () => openCanvasStorage(null, assert.fail);
-    const store = await reopen();
-    store.saveScene("main", { frames, drawings: [stroke, label] });
-    store.saveLibrary({ active: "b", boards: [...store.library.boards, { id: "b", name: "B", tokens: {} }] });
+test("renaming preserves content, deletion and clearing the last stroke survive restart on both backends", async () => {
+  for (const desktop of [false, true]) {
+    const { open } = setup(desktop);
+    const store = await open();
+    const main = store.library.boards[0];
+    store.saveScene("main", { frames, drawings: [stroke] });
+    store.saveLibrary({ active: "b", boards: [main, second] });
     store.saveScene("b", { frames: [], drawings: [label] });
-    await store.flush();
-    const saved = await reopen();
-    assert.deepEqual(saved.scene("main"), { frames, drawings: [stroke, label] });
+    store.saveLibrary({ active: "main", boards: [main, { ...second, name: "改名" }] });
+    const saved = await open();
+    assert.deepEqual(saved.scene("main"), { frames, drawings: [stroke] });
     assert.deepEqual(saved.scene("b"), { frames: [], drawings: [label] });
+    assert.equal(saved.library.boards[1].name, "改名");
+    assert.throws(() => saved.saveLibrary({ active: "main", boards: [] }));
     saved.saveScene("main", { frames, drawings: [] });
-    await saved.flush();
-    assert.deepEqual((await reopen()).scene("main"), { frames, drawings: [] });
+    saved.saveLibrary({ active: "main", boards: [main] });
+    const final = await open();
+    assert.deepEqual(final.scene("main"), { frames, drawings: [] });
+    assert.equal(final.library.boards.length, 1);
+    assert.throws(() => final.scene("b"));
   }
 });
 

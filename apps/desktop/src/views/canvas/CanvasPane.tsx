@@ -1,11 +1,11 @@
-import { CanvasSwitcher, type ProjectPickerProps } from "./CanvasSwitcher";
+import { CanvasSwitcher } from "./CanvasSwitcher";
 import { flushSync } from "react-dom";
 import { bindCanvas } from "../../bridge/canvas";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeftIcon } from "lucide-react";
 import { Button } from "@sololab/ui";
-import { CreateCanvasDialog, useLibrary } from "./CanvasLibrary";
-import { openCanvasStorage, type CanvasStorage } from "./canvasStorage";
+import { useLibrary } from "./CanvasLibrary";
+import { LegacyImportError, openCanvasStorage, type CanvasStorage } from "./canvasStorage";
 import { shareChanges } from "./prototype";
 import { CanvasStage } from "./CanvasStage";
 import { HtmlFrameDialog } from "./HtmlFrameDialog";
@@ -15,42 +15,51 @@ import "./canvas.css";
 
 type Snapshot = { scene: Scene; selection: string[] };
 
-type PaneProps = ProjectPickerProps & {
-  sessionId?: string;
+type PaneProps = {
+  // Only an active conversation can call canvas tools. It never selects a library.
+  session?: { sessionId: string; workspaceId: string | null };
   active: boolean;
   onInsertIntoChat: (payload: { text: string }) => void;
 };
 
 export default function CanvasPane(props: PaneProps) {
   const [attempt, setAttempt] = useState(0);
-  return <CanvasSession key={JSON.stringify([props.workspaceId, attempt])} {...props}
-    reload={() => setAttempt((n) => n + 1)} />;
+  const [skipUnreadable, setSkipUnreadable] = useState(false);
+  return <CanvasSession key={attempt} {...props} skipUnreadable={skipUnreadable}
+    reload={(skip = false) => { setSkipUnreadable(skip); setAttempt((n) => n + 1); }} />;
 }
 
-function CanvasSession({ reload, ...props }: PaneProps & { reload: () => void }) {
+function CanvasSession({ reload, skipUnreadable, ...props }: PaneProps & {
+  reload: (skip?: boolean) => void;
+  skipUnreadable: boolean;
+}) {
   const [storage, setStorage] = useState<CanvasStorage>();
   const [error, setError] = useState("");
+  const [importFailed, setImportFailed] = useState(false);
   useEffect(() => {
     let disposed = false;
     function report(reason: unknown) {
-      if (!disposed) setError(String(reason));
+      if (disposed) return;
+      setImportFailed(reason instanceof LegacyImportError);
+      setError(reason instanceof Error ? reason.message : String(reason));
     }
     // Avoid running legacy import twice during StrictMode's setup probe.
     void Promise.resolve().then(async () => {
       if (disposed) return;
-      const result = await openCanvasStorage(props.workspaceId, report);
+      const result = await openCanvasStorage(report, skipUnreadable);
       if (!disposed) setStorage(result);
     }).catch(report);
     return () => { disposed = true; };
-  }, [props.workspaceId]);
+  }, [skipUnreadable]);
 
   return (
     <>
-      {error && <div className="flex items-center gap-2 p-2 text-caption" role="alert">
-        <span className="min-w-0 flex-1 break-words text-status-error">
+      {error && <div className="flex flex-wrap items-center gap-2 p-2 text-caption" role="alert">
+        <span className="min-w-0 grow basis-44 wrap-anywhere text-status-error">
           {storage ? "画布未保存，重新加载将丢弃未保存的修改。" : "无法打开画布。"}{error}
         </span>
-        <Button size="sm" variant="outline" onClick={reload}>重新加载</Button>
+        {importFailed && <Button size="sm" variant="outline" onClick={() => reload(true)}>仅导入可用画布</Button>}
+        <Button size="sm" variant="outline" onClick={() => reload()}>重新加载</Button>
       </div>}
       {storage ? <StoredCanvas storage={storage} {...props} /> : !error && <p className="p-3 text-caption">正在读取画布…</p>}
     </>
@@ -59,11 +68,13 @@ function CanvasSession({ reload, ...props }: PaneProps & { reload: () => void })
 
 function StoredCanvas({ storage, ...props }: PaneProps & { storage: CanvasStorage }) {
   const library = useLibrary(storage);
-  return <BoardPane key={library.current.id} library={library} {...props} />;
+  const switcher = useRef<HTMLButtonElement>(null);
+  return <BoardPane key={library.current.id} library={library} switcher={switcher} {...props} />;
 }
 
-function BoardPane({ library, projects, onProject, workspaceId, sessionId, active, onInsertIntoChat }: PaneProps & {
+function BoardPane({ library, switcher, session, active, onInsertIntoChat }: PaneProps & {
   library: ReturnType<typeof useLibrary>;
+  switcher: React.RefObject<HTMLButtonElement | null>;
 }) {
   const { storage } = library;
   const [tools] = useState(() => new CanvasTools());
@@ -108,7 +119,7 @@ function BoardPane({ library, projects, onProject, workspaceId, sessionId, activ
       setWarning("");
     } catch (reason) {
       if (requireSave) throw reason;
-      setWarning("画布未保存。" + String(reason));
+      if (!storage.failed) setWarning("画布未保存。" + String(reason));
     }
     tools.changed();
     setScene(next);
@@ -128,7 +139,8 @@ function BoardPane({ library, projects, onProject, workspaceId, sessionId, activ
     if (!active) return;
     return bindCanvas(async (request) => {
       const result = tools.run(request, {
-        board: library.current, sessionId, workspaceId, frames, drawings, selected,
+        board: library.current, sessionId: session?.sessionId, workspaceId: session?.workspaceId ?? null,
+        frames, drawings, selected,
         busy: !!(storage.failed || warning || managing || editor || playing ||
           pane.current?.querySelector("button:active, [data-canvas-editing]")),
         commit: (next, id) => {
@@ -199,7 +211,6 @@ function BoardPane({ library, projects, onProject, workspaceId, sessionId, activ
       ref={pane}
       className="canvas-pane flex min-h-0 min-w-0 flex-1 flex-col text-caption"
     >
-      {library.error && <p className="p-2 text-status-error" role="alert">{library.error}</p>}
       {playing && !!trail.length && <div className="flex items-center gap-2 border-b border-line-subtle px-2">
         <Button
           variant="ghost"
@@ -229,7 +240,7 @@ function BoardPane({ library, projects, onProject, workspaceId, sessionId, activ
             setTrail([]);
             setPlayback(playing ? undefined : "focus");
           }}
-          viewKey={JSON.stringify([workspaceId, library.current.id])}
+          viewKey={library.current.id}
           themeCss={library.css} transition={transition} navigate={navigate}
           showFlow={showFlow} toggleFlow={() => setShowFlow(!showFlow)}
           scene={scene} fitKey={fitKey} selected={selected} visible={active} playing={playing && active}
@@ -239,12 +250,11 @@ function BoardPane({ library, projects, onProject, workspaceId, sessionId, activ
           onUndo={past.length ? () => history(false) : undefined}
           onRedo={future.length ? () => history(true) : undefined}
         />
-        <CanvasSwitcher projects={projects} onProject={onProject} workspaceId={workspaceId}
-          library={library} blocked={blocked} onCreate={() => setManaging(true)} />
+        <CanvasSwitcher trigger={switcher} library={library} blocked={blocked}
+          open={managing} onOpenChange={setManaging} />
       </div>
       {editor && <HtmlFrameDialog frame={editor === "new" ? undefined : editor}
         onSave={savePage} onClose={() => setEditor(undefined)} />}
-      {managing && <CreateCanvasDialog library={library} onClose={() => setManaging(false)} />}
     </section>
   );
 }

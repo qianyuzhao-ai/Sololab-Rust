@@ -141,7 +141,7 @@ for (const engine of [chromium, webkit]) {
 
     streamTests({ open, workspace, checkAccessibility, focused });
     notesTests({ open, workspace, checkAccessibility, engine });
-    canvasTests({ open, checkAccessibility });
+    canvasTests({ open, checkAccessibility, workspace, focused });
 
     test("sidebar context menus have a name and respect the next focus target", async (t) => {
       const page = await open(t, "/", workspace);

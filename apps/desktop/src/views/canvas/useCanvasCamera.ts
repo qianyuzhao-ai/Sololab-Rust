@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 import { fit, initialCamera, zoomAt, type Bounds, type Camera, type Frame, type Size } from "./model";
 import { recenter, wheelScale } from "./cameraMath";
 
-// Session-local views are independent of the project document and undo history.
+// Remember each board's viewport for this app session, separate from undo history.
 const views = new Map<string, { camera: Camera; size: Size }>();
 
 export function useCanvasCamera(

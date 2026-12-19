@@ -12,7 +12,7 @@ import {
   XIcon,
 } from "lucide-react";
 import { Button, NativeSelect, SearchField, cn } from "@sololab/ui";
-import type { PromptAttachment, WorkspaceProject } from "@sololab/shared-types";
+import type { PromptAttachment } from "@sololab/shared-types";
 import type {
   InspectorTab,
   InspectorView,
@@ -42,8 +42,6 @@ const tools = (["terminal", "browser", "canvas", "git", "notes"] as const).map((
 
 interface ContentProps {
   notesHost: (element: HTMLDivElement | null) => void;
-  projects: WorkspaceProject[];
-  onProject: (id?: string | null) => void;
   canvasSessionId?: string;
   activeWorkspaceId: string | null;
   activeWorkspaceName: string | null;
@@ -297,8 +295,6 @@ export function Inspector({
 
 function InspectorContent({
   notesHost,
-  projects,
-  onProject,
   visible,
   active,
   activeWorkspaceId,
@@ -355,12 +351,8 @@ function InspectorContent({
       ) : tab === "canvas" ? (
         <Suspense fallback={<div className="p-4 text-caption text-content-secondary">正在打开画布…</div>}>
           <CanvasPane
-            projects={projects}
-            onProject={onProject}
-            key={activeWorkspaceId ?? "standalone"}
             active={active}
-            sessionId={canvasSessionId}
-            workspaceId={activeWorkspaceId}
+            session={canvasSessionId ? { sessionId: canvasSessionId, workspaceId: activeWorkspaceId } : undefined}
             onInsertIntoChat={onInsertIntoChat}
           />
         </Suspense>

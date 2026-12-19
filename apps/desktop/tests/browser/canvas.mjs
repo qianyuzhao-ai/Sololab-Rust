@@ -1,21 +1,27 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-const localKey = "sololab:canvas:v1:local";
-const read = (page) => page.evaluate((key) => JSON.parse(localStorage.getItem(key)), localKey);
+const localKey = "sololab:canvas:v2";
+const read = (page) => page.evaluate((key) => {
+  const { library, boards } = JSON.parse(localStorage.getItem(key));
+  return boards[library.active];
+}, localKey);
 
 function controls(page) {
   const canvas = page.locator(".canvas-workspace");
   const surface = canvas.getByRole("region", { name: "设计画布" });
   const button = (name, root = canvas) => root.getByRole("button", { name, exact: true });
   const press = (key) => page.keyboard.press(key);
-  async function show() {
+  async function launch() {
     const open = button("打开右侧扩展工作台", page);
     const launcher = page.getByRole("group", { name: "打开工具" });
     await open.or(launcher).or(surface).first().waitFor();
     if (await open.isVisible()) await open.click();
     await launcher.or(surface).first().waitFor();
     if (await launcher.isVisible()) await button("画布", launcher).click();
+  }
+  async function show() {
+    await launch();
     await surface.waitFor();
   }
   async function point(x, y) {
@@ -28,10 +34,10 @@ function controls(page) {
     await page.mouse.move(...await point(...to), { steps });
     await page.mouse.up();
   }
-  return { canvas, surface, button, show, press, point, drag };
+  return { canvas, surface, button, launch, show, press, point, drag };
 }
 
-export function canvasTests({ open, checkAccessibility }) {
+export function canvasTests({ open, checkAccessibility, workspace, focused }) {
   test("draws, resizes, labels and erases in one history across zoom and reload", async (t) => {
     const page = await open(t, "/");
     const { canvas, surface, button, show, press, point, drag } = controls(page);
@@ -292,16 +298,163 @@ export function canvasTests({ open, checkAccessibility }) {
     await wide.waitFor({ state: "hidden" });
     await press("Control+Shift+z");
     assert.deepEqual(await read(page), resized);
-    await button("切换画布，当前为主画布").click();
-    await page.getByRole("menuitem", { name: "新建画布" }).click();
+    await button("画布列表，当前为主画布").click();
+    await button("新建画布", dialog).click();
     await button("创建画布", dialog).click();
-    await button("切换画布，当前为画布 2").waitFor();
+    await button("画布列表，当前为画布 2").waitFor();
     assert.equal(await canvas.locator(".canvas-drawing, iframe").count(), 0);
-    await button("切换画布，当前为画布 2").click();
-    await page.getByRole("menuitemradio", { name: "主画布" }).click();
+    await button("画布列表，当前为画布 2").click();
+    await button("主画布", dialog).click();
     await wide.waitFor();
     assert.equal(await canvas.locator(".canvas-drawing").count(), 2);
     assert.ok(await button("撤销").isDisabled());
     assert.deepEqual(await read(page), resized);
+  });
+
+  test("personal canvas list searches, renames, switches and confirms deletion by keyboard", async (t) => {
+    const page = await open(t, "/");
+    const { button, show, press, drag } = controls(page);
+    await show();
+    await page.getByRole("separator", { name: "调整右侧栏宽度" }).press("Home");
+    const dialog = page.getByRole("dialog");
+    const search = dialog.getByRole("searchbox", { name: "搜索画布" });
+    const name = dialog.getByRole("textbox", { name: "画布名称" });
+    const main = button("画布列表，当前为主画布");
+    await main.press("Enter");
+    await focused(search);
+    assert.ok(await button("删除「主画布」", dialog).isDisabled());
+    await checkAccessibility(page);
+    await button("新建画布", dialog).click();
+    await focused(name);
+    await name.fill("  主画布 ");
+    assert.ok(await button("创建画布", dialog).isDisabled());
+    await name.fill("我的随笔");
+    await press("Enter");
+    const notes = button("画布列表，当前为我的随笔");
+    await focused(notes);
+    await button("矩形").click();
+    await drag([80, 160], [235, 280]);
+    const saved = await read(page);
+    await notes.click();
+    await button("重命名「我的随笔」", dialog).click();
+    await name.fill("读书笔记");
+    await press("Enter");
+    await focused(search);
+    await search.fill("不存在");
+    await dialog.getByText("没有找到匹配的画布").waitFor();
+    await press("Escape");
+    assert.equal(await search.inputValue(), "");
+    await page.emulateMedia({ colorScheme: "dark" });
+    await checkAccessibility(page);
+    await press("ArrowDown");
+    await focused(button("主画布", dialog));
+    await press("Enter");
+    await focused(main);
+    assert.deepEqual(await read(page), { version: 1, frames: [] });
+    await main.click();
+    await search.fill("笔记");
+    await press("Enter");
+    const renamed = button("画布列表，当前为读书笔记");
+    await focused(renamed);
+    assert.deepEqual(await read(page), saved);
+    await page.reload();
+    await show();
+    await renamed.click();
+    await button("删除「读书笔记」", dialog).click();
+    await focused(button("取消", dialog));
+    await press("Escape");
+    assert.deepEqual(await read(page), saved);
+    await button("删除「读书笔记」", dialog).click();
+    await button("删除画布", dialog).click();
+    await focused(main);
+    await main.click();
+    assert.equal(await dialog.getByRole("listitem").count(), 1);
+    await press("Escape");
+    await focused(main);
+  });
+
+  test("personal canvas keeps content, viewport and undo history when chat projects change", async (t) => {
+    const page = await open(t, "/", (page) => workspace(page, `
+      tauriBridge.listWorkspaces = async () => [
+        { id: "sample", name: "演示项目", rootPath: "/sample" },
+        { id: "next", name: "下一项目", rootPath: "/next" },
+      ];
+    `));
+    await page.setViewportSize({ width: 1536, height: 850 });
+    const { canvas, surface, button, show, drag } = controls(page);
+    await show();
+    assert.equal(await canvas.getByRole("button", { name: /项目/ }).count(), 0);
+    await button("矩形").click();
+    await drag([100, 160], [300, 270]);
+    const saved = await read(page);
+    const original = await surface.elementHandle();
+    await button("放大").click();
+    const zoom = canvas.getByRole("button", { name: /^当前缩放 / });
+    await page.waitForFunction(() => document.querySelector(".canvas-bottom [aria-label^=当前缩放]")?.textContent !== "100%");
+    const value = await zoom.textContent();
+    for (const project of ["演示项目", "下一项目"]) {
+      await button("在 " + project + " 中新聊天", page).click();
+      await button("项目摘要", page).waitFor();
+      assert.ok(await original.evaluate((el) => el.isConnected));
+      assert.equal(await zoom.textContent(), value);
+      assert.deepEqual(await read(page), saved);
+      await button("画布列表，当前为主画布").click();
+      assert.equal(await page.getByRole("dialog").getByRole("listitem").count(), 1);
+      await page.keyboard.press("Escape");
+    }
+    await button("撤销").click();
+    assert.deepEqual(await read(page), { version: 1, frames: [] });
+    await button("重做").click();
+    assert.deepEqual(await read(page), saved);
+    assert.equal(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("sololab:canvas:v1")).length), 0);
+  });
+
+  test("personal canvas recovery keeps legacy backups and a failed switch leaves the current scene visible", async (t) => {
+    const page = await open(t, "/", (page) => page.addInitScript(() => {
+      localStorage.setItem("sololab:canvas:v1:local", JSON.stringify({
+        version: 1, frames: [], drawings: [
+          { id: "note", kind: "text", text: "个人便签", x: 0, y: 0, width: 112, height: 32, color: "ink", size: "m" },
+        ],
+      }));
+      localStorage.setItem("sololab:canvas:v1:project:broken", "not JSON");
+    }));
+    const { canvas, button, launch, drag, press } = controls(page);
+    const dialog = page.getByRole("dialog");
+    await launch();
+    const skip = button("仅导入可用画布", page);
+    await skip.waitFor();
+    assert.equal(await page.evaluate((key) => localStorage.getItem(key), localKey), null);
+    await skip.click();
+    await canvas.getByText("个人便签").waitFor();
+    assert.equal(await page.evaluate(() => localStorage.getItem("sololab:canvas:v1:project:broken")), "not JSON");
+    await button("画布列表，当前为主画布").click();
+    await button("新建画布", dialog).click();
+    const long = "W".repeat(48);
+    await dialog.getByRole("textbox", { name: "画布名称" }).fill(long);
+    await button("创建画布", dialog).click();
+    const trigger = button("画布列表，当前为" + long);
+    await trigger.waitFor();
+    await button("矩形").click();
+    await drag([95, 160], [255, 246]);
+    await trigger.click();
+    await button("删除「" + long + "」", dialog).click();
+    await button("删除画布", dialog).waitFor();
+    assert.ok(await dialog.evaluate((el) => el.clientWidth === el.scrollWidth));
+    await press("Escape");
+    await page.evaluate((key) => {
+      const data = JSON.parse(localStorage.getItem(key));
+      data.library.boards[0].name = "其他窗口改名";
+      localStorage.setItem(key, JSON.stringify(data));
+    }, localKey);
+    await button("主画布", dialog).click();
+    await dialog.getByRole("alert").filter({ hasText: "其他窗口" }).waitFor();
+    await press("Escape");
+    await trigger.waitFor();
+    assert.ok(await trigger.isDisabled());
+    assert.equal(await canvas.locator(".canvas-drawing").count(), 1);
+    await button("重新加载", page).click();
+    await trigger.click();
+    await button("其他窗口改名", dialog).click();
+    await canvas.getByText("个人便签").waitFor();
   });
 }

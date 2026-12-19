@@ -18,7 +18,7 @@ async function measure(browser, count) {
       import ${JSON.stringify("/@fs/" + tokens.replace(/^\//, ""))}
       import "/src/desktop.css"
       import CanvasPane from "/src/views/canvas/CanvasPane.tsx"
-      import { appendPages, writeFrames } from "/src/views/canvas/model.ts"
+      import { appendPages } from "/src/views/canvas/model.ts"
       const html = '<main></main><script>document.querySelector("main").innerHTML="<p>Preview content</p>".repeat(20);setInterval(()=>{},20)</script>'
       const frames = appendPages([], Array.from({length:${count}}, (_, i) => ({
         name:"Page " + i, width:440, height:680, html, previewScripts:true
@@ -28,14 +28,16 @@ async function measure(browser, count) {
         x:i * 41 % (frames.length * 490), y:i % 25 * 24, width:93, height:22,
         points:Array.from({length:32}, (_, j) => [j * 3, 11 + Math.cos(j) * 10])
       }))
-      localStorage.setItem("sololab:canvas:v1:local",
-        drawings.length ? JSON.stringify({ version:1, frames, drawings }) : writeFrames(frames))
+      localStorage.setItem("sololab:canvas:v2", JSON.stringify({
+        library:{ version:1, active:"main", boards:[{id:"main", name:"主画布", tokens:{}}] },
+        boards:{ main:{version:1, frames, drawings} }
+      }))
       const root = document.getElementById("root")
       root.style.cssText = "display:flex;height:100vh"
       window.commits = []
       client.createRoot(root).render(React.createElement(React.Profiler,
         {id:"canvas", onRender: (_, phase, ms) => window.commits.push(ms)},
-        React.createElement(CanvasPane,{active:true,projects:[],workspaceId:null,onProject(){},onInsertIntoChat(){}})))
+        React.createElement(CanvasPane,{active:true,onInsertIntoChat(){}})))
     ` });
   });
   await page.goto(process.argv.slice(2).find(arg => arg !== "--drawings") ?? "http://localhost:1420");

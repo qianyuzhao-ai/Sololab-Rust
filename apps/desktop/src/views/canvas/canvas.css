@@ -39,9 +39,8 @@
 .canvas-switcher {
   top: var(--canvas-inset);
   left: var(--canvas-inset);
-  max-width: calc(100% - 2 * var(--canvas-inset) - 146px);
+  max-width: min(280px, calc(100% - 2 * var(--canvas-inset) - 146px));
   align-items: center;
-  gap: 3px;
   padding: 4px;
   border-radius: var(--radius-card);
 }
@@ -91,7 +90,6 @@
 }
 
 @container (max-width: 390px) {
-  .canvas-project-name, .canvas-board-icon { display: none; }
   .canvas-options { max-width: calc(100% - 2 * var(--canvas-inset)); }
   .canvas-toolbar {
     top: calc(50% + 20px);

@@ -292,8 +292,6 @@ export function App() {
 
           <Inspector
             notesHost={notes.setSideHost}
-            projects={wb.workspaces}
-            onProject={selectProject}
             canvasSessionId={!settings && !notes.space && wb.activeSession?.live && !wb.activeSession.readOnly &&
               wb.activeSession.runningTurn ? wb.activeSession.id : undefined}
             activeWorkspaceId={wb.activeWorkspaceId}
