@@ -1,10 +1,63 @@
+use crate::commands::DesktopHostState;
 use serde_json::{json, Value};
 use sololab_protocol::memory::MemoryRequest;
 use sololab_storage::{
-    memory::{Memory, MemoryCapture},
+    memory::{Memory, MemoryCapture, MemoryChange},
     LocalStore,
 };
-use tauri::{AppHandle, Emitter};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use tauri::{AppHandle, Emitter, Manager};
+
+pub(crate) type UndoCache = Arc<Mutex<HashMap<String, MemoryChange>>>;
+
+#[derive(serde::Deserialize)]
+#[serde(untagged)]
+pub enum HostRequest {
+    Store(MemoryRequest),
+    Undo { undo_token: String },
+}
+
+fn binding(state: &DesktopHostState, session: &str) -> Result<(Option<String>, String), String> {
+    let summary = state
+        .session_manager
+        .live_summary(session)
+        .ok_or("会话已关闭")?;
+    let project = state
+        .store
+        .lock()
+        .map_err(|_| "无法读取项目")?
+        .list_workspaces()
+        .into_iter()
+        .find(|w| std::path::Path::new(&w.root_path) == std::path::Path::new(&summary.cwd))
+        .map(|w| w.id);
+    Ok((project, summary.acp_session_id))
+}
+
+fn notify(app: &AppHandle, session: &str, changes: Vec<MemoryChange>) {
+    if changes.is_empty() {
+        return;
+    }
+    let _ = app.emit_to("main", "sololab://memory-changed", ());
+    let cache = &app.state::<DesktopHostState>().memory_undo;
+    for change in changes {
+        let token = uuid::Uuid::new_v4().to_string();
+        let event =
+            json!({"token":token,"sessionId":session,"action":change.action,"title":change.title});
+        let cache = Arc::clone(cache);
+        if let Ok(mut map) = cache.lock() {
+            map.insert(token.clone(), change);
+        }
+        let _ = app.emit_to("main", "sololab://memory-notice", event);
+        // Never persist deleted content or expose an undo capability to the model.
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+            if let Ok(mut map) = cache.lock() {
+                map.remove(&token);
+            }
+        });
+    }
+}
 
 async fn with_library<T: Send + 'static>(
     task: impl FnOnce(&mut Memory) -> Result<T, String> + Send + 'static,
@@ -19,14 +72,27 @@ async fn with_library<T: Send + 'static>(
 }
 
 #[tauri::command]
-pub async fn memory_request(
-    window: tauri::Window,
-    request: MemoryRequest,
-) -> Result<Value, String> {
+pub async fn memory_request(window: tauri::Window, request: HostRequest) -> Result<Value, String> {
     if window.label() != "main" {
         return Err("请在主窗口打开记忆".into());
     }
-    with_library(move |db| db.execute(request).map_err(|e| e.to_string())).await
+    match request {
+        HostRequest::Store(request) => {
+            with_library(move |db| db.execute(request).map_err(|e| e.to_string())).await
+        }
+        HostRequest::Undo { undo_token } => {
+            let change = window
+                .state::<DesktopHostState>()
+                .memory_undo
+                .lock()
+                .map_err(|_| "无法读取撤销记录")?
+                .remove(&undo_token)
+                .ok_or("撤销已过期，请在记忆设置中查看")?;
+            with_library(move |db| db.undo(change).map_err(|e| e.to_string())).await?;
+            let _ = window.emit_to("main", "sololab://memory-changed", ());
+            Ok(Value::Null)
+        }
+    }
 }
 
 #[tauri::command]
@@ -72,13 +138,19 @@ fn prepare(db: &mut Memory, session: &str, text: &str) -> Result<PromptContext, 
         capture: memory.capture,
     })
 }
-pub async fn prompt_context(session: &str, text: &str) -> PromptContext {
+pub async fn prompt_context(state: &DesktopHostState, session: &str, text: &str) -> PromptContext {
     if text.trim().is_empty() || text.trim_start().starts_with('/') {
         return PromptContext::default();
     }
+    let Ok((project, native)) = binding(state, session) else {
+        return PromptContext::default();
+    };
     let session = session.to_owned();
     let text = text.to_owned();
-    let task = with_library(move |db| prepare(db, &session, &text));
+    let task = with_library(move |db| {
+        db.bind_session(project, Some(native));
+        prepare(db, &session, &text)
+    });
     match tokio::time::timeout(std::time::Duration::from_millis(350), task).await {
         Ok(Ok(context)) => context,
         _ => {
@@ -87,16 +159,23 @@ pub async fn prompt_context(session: &str, text: &str) -> PromptContext {
         }
     }
 }
-pub async fn complete_turn(window: &tauri::Window, context: PromptContext, stop_reason: &str) {
+pub async fn complete_turn(
+    window: &tauri::Window,
+    session: &str,
+    context: PromptContext,
+    stop_reason: &str,
+) {
     let Some(plan) = context.completed_capture(stop_reason) else {
         return;
     };
     // Losing a memory must never make a completed user message look unsent.
-    match with_library(move |db| db.finish_memory(plan).map_err(|e| e.to_string())).await {
-        Ok(true) => {
-            let _ = window.emit_to("main", "sololab://memory-changed", ());
-        }
-        Ok(false) => {}
+    match with_library(move |db| {
+        db.finish_memory(plan).map_err(|e| e.to_string())?;
+        Ok(db.take_changes())
+    })
+    .await
+    {
+        Ok(changes) => notify(window.app_handle(), session, changes),
         Err(_) => tracing::warn!("消息已发送，但未能保存本轮提炼的记忆"),
     }
 }
@@ -139,23 +218,18 @@ pub fn registration(app: AppHandle, session: String) -> Option<sololab_acp::sess
         let session = session.clone();
         let app = app.clone();
         async move {
-            let writing = matches!(
-                params["name"].as_str(),
-                Some("memory_create" | "memory_update" | "memory_forget")
-            );
-            let result = with_library(move |db| {
+            let (project, native) = binding(&app.state::<DesktopHostState>(), &session)?;
+            let author = session.clone();
+            let (result, changes) = with_library(move |db| {
+                db.bind_session(project, Some(native));
                 let tool = params["name"].as_str().ok_or("未指定记忆工具")?;
-                db.agent(
-                    &session,
-                    tool,
-                    params.get("arguments").unwrap_or(&json!({})),
-                )
-                .map_err(|e| e.to_string())
+                let result = db
+                    .agent(&author, tool, params.get("arguments").unwrap_or(&json!({})))
+                    .map_err(|e| e.to_string())?;
+                Ok((result, db.take_changes()))
             })
             .await?;
-            if writing {
-                let _ = app.emit_to("main", "sololab://memory-changed", ());
-            }
+            notify(&app, &session, changes);
             Ok(result)
         }
     })
@@ -169,9 +243,9 @@ fn tools() -> Value {
     let text = json!({"type":"string","minLength":1,"maxLength":131072});
     let tool = |name: &str, description: &str, required: Vec<&str>, properties: Value| json!({"name":name,"description":description,"inputSchema":{"type":"object","additionalProperties":false,"required":required,"properties":properties}});
     Value::Array(vec![
-        tool("memory_search","Search saved user preferences by substring. Omit query for recent memories.",vec![],json!({"query":{"type":"string","maxLength":512}})),
+        tool("memory_search","Full-text search across global and current-project memories. Omit query for recent memories.",vec![],json!({"query":{"type":"string","maxLength":512}})),
         tool("memory_read","Read an approved memory and its revision before editing.",vec!["id"],json!({"id":id})),
-        tool("memory_create","Save a durable preference, never secrets or temporary tasks. Use a fresh requestId per write. Pending changes require user approval.",vec!["title","text","requestId"],json!({"title":title,"text":text,"requestId":id})),
+        tool("memory_create","Save a durable preference. Defaults to the current project when available. Use global only for cross-project preferences. Never save secrets or temporary tasks. Use a fresh requestId per write. Pending changes require user approval.",vec!["title","text","requestId"],json!({"title":title,"text":text,"requestId":id,"scope":{"type":"string","enum":["global","project"]}})),
         tool("memory_update","Replace the full title and text. Pending changes require approval.",vec!["id","expectedRevision","title","text","requestId"],json!({"id":id,"expectedRevision":rev,"title":title,"text":text,"requestId":id})),
         tool("memory_forget","Forget a memory and its revisions only on explicit user request. Pending changes require approval.",vec!["id","expectedRevision","requestId"],json!({"id":id,"expectedRevision":rev,"requestId":id}))
     ])

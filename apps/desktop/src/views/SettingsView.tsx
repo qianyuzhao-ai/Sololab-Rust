@@ -104,7 +104,7 @@ function getSettingsNav(agents: AgentHealthStatus[]) {
       label: "记忆",
       description: "管理 Agent 跨会话使用的偏好和约定。",
       icon: Brain,
-      keywords: "Agent 记忆 写入模式 手动 半自动 自动 建议 审核 长期记忆 召回 提炼 常驻 偏好 跨会话",
+      keywords: "Agent 记忆 写入模式 手动 半自动 自动 建议 审核 长期记忆 召回 提炼 常驻 偏好 跨会话 纠错 智能召回 全局 项目 来源",
     },
     {
       id: "shortcuts",
@@ -253,6 +253,8 @@ export interface SettingsContentProps {
   tab: SettingsTab;
   onSelectTab: (tab: SettingsTab) => void;
   notes: NotesStore;
+  memorySessions: ArchivedSessionsProps["sessions"];
+  onMemorySource: (id: string) => void;
   onOpenNotebook: () => void;
   navTick: number;
   archive: ArchivedSessionsProps;
@@ -272,6 +274,8 @@ export function SettingsContent({
   tab,
   onSelectTab,
   notes,
+  memorySessions,
+  onMemorySource,
   onOpenNotebook,
   navTick,
   archive,
@@ -390,7 +394,7 @@ export function SettingsContent({
             {tab === "shortcuts" ? (
               <ShortcutSettings runningSubmitMode={runningSubmitMode} />
             ) : tab === "memory" ? (
-              <MemorySettings />
+              <MemorySettings projects={archive.projects} sessions={memorySessions} onSource={onMemorySource} />
             ) : tab === "notes" ? (
               <NotebookSettings
                 key={tab}

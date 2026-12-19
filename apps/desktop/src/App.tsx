@@ -24,6 +24,7 @@ import {
 } from "./bridge/screenshot";
 import { Startup } from "./views/Startup";
 import { Sidebar } from "./views/Sidebar";
+import { MemoryNotices } from "./views/memory/MemoryNotices";
 import { SessionStage } from "./views/SessionStage";
 import { usePaneTransition } from "./views/usePaneTransition";
 import { useCanvasBridge } from "./bridge/canvas";
@@ -373,6 +374,12 @@ export function App() {
           <SettingsContent
             tab={settings}
             onSelectTab={openSettings}
+            memorySessions={wb.orderedSessions}
+            onMemorySource={id => {
+              setSettings(null);
+              notes.setSpace(false);
+              wb.selectSession(id);
+            }}
             notes={notes.store}
             onOpenNotebook={() => {
               setSettings(null);
@@ -410,6 +417,10 @@ export function App() {
           />
         )}
 
+        <MemoryNotices
+          sessionId={settings || notes.space || dialogProject || notice || wb.archiveBusy ? undefined : wb.activeSession?.id}
+          onManage={() => openSettings("memory")}
+        />
         {!settings && !dialogProject && (notice || wb.archiveBusy) && (
           <div
             role="status"

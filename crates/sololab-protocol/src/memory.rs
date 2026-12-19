@@ -16,6 +16,9 @@ pub enum MemoryMode {
 )]
 pub enum MemoryRequest {
     Index,
+    Search {
+        query: String,
+    },
     SetMode {
         mode: MemoryMode,
     },
@@ -35,6 +38,7 @@ pub enum MemoryRequest {
         title: String,
         text: String,
         pinned: bool,
+        project_id: Option<String>,
     },
     Forget {
         id: String,

@@ -589,6 +589,7 @@ fn interrupted_cleanup_retries_without_duplicating_or_overwriting_memory() -> Re
         title: "协作方式".into(),
         text: "先看细节".into(),
         pinned: true,
+        project_id: None,
         expected_revision: 1,
     })?;
     notes.db.execute_batch("DROP TRIGGER interrupt")?;

@@ -870,6 +870,10 @@ impl AcpSessionManager {
         Ok(None)
     }
 
+    pub fn live_summary(&self, id: &str) -> Option<ActiveSessionSummary> {
+        Some(self.get_live_session(id).ok()?.summary.clone())
+    }
+
     pub fn session_speed(&self, workbench_session_id: &str) -> Option<SessionSpeedState> {
         let live = self.get_live_session(workbench_session_id).ok()?;
         let guard = live.speed.lock().ok()?;

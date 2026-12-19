@@ -1,6 +1,22 @@
 export type MemoryMode = "manual" | "review" | "auto";
 
+export interface MemorySource {
+  kind: "tool" | "extraction" | "correction";
+  sessionId: string;
+  nativeSession?: string | null;
+  capturedAt: string;
+}
+
+export interface MemoryNotice {
+  token: string;
+  title: string;
+  sessionId: string;
+  action: "create" | "update" | "forget" | "suggest";
+}
+
 export interface MemoryEntry {
+  source?: MemorySource | null;
+  projectId?: string | null;
   id: string;
   title: string;
   text: string;
@@ -16,14 +32,15 @@ export interface MemoryIndex {
   memoryMode: MemoryMode;
   recallMemory: boolean;
   extractMemory: boolean;
-  suggestions: { id: string; title: string; text: string; action: "create" | "update" | "forget" }[];
+  suggestions: { projectId?: string | null; source?: MemorySource | null; id: string; title: string; text: string; action: "create" | "update" | "forget" }[];
 }
 
 export type MemoryRequest =
   | { kind: "index" }
+  | { kind: "search"; query: string }
   | { kind: "setMode"; mode: MemoryMode }
   | { kind: "setRecall" | "setExtract"; enabled: boolean }
   | { kind: "review"; id: string; accept: boolean }
-  | { kind: "save"; id?: string; expectedRevision: number; title: string; text: string; pinned: boolean }
+  | { kind: "save"; id?: string; projectId?: string | null; expectedRevision: number; title: string; text: string; pinned: boolean }
   | { kind: "forget"; id: string; expectedRevision: number }
   | { kind: "history"; id: string };

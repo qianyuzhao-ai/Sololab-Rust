@@ -396,9 +396,69 @@ export function notesTests({ open, workspace, checkAccessibility, engine }) {
     assert.equal(await page.evaluate(() => window.prompts[2].notes ?? null),null);
   });
 
+  test("memory notifications stay in the originating conversation and undo only their own change", async t => {
+    const page = await open(t, "/", async page => {
+      await workspace(page, session);
+      await page.addInitScript(() => {
+        const callbacks = new Map();
+        let next = 0;
+        window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
+        window.__TAURI_INTERNALS__ = {
+          metadata: { currentWindow: { label: "main" } },
+          transformCallback: fn => { callbacks.set(++next, fn); return next; },
+          unregisterCallback: id => callbacks.delete(id),
+          invoke: async (cmd, args) => {
+            if (cmd === "plugin:event|listen") {
+              if (args.event === "sololab://memory-notice") {
+                window.notifyMemory = payload => callbacks.get(args.handler)({ payload });
+              }
+              return args.handler;
+            }
+            if (cmd === "memory_request") {
+              window.lastMemoryRequest = args.request;
+              const entry = {
+                id: "pref", revision: 1, title: "书写规则", text: "使用中文", tags: [], pinned: true,
+                author: "agent:" + window.liveSession, updatedAt: "2026-01-01T00:00:00Z",
+                source: { kind: "correction", sessionId: window.liveSession, capturedAt: "2026-01-01T00:00:00Z" },
+              };
+              if (args.request.kind === "index") return {
+                memoryMode: "review", extractMemory: true, recallMemory: true, items: [entry], suggestions: [],
+              };
+              if (args.request.kind === "history") return [entry];
+              return null;
+            }
+            if (cmd === "notes_request") return { pages: [], tasks: [], links: [], trash: [] };
+            if (cmd === "list_sessions") return [];
+            return null;
+          },
+        };
+      });
+    });
+    await controls(page).button("示例会话").click();
+    await page.waitForFunction(() => window.liveSession && window.notifyMemory);
+    await page.evaluate(() => {
+      window.notifyMemory({ sessionId: "elsewhere", token: "other", title: "其他项目", action: "create" });
+      window.notifyMemory({ sessionId: window.liveSession, token: "mine", title: "提交规则", action: "update" });
+    });
+    await page.getByText("已更新记忆 · 提交规则").waitFor();
+    assert.equal(await page.getByText(/已记住 · 其他项目/).count(), 0);
+    await controls(page).button("撤销").press("Enter");
+    await page.getByText("已更新记忆 · 提交规则").waitFor({ state: "hidden" });
+    assert.deepEqual(await page.evaluate(() => window.lastMemoryRequest), { undo_token: "mine" });
+    await page.evaluate(() => window.notifyMemory({
+      sessionId: window.liveSession, token: "source", title: "书写规则", action: "create",
+    }));
+    const { button } = controls(page);
+    await button("管理记忆").click();
+    await button("编辑").click();
+    await page.getByText(/来源 · 用户纠错/).waitFor();
+    await button("查看来源会话").click();
+    await page.getByRole("textbox", { name: "输入消息" }).waitFor();
+  });
+
   test("note and memory settings retain focus, persist, and remain independent", async t => {
-    const page = await open(t, "/");
-    const { button, label, full, menu, press } = controls(page);
+    const page = await open(t, "/", page => workspace(page, session));
+    const { button, label, full, press } = controls(page);
     const radio = name => page.getByRole("radio", { name, exact: true });
     const selected = name => radio(name).and(page.locator(":checked")).waitFor();
     const nav = page.getByRole("navigation", { name: "设置导航" });
@@ -460,6 +520,7 @@ export function notesTests({ open, workspace, checkAccessibility, engine }) {
       const currentNotes = await readIndex();
       await button("添加记忆").click();
       await label("标题").fill("写作偏好");
+      await label("适用范围").selectOption("sample");
       await label("记忆内容").fill("先给出结论");
       await label("常驻").press("Space");
       await checkAccessibility(page);
@@ -467,7 +528,11 @@ export function notesTests({ open, workspace, checkAccessibility, engine }) {
       await page.getByText("写作偏好", { exact: true }).waitFor();
       await label("搜索记忆").fill("无匹配");
       await page.getByText("没有匹配的记忆。").waitFor();
-      await label("搜索记忆").fill("结论");
+      await label("搜索记忆").fill("偏好 结论");
+      await page.getByText("写作偏好", { exact: true }).waitFor();
+      await label("筛选记忆范围").selectOption("global");
+      await page.getByText("没有匹配的记忆。").waitFor();
+      await label("筛选记忆范围").selectOption("sample");
       await page.evaluate(() => {
         document.documentElement.classList.add("dark");
         document.documentElement.dataset.theme = "dark";
@@ -494,6 +559,7 @@ export function notesTests({ open, workspace, checkAccessibility, engine }) {
       assert.equal(await label("自动提炼").isChecked(), false);
       assert.equal(await label("自动召回").isChecked(), false);
       await button("编辑").click();
+      assert.equal(await label("适用范围").inputValue(), "sample");
       await label("载入历史版本").selectOption("1");
       assert.equal(await label("记忆内容").inputValue(), "先给出结论");
       await button("删除记忆").click();

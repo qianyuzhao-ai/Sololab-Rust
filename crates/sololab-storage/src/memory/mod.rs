@@ -1,7 +1,10 @@
 //! Application-wide memory. Only the settings command can approve proposals or change policy.
+mod changes;
+pub(crate) mod search;
 mod turn;
 use crate::local_db::*;
 use anyhow::{bail, ensure, Context, Result};
+pub use changes::MemoryChange;
 use chrono::Utc;
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
@@ -13,9 +16,32 @@ pub use turn::{MemoryCapture, TurnMemory};
 
 pub struct Memory {
     pub(crate) db: Connection,
+    project: Option<String>,
+    native_session: Option<String>,
+    changes: Vec<MemoryChange>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Source {
+    kind: String,
+    session_id: String,
+    native_session: Option<String>,
+    captured_at: String,
+}
+
+impl Source {
+    fn new(kind: &str, session: &str, native_session: Option<String>) -> Self {
+        Self {
+            kind: kind.into(),
+            session_id: session.into(),
+            native_session,
+            captured_at: Utc::now().to_rfc3339(),
+        }
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Entry {
     pub id: String,
@@ -26,6 +52,10 @@ pub(crate) struct Entry {
     pub tags: Vec<String>,
     pub updated_at: String,
     pub author: String,
+    #[serde(default)]
+    pub project_id: Option<String>,
+    #[serde(default)]
+    pub source: Option<Source>,
 }
 
 fn new_id() -> String {
@@ -43,6 +73,8 @@ impl Entry {
             tags: vec![],
             updated_at: String::new(),
             author: String::new(),
+            project_id: None,
+            source: None,
         }
     }
 }
@@ -72,7 +104,7 @@ fn index(tx: &Connection) -> Result<Value> {
     let suggestions = list(
         tx,
         "SELECT json_object(
-            'id',id, 'title',json_extract(body,'$.title'), 'text',json_extract(body,'$.text'),
+            'id',id,'projectId',json_extract(body,'$.projectId'),'source',json_extract(body,'$.source'), 'title',json_extract(body,'$.title'), 'text',json_extract(body,'$.text'),
             'action',CASE WHEN forget THEN 'forget' WHEN json_extract(body,'$.revision')=0
                           THEN 'create' ELSE 'update' END
          ) FROM suggestions ORDER BY rowid",
@@ -120,6 +152,7 @@ fn submit(
         return Ok(json!({"pending":true,"suggestionId":id}));
     }
     if forget {
+        tx.execute("DELETE FROM memory_fts WHERE memory_id=?", [&entry.id])?;
         tx.execute("DELETE FROM memories WHERE id=?", [&entry.id])?;
         tx.execute("DELETE FROM revisions WHERE id=?", [&entry.id])?;
         tx.execute(
@@ -138,9 +171,10 @@ fn submit(
         params![entry.id, rev, body.to_string()],
     )?;
     tx.execute(
-        "INSERT OR REPLACE INTO memories VALUES(?,?)",
+        "INSERT INTO memories VALUES(?,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body",
         params![entry.id, body.to_string()],
     )?;
+    search::update(tx, &entry.id, &body)?;
     Ok(json!({"id":entry.id,"revision":rev}))
 }
 
@@ -154,14 +188,20 @@ impl Memory {
         let db = Connection::open(dir.join("memory.sqlite3"))?;
         db.busy_timeout(Duration::from_secs(5))?;
         db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;")?;
-        Ok(Self { db })
+        Ok(Self {
+            db,
+            project: None,
+            native_session: None,
+            changes: vec![],
+        })
     }
 
     pub fn open(root: &Path) -> Result<Self> {
-        let Self { mut db } = Self::connect(root)?;
+        let mut memory = Self::connect(root)?;
+        let db = &mut memory.db;
         let version =
             |c: &Connection| c.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0));
-        if version(&db)? == 0 {
+        if version(db)? == 0 {
             if root.join("notes/notes.sqlite3").try_exists()? {
                 crate::notes::Notes::open(root)?;
             }
@@ -171,19 +211,33 @@ impl Memory {
             }
             tx.commit()?;
         }
-        ensure!(version(&db)? == 1, "请升级 SoloLab 后打开记忆库");
-        Ok(Self { db })
+        if version(db)? == 1 {
+            let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            if version(&tx)? == 1 {
+                search::rebuild(&tx)?;
+            }
+            tx.commit()?;
+        }
+        ensure!(version(db)? == 2, "请升级 SoloLab 后打开记忆库");
+        Ok(memory)
+    }
+
+    /// Bound by the desktop host, never by model-supplied tool arguments.
+    pub fn bind_session(&mut self, project: Option<String>, native_session: Option<String>) {
+        self.project = project;
+        self.native_session = native_session;
     }
 
     pub fn execute(&mut self, request: MemoryRequest) -> Result<Value> {
         use MemoryRequest::*;
         let behavior = match &request {
-            Index | History { .. } => TransactionBehavior::Deferred,
+            Index | Search { .. } | History { .. } => TransactionBehavior::Deferred,
             _ => TransactionBehavior::Immediate,
         };
         let tx = self.db.transaction_with_behavior(behavior)?;
         match request {
             Index => {}
+            Search { query } => return Ok(json!(search::find(&tx, &query, None, true)?)),
             History { id } => {
                 return Ok(json!(list(
                     &tx,
@@ -225,6 +279,7 @@ impl Memory {
                 title,
                 text,
                 pinned,
+                project_id,
             } => {
                 ensure!(
                     !title.trim().is_empty() && !text.trim().is_empty(),
@@ -242,6 +297,7 @@ impl Memory {
                 entry.title = title;
                 entry.text = text;
                 entry.pinned = pinned;
+                entry.project_id = project_id;
                 submit(&tx, &entry, "user", MemoryMode::Auto, false)?;
             }
             Forget {
@@ -273,40 +329,52 @@ impl Memory {
                 .filter(|v| !v.trim().is_empty())
                 .with_context(|| format!("请提供 {key}"))
         };
+        let scoped_read = |id: &str| -> Result<Entry> {
+            let entry = read(&tx, id)?;
+            ensure!(
+                entry.project_id.is_none() || entry.project_id == self.project,
+                "找不到这条记忆"
+            );
+            Ok(entry)
+        };
         match tool {
             "memory_read" | "memory_search" => {
                 ensure!(preference(&tx, "recallMemory", true)?, "用户已关闭记忆召回");
                 if tool == "memory_read" {
-                    return Ok(json!(read(&tx, field("id")?)?));
+                    let e = scoped_read(field("id")?)?;
+                    return Ok(
+                        json!({"id":e.id,"title":e.title,"text":e.text,"revision":e.revision,"pinned":e.pinned,
+                        "scope":if e.project_id.is_some(){"project"}else{"global"}}),
+                    );
                 }
-                let q = args["query"].as_str().unwrap_or_default().to_lowercase();
-                let mut hits = Vec::new();
-                for item in list(
-                    &tx,
-                    "SELECT body FROM memories ORDER BY json_extract(body,'$.updatedAt') DESC",
-                    &[],
-                )? {
-                    let e: Entry = serde_json::from_value(item)?;
-                    if e.title.to_lowercase().contains(&q) || e.text.to_lowercase().contains(&q) {
-                        hits.push(json!({"id":e.id,"title":e.title,"revision":e.revision,"excerpt":turn::clip(&e.text,240)}));
-                        if hits.len() == 50 {
-                            break;
-                        }
-                    }
-                }
-                Ok(json!({"items":hits}))
+                let q = args["query"].as_str().unwrap_or_default();
+                Ok(json!({"items":search::find(&tx,q,self.project.as_deref(),false)?}))
             }
             "memory_create" | "memory_update" | "memory_forget" => {
                 let author = format!("agent:{session}");
-                let key = receipt(&author, field("requestId")?, &(tool, args))?;
+                ensure!(args.get("projectId").is_none(), "项目由当前会话决定");
+                let key = if let Some(project) = &self.project {
+                    receipt(&author, field("requestId")?, &(project, tool, args))?
+                } else {
+                    receipt(&author, field("requestId")?, &(tool, args))?
+                };
                 if let Some(v) = replay(&tx, &key)? {
                     return Ok(v);
                 }
                 let mut entry = if tool == "memory_create" {
-                    Entry::new(String::new(), String::new())
+                    let mut e = Entry::new(String::new(), String::new());
+                    e.project_id = match args.get("scope").and_then(Value::as_str) {
+                        Some("global") => None,
+                        Some("project") => {
+                            Some(self.project.clone().context("当前会话未绑定项目")?)
+                        }
+                        None => self.project.clone(),
+                        _ => bail!("无效的记忆范围"),
+                    };
+                    e
                 } else {
                     ensure!(preference(&tx, "recallMemory", true)?, "用户已关闭记忆召回");
-                    let entry = read(&tx, field("id")?)?;
+                    let entry = scoped_read(field("id")?)?;
                     ensure!(
                         args["expectedRevision"].as_i64() == Some(entry.revision),
                         "请先读取最新版本"
@@ -321,15 +389,18 @@ impl Memory {
                         "记忆过长"
                     );
                 }
-                let result = submit(
+                let mode = memory_mode(&tx)?;
+                let previous = changes::snapshot(
                     &tx,
                     &entry,
-                    &author,
-                    memory_mode(&tx)?,
-                    tool == "memory_forget",
+                    tool == "memory_forget" && mode == MemoryMode::Auto,
                 )?;
+                entry.source = Some(Source::new("tool", session, self.native_session.clone()));
+                let result = submit(&tx, &entry, &author, mode, tool == "memory_forget")?;
                 record(&tx, key, &result)?;
                 tx.commit()?;
+                self.changes
+                    .push(MemoryChange::new(&entry, &result, previous));
                 Ok(result)
             }
             _ => bail!("未知记忆工具"),

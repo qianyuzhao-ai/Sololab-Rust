@@ -18,6 +18,7 @@ use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter, State};
 
 pub struct DesktopHostState {
+    pub(crate) memory_undo: crate::memory::UndoCache,
     pub session_manager: Arc<AcpSessionManager>,
     pub store: Mutex<LocalStore>,
     pub(crate) images: crate::message_image::SessionImages,
@@ -27,6 +28,7 @@ pub struct DesktopHostState {
 impl Default for DesktopHostState {
     fn default() -> Self {
         Self {
+            memory_undo: Default::default(),
             images: Default::default(),
             attachments: Arc::new(Default::default()),
             session_manager: Arc::new(AcpSessionManager::new(build_acp_child_env())),
@@ -665,7 +667,7 @@ pub async fn send_acp_prompt(
     }
     let mut blocks = Vec::new();
     let selected = crate::notes::prompt_context(notes.unwrap_or_default()).await?;
-    let mut context = crate::memory::prompt_context(&session_id, &text).await;
+    let mut context = crate::memory::prompt_context(&state, &session_id, &text).await;
     context.suffix = selected + &context.suffix;
     text.push_str(&context.suffix);
     if !text.trim().is_empty() {
@@ -680,7 +682,7 @@ pub async fn send_acp_prompt(
         .send_prompt(&session_id, blocks)
         .await
         .map_err(|e| e.to_string())?;
-    crate::memory::complete_turn(&window, context, &result.stop_reason).await;
+    crate::memory::complete_turn(&window, &session_id, context, &result.stop_reason).await;
     Ok(result)
 }
 

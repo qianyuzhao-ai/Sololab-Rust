@@ -47,6 +47,7 @@ fn agent_tools_enforce_review_mode_retries_and_revision_checks() -> Result<()> {
         title: "语言".into(),
         text: "简体中文".into(),
         pinned: true,
+        project_id: None,
     })?;
     assert!(db
         .execute(Review {
@@ -120,6 +121,7 @@ fn pinned_entries_and_matching_passages_share_a_bounded_budget() -> Result<()> {
             title: format!("专题 {n}"),
             text: format!("{}本期读书心得。", "甲乙".repeat(700)),
             pinned: n == 0,
+            project_id: None,
         })?;
     }
     assert_eq!(db.prepare_memory("s", "继续")?.recalled.len(), 1);
@@ -178,5 +180,183 @@ fn extraction_is_local_optional_and_yields_to_agent_writes_in_the_same_turn() ->
     let index = db.execute(Index)?;
     assert_eq!(index["suggestions"].as_array().unwrap().len(), 1);
     assert_eq!(index["suggestions"][0]["title"], "表达偏好");
+    Ok(())
+}
+
+#[test]
+fn project_isolation_includes_pinned_entries_and_direct_mcp_ids() -> Result<()> {
+    let dir = Temp::new();
+    let mut db = dir.open();
+    db.execute(SetMode {
+        mode: MemoryMode::Auto,
+    })?;
+    db.bind_session(Some("a".into()), Some("native-a".into()));
+    let created = db.agent(
+        "one",
+        "memory_create",
+        &json!({"title":"构建","text":"统一使用 pnpm","requestId":"1"}),
+    )?;
+    let id = created["id"].as_str().unwrap();
+    assert_eq!(
+        db.execute(Index)?["items"][0]["source"]["nativeSession"],
+        "native-a"
+    );
+    db.execute(Save {
+        id: Some(id.into()),
+        expected_revision: 1,
+        title: "构建".into(),
+        text: "统一使用 pnpm".into(),
+        pinned: true,
+        project_id: Some("a".into()),
+    })?;
+    db.agent(
+        "one",
+        "memory_create",
+        &json!({"title":"沟通","scope":"global","text":"使用中文","requestId":"2"}),
+    )?;
+    assert_eq!(
+        db.prepare_memory("one", "继续")?.recalled[0]["memoryId"],
+        id
+    );
+    assert_eq!(
+        db.agent("one", "memory_search", &json!({"query":"构建 pn"}))?["items"][0]["id"],
+        id
+    );
+    for project in [None, Some("b".into())] {
+        db.bind_session(project, None);
+        assert_eq!(db.prepare_memory("two", "中文 pnpm")?.recalled.len(), 1);
+        assert_eq!(
+            db.agent("two", "memory_search", &json!({}))?["items"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            db.agent("two", "memory_search", &json!({"query":"pnpm"}))?["items"],
+            json!([])
+        );
+        for tool in ["memory_read", "memory_update", "memory_forget"] {
+            assert!(db.agent("two",tool,&json!({"id":id,"requestId":"write","expectedRevision":2,"title":"xxx","text":"xxx"})).is_err());
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn corrections_remain_in_the_source_project_and_respect_opt_out() -> Result<()> {
+    let dir = Temp::new();
+    let mut db = dir.open();
+    for msg in [
+        "No worries, use whatever.",
+        "No, use npm this time.",
+        "不要再写入密码。",
+        "这次不要再改动。",
+        "请不要保存，纠正一下用 pnpm。",
+        "不是这个问题。",
+    ] {
+        assert!(db.prepare_memory("a", msg)?.capture.is_none(), "{msg}");
+    }
+    for (i, msg) in [
+        "不对，以后请用 pnpm。",
+        "No, use pnpm instead.",
+        "以后不要再用 npm。",
+        "I told you to use pnpm.",
+    ]
+    .iter()
+    .enumerate()
+    {
+        for project in ["a", "b"] {
+            db.bind_session(Some(project.into()), Some(format!("{project}-{i}")));
+            let plan = db.prepare_memory(project, msg)?.capture.unwrap();
+            db.bind_session(None, None);
+            assert!(db.finish_memory(plan)?);
+            let index = db.execute(Index)?;
+            let s = &index["suggestions"][0];
+            assert_eq!(s["source"]["kind"], "correction");
+            assert_eq!(s["source"]["sessionId"], project);
+            assert_eq!(s["projectId"], project);
+            assert!(db.prepare_memory("a", "pnpm")?.recalled.is_empty());
+            let change = db.take_changes().pop().unwrap();
+            db.undo(change)?;
+            assert_eq!(db.execute(Index)?["suggestions"], json!([]));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn undo_and_fts_follow_revisions_without_overwriting_later_edits() -> Result<()> {
+    let dir = Temp::new();
+    let mut db = dir.open();
+    db.execute(SetMode {
+        mode: MemoryMode::Auto,
+    })?;
+    let create = json!({"title":"开发工具","text":"优先用 Rust 编写","requestId":"create"});
+    let created = db.agent("a", "memory_create", &create)?;
+    let id = created["id"].as_str().unwrap();
+    db.agent("a", "memory_create", &create)?;
+    let mut changes = db.take_changes();
+    assert_eq!(changes.len(), 1);
+    let old = changes.pop().unwrap();
+    let search = || Search {
+        query: "工具 rus".into(),
+    };
+    assert_eq!(db.execute(search())?, json!([id]));
+    db.agent("a","memory_update",&json!({"title":"开发工具","text":"改为 Swift","id":id,"requestId":"update","expectedRevision":1}))?;
+    assert_eq!(db.execute(search())?, json!([]));
+    assert!(db.undo(old).is_err());
+    let update = db.take_changes().pop().unwrap();
+    db.undo(update)?;
+    assert_eq!(db.execute(search())?, json!([id]));
+    let before = db.execute(History { id: id.into() })?;
+    db.agent(
+        "a",
+        "memory_forget",
+        &json!({"id":id,"requestId":"delete","expectedRevision":3}),
+    )?;
+    let deleted = db.take_changes().pop().unwrap();
+    assert_eq!(db.execute(search())?, json!([]));
+    db.undo(deleted)?;
+    assert_eq!(db.execute(History { id: id.into() })?, before);
+    assert_eq!(db.execute(search())?, json!([id]));
+    let plan = db
+        .prepare_memory("a", "我喜欢先看结论再看细节。")?
+        .capture
+        .unwrap();
+    db.finish_memory(plan)?;
+    let change = db.take_changes().pop().unwrap();
+    assert_eq!(change.action, "create");
+    db.undo(change)?;
+    assert!(db.prepare_memory("a", "结论")?.recalled.is_empty());
+    Ok(())
+}
+
+#[test]
+fn version_one_upgrades_and_all_pinned_preferences_survive_the_budget() -> Result<()> {
+    let dir = Temp::new();
+    let db = dir.open();
+    db.db
+        .execute_batch("DROP TABLE memory_fts; PRAGMA user_version=1;")?;
+    for n in 0..6 {
+        let body = json!({"id":n.to_string(),"title":"个人偏好","text":"统一使用中文","pinned":true,"tags":[],"updatedAt":"","revision":1,"author":"user"});
+        db.db.execute(
+            "INSERT INTO memories VALUES(?,?)",
+            params![n.to_string(), body.to_string()],
+        )?;
+    }
+    drop(db);
+    let mut db = dir.open();
+    assert_eq!(
+        db.execute(Search {
+            query: "偏好 中文".into()
+        })?
+        .as_array()
+        .unwrap()
+        .len(),
+        6
+    );
+    db.bind_session(Some("new".into()), None);
+    assert_eq!(db.prepare_memory("x", "继续")?.recalled.len(), 6);
     Ok(())
 }

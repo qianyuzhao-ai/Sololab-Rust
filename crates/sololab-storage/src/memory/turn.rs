@@ -17,6 +17,8 @@ pub struct MemoryCapture {
     mode: MemoryMode,
     last_request: i64,
     facts: Vec<String>,
+    project: Option<String>,
+    native_session: Option<String>,
 }
 
 impl Memory {
@@ -28,7 +30,7 @@ impl Memory {
         let tx = self.db.transaction()?;
         let mut result = TurnMemory::default();
         if preference(&tx, "recallMemory", true)? {
-            result.recalled = recall(&tx, message)?;
+            result.recalled = recall(&tx, message, self.project.as_deref())?;
         }
         let mode = memory_mode(&tx)?;
         if mode != MemoryMode::Manual && preference(&tx, "extractMemory", true)? {
@@ -43,6 +45,8 @@ impl Memory {
                         |r| r.get(0),
                     )?,
                     facts,
+                    project: self.project.clone(),
+                    native_session: self.native_session.clone(),
                 });
             }
         }
@@ -68,25 +72,50 @@ impl Memory {
         if handled {
             return Ok(false);
         }
-        let mut changed = false;
+        let mut changes = Vec::new();
         for fact in plan.facts {
             // A receipt survives a dismissal, edit or trash operation. Retain
             // only the digest, never a second copy of the user's original words.
             let normalized = normalize(&fact);
-            let hash = BASE64_URL_SAFE_NO_PAD.encode(Sha256::digest(normalized.as_bytes()));
+            let correction = is_correction(&fact);
+            let project_rule = is_project_rule(&fact);
+            let project = if correction || project_rule {
+                plan.project.clone()
+            } else {
+                None
+            };
+            if project_rule && project.is_none() {
+                continue;
+            }
+            let digest_input = project
+                .as_ref()
+                .map_or_else(|| normalized.clone(), |id| format!("{id}\0{normalized}"));
+            let hash = BASE64_URL_SAFE_NO_PAD.encode(Sha256::digest(digest_input.as_bytes()));
             let key = receipt("extracted", &hash, &normalized)?;
             if replay(&tx, &key)?.is_some() {
                 continue;
             }
-            if !already_recorded(&tx, &normalized)? {
+            if !already_recorded(&tx, &normalized, project.as_deref())? {
                 let title = clip(fact.trim_end_matches(['。', '.', '！', '!']), 26);
-                let entry = Entry::new(title, fact);
-                submit(&tx, &entry, &plan.author, plan.mode, false)?;
-                changed = true;
+                let mut entry = Entry::new(title, fact);
+                entry.project_id = project;
+                entry.source = Some(Source::new(
+                    if correction {
+                        "correction"
+                    } else {
+                        "extraction"
+                    },
+                    plan.author.trim_start_matches("agent:"),
+                    plan.native_session.clone(),
+                ));
+                let result = submit(&tx, &entry, &plan.author, plan.mode, false)?;
+                changes.push(MemoryChange::new(&entry, &result, None));
             }
             record(&tx, key, &Value::Null)?;
         }
         tx.commit()?;
+        let changed = !changes.is_empty();
+        self.changes.extend(changes);
         Ok(changed)
     }
 }
@@ -98,9 +127,12 @@ fn normalize(text: &str) -> String {
         .collect()
 }
 
-fn already_recorded(tx: &Connection, fact: &str) -> Result<bool> {
-    let mut stmt = tx.prepare("SELECT json_extract(body,'$.text') FROM memories UNION ALL SELECT json_extract(body,'$.text') FROM suggestions")?;
-    let mut rows = stmt.query([])?;
+fn already_recorded(tx: &Connection, fact: &str, project: Option<&str>) -> Result<bool> {
+    let mut stmt = tx.prepare(
+        "SELECT json_extract(body,'$.text') FROM memories WHERE json_extract(body,'$.projectId') IS ?1
+         UNION ALL SELECT json_extract(body,'$.text') FROM suggestions WHERE json_extract(body,'$.projectId') IS ?1"
+    )?;
+    let mut rows = stmt.query([project])?;
     while let Some(row) = rows.next()? {
         let line: String = row.get(0)?;
         if line.lines().any(|s| normalize(s) == fact) {
@@ -210,18 +242,12 @@ fn matches(text: &str, words: &HashSet<String>) -> (usize, usize) {
     )
 }
 
-fn recall(tx: &Connection, prompt: &str) -> Result<Vec<Value>> {
+fn recall(tx: &Connection, prompt: &str, project: Option<&str>) -> Result<Vec<Value>> {
     let words = search_terms(prompt);
-    let mut pages = tx.prepare("SELECT body FROM memories")?;
     let mut best = Vec::new();
-    let mut rows = pages.query([])?;
-    while let Some(row) = rows.next()? {
-        let page: Entry = serde_json::from_str(row.get_ref(0)?.as_str()?)?;
-        let priority = if page.pinned && page.id == "memory" {
-            2
-        } else {
-            u8::from(page.pinned)
-        };
+    let mut pinned = Vec::new();
+    for page in search::candidates(tx, &words, project)? {
+        let priority = u8::from(page.project_id.is_some());
         let title_score = matches(&page.title, &words).0 + matches(&page.tags.join(" "), &words).0;
         let mut text = String::new();
         let mut length = 0;
@@ -254,14 +280,15 @@ fn recall(tx: &Connection, prompt: &str) -> Result<Vec<Value>> {
             }
         }
         let relevance = title_score * 3 + strongest;
-        if text.is_empty() || (priority == 0 && relevance == 0) {
+        if text.is_empty() || (!page.pinned && relevance == 0) {
             continue;
         }
         let mut text = clip(&text, MAX_CHARS);
         if strongest > 0 && !text.contains(&excerpt) {
             text = excerpt;
         }
-        best.push((
+        let target = if page.pinned { &mut pinned } else { &mut best };
+        target.push((
             (
                 priority,
                 relevance,
@@ -270,13 +297,77 @@ fn recall(tx: &Connection, prompt: &str) -> Result<Vec<Value>> {
             ),
             json!({
                 "memoryId":page.id,"title":clip(&page.title,64),
-                "revision":page.revision,"text":text,
+                "revision":page.revision,"text":text,"scope":if page.project_id.is_some(){"project"}else{"global"},
             }),
         ));
-        best.sort_unstable_by(|a, b| b.0.cmp(&a.0));
-        best.truncate(MAX_PAGES);
+        if !page.pinned {
+            target.sort_unstable_by(|a, b| b.0.cmp(&a.0));
+            target.truncate(MAX_PAGES);
+        }
     }
-    Ok(best.into_iter().map(|(_, value)| value).collect())
+    pinned.sort_unstable_by(|a, b| b.0.cmp(&a.0));
+    best.truncate(MAX_PAGES.saturating_sub(pinned.len()));
+    pinned.extend(best);
+    Ok(pinned.into_iter().map(|(_, value)| value).collect())
+}
+
+fn is_project_rule(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    [
+        "这个项目",
+        "本项目",
+        "这个仓库",
+        "本仓库",
+        "this project",
+        "this repo",
+    ]
+    .iter()
+    .any(|term| lower.contains(term))
+}
+
+fn is_correction(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    let text = lower
+        .strip_prefix("请记住")
+        .or_else(|| lower.strip_prefix("记住"))
+        .unwrap_or(&lower)
+        .trim_start_matches(['，', ',', ' ']);
+    if [
+        "以后不要",
+        "以后别",
+        "不要再",
+        "请不要再",
+        "别再",
+        "我说过了",
+        "我已经说过",
+        "你又忘了",
+        "纠正一下",
+        "i told you to ",
+        "i said to ",
+        "please stop using ",
+        "stop using ",
+        "i already told you ",
+        "please don't use ",
+        "never use ",
+        "do not use ",
+        "don't use ",
+    ]
+    .iter()
+    .any(|s| text.starts_with(s))
+    {
+        return true;
+    }
+    (text.starts_with("不是") && text.contains("而是"))
+        || (text.starts_with("用") && text.contains("而不是"))
+        || (text.starts_with("use ") && text.contains(" instead of "))
+        || (["不对，", "错了，", "no, ", "wrong, ", "actually, "]
+            .iter()
+            .any(|s| text.starts_with(s))
+            && [
+                "请用", "使用", "改用", "应该", "以后", "use ", "always ", "instead",
+            ]
+            .iter()
+            .any(|s| text.contains(s)))
 }
 
 // Be deliberately conservative: only explicit statements from the user's own
@@ -333,6 +424,11 @@ fn extract(message: &str) -> Vec<String> {
             "本次",
             "暂时",
             "这条",
+            "仅限",
+            "这回",
+            "just this",
+            "only once",
+            "temporarily",
             "当前",
             "today",
             "this time",
@@ -369,6 +465,11 @@ fn extract(message: &str) -> Vec<String> {
         .into_iter()
         .find(|s| lower.starts_with(s));
         if explicit.is_none()
+            && !is_correction(sentence)
+            && !(is_project_rule(sentence)
+                && ["统一", "始终", "以后", "always ", "must "]
+                    .iter()
+                    .any(|t| lower.contains(t)))
             && ![
                 "我更喜欢",
                 "我喜欢",

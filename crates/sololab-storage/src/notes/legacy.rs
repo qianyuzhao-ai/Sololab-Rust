@@ -29,11 +29,12 @@ impl Notes {
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         match dest.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))? {
             0 => dest.execute_batch(include_str!("../memory/schema.sql"))?,
-            1 => {}
+            1 | 2 => {}
             _ => bail!("请升级 SoloLab 后迁移记忆"),
         }
         if !preference(&dest, "importedNotesV1", false)? {
             import(&tx, &dest)?;
+            crate::memory::search::rebuild(&dest)?;
             set_preference(&dest, "importedNotesV1", true)?;
         }
         dest.commit()?;
@@ -68,6 +69,8 @@ fn import(src: &Connection, dest: &Connection) -> Result<()> {
         let doc: NoteDocument = serde_json::from_str(&raw)?;
         let p = doc.page;
         Ok(Entry {
+            project_id: None,
+            source: None,
             title: name(&p).into(),
             text: readable(&doc.blocks, &names, 0),
             pinned: p.id == "memory" || p.tags.iter().any(|t| t == "常驻"),
