@@ -59,6 +59,27 @@ import AppKit
         view.mouseMoved(with: mouse(.mouseMoved, outside))
         precondition(charm.opacity == 0 && clicks == 0)
         view.mouseMoved(with: mouse(.mouseMoved, strip))
+        precondition(face.x > strip.x && charm.position.x < strip.x)
+        view.mouseExited(with: mouse(.mouseMoved, outside))
+
+        for direction: CGFloat in [-1, 1] {
+            let entry = NSPoint(x: strip.x + direction * 80, y: strip.y)
+            view.mouseEntered(with: mouse(.mouseMoved, entry))
+            let offset = charm.position.x - strip.x
+            precondition(offset * direction < 0 && abs(offset) > abs(face.x - strip.x))
+            let anchor = charm.position
+            let opposite = NSPoint(x: strip.x - direction * 60, y: strip.y)
+            view.mouseMoved(with: mouse(.mouseMoved, opposite))
+            precondition(charm.position == anchor)
+            view.mouseMoved(with: mouse(.mouseMoved, entry))
+            let halfway = NSPoint(x: (entry.x + anchor.x) / 2, y: anchor.y - 18)
+            view.mouseMoved(with: mouse(.mouseMoved, halfway))
+            precondition(charm.opacity == 1 && charm.position == anchor)
+            view.mouseExited(with: mouse(.mouseMoved, outside))
+        }
+
+        view.mouseMoved(with: mouse(.mouseMoved, strip))
+        precondition(charm.position.x == face.x)
         view.mouseDown(with: mouse(.leftMouseDown, face))
         precondition((charm.animation(forKey: "pull") == nil) == reduced)
         view.mouseUp(with: mouse(.leftMouseUp, face))

@@ -562,9 +562,9 @@ private final class NotchCharm: CALayer {
     override init(layer: Any) { super.init(layer: layer) }
     required init?(coder: NSCoder) { fatalError() }
 
-    func move(to anchor: CGPoint, visible: Bool, animated: Bool) {
+    func move(to anchor: CGPoint, visible: Bool, animated: Bool, initialAngle: CGFloat) {
         let current = presentation() ?? self
-        let from = current.position
+        let fromY = current.position.y
         let angle = atan2(current.transform.m12, current.transform.m11)
         let alpha = current.opacity
         removeAllAnimations()
@@ -572,16 +572,17 @@ private final class NotchCharm: CALayer {
         opacity = visible ? 1 : 0
         guard animated else { return }
 
-        let drop = CASpringAnimation(keyPath: "position")
-        drop.fromValue = from
-        drop.toValue = position
+        // Drop from the new attachment point without sweeping across the cursor.
+        let drop = CASpringAnimation(keyPath: "position.y")
+        drop.fromValue = fromY
+        drop.toValue = position.y
         drop.stiffness = 460
         drop.damping = visible ? 26 : 39
         drop.duration = drop.settlingDuration
         add(drop, forKey: "drop")
 
         let swing = CASpringAnimation(keyPath: "transform.rotation.z")
-        swing.fromValue = visible && alpha < 0.05 ? -0.52 : angle
+        swing.fromValue = visible && alpha < 0.05 ? initialAngle : angle
         swing.toValue = 0
         swing.stiffness = 245
         swing.damping = visible ? 8 : 24
@@ -606,6 +607,10 @@ private final class NotchPeekView: NSView {
     private let charm = NotchCharm()
     private var tracking: NSTrackingArea?
     private var hovered = false
+    private var charmOffset: CGFloat = 0
+    private var nextCenterOffset: CGFloat = 34
+    private var lastStripX: CGFloat = 0
+    private var stripBottom: CGFloat { NotchCharm.clearance - 10 }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -647,7 +652,7 @@ private final class NotchPeekView: NSView {
         guard bounds.contains(point) else { return false }
         // Preserve the original idle strip. Only the hanging pull itself
         // extends the target down into the workspace.
-        return point.y >= NotchCharm.clearance - 10 || (hovered && abs(point.x - bounds.midX) <= 22)
+        return point.y >= stripBottom || (hovered && abs(point.x - charm.position.x) <= 22)
     }
 
     override func mouseEntered(with event: NSEvent) {
@@ -655,7 +660,29 @@ private final class NotchPeekView: NSView {
     }
 
     override func mouseMoved(with event: NSEvent) {
-        setHovered(containsTarget(convert(event.locationInWindow, from: nil)), animated: true)
+        let point = convert(event.locationInWindow, from: nil)
+        if bounds.contains(point) && point.y >= stripBottom {
+            lastStripX = point.x
+            if !hovered {
+                let entry = point.x - bounds.midX
+                if abs(entry) <= 10 {
+                    charmOffset = nextCenterOffset
+                    nextCenterOffset.negate()
+                } else {
+                    charmOffset = (entry < 0 ? 1 : -1) * notchWidth / 4
+                }
+            }
+        } else if hovered && bounds.contains(point) {
+            // Keep the diagonal route from the strip to the cat open for
+            // hover only. Clicks still require the strip or the charm itself.
+            let targetX = charm.position.x
+            let progress = min(1, (stripBottom - point.y) / 14)
+            let edge = lastStripX + (targetX - lastStripX) * progress
+            if point.x >= min(edge, targetX) - 22 && point.x <= max(edge, targetX) + 22 {
+                return
+            }
+        }
+        setHovered(containsTarget(point), animated: true)
     }
 
     override func mouseExited(with event: NSEvent) {
@@ -723,8 +750,9 @@ private final class NotchPeekView: NSView {
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        charm.move(to: CGPoint(x: bounds.midX, y: rect.minY + 1),
-                   visible: hovered, animated: animated && !reduced)
+        charm.move(to: CGPoint(x: bounds.midX + charmOffset, y: rect.minY + 1),
+                   visible: hovered, animated: animated && !reduced,
+                   initialAngle: charmOffset < 0 ? -0.52 : 0.52)
         for layer in [shapeLayer, rimLayer] {
             let current = layer.presentation() ?? layer
             if animated && !reduced, let previous = current.path {
