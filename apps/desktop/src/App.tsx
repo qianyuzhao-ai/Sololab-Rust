@@ -268,7 +268,7 @@ export function App() {
         className="sl-workbench flex h-full w-full overflow-hidden text-content-primary"
         data-sidebar-open={sidebarOpen || !!settings}
       >
-        <div className={notes.space ? "hidden" : "contents"} inert={notes.space}>
+        <div className={notes.space ? "hidden" : "flex shrink-0"} inert={notes.space}>
           <Sidebar
             inspectorOpen={wb.inspectorOpen}
             activeSessionId={wb.activeSessionId}
@@ -300,11 +300,12 @@ export function App() {
         </div>
 
         <div
-          hidden={!!settings || notes.space}
-          inert={!!settings || notes.space}
+          hidden={notes.space}
+          inert={notes.space}
+          data-settings={!!settings}
           data-inspector-open={wb.inspectorOpen}
           className={
-            settings || notes.space
+            notes.space
               ? "sl-workarea hidden min-w-0 flex-1"
               : "sl-workarea flex min-w-0 flex-1"
           }
@@ -367,56 +368,56 @@ export function App() {
             onSelectTab={wb.selectInspectorTab}
             open={wb.inspectorOpen}
           />
+
+          {settings && (
+            <SettingsContent
+              tab={settings}
+              onSelectTab={openSettings}
+              memorySessions={wb.orderedSessions}
+              onMemorySource={id => {
+                setSettings(null);
+                notes.setSpace(false);
+                wb.selectSession(id);
+              }}
+              notes={notes.store}
+              onOpenNotebook={() => {
+                setSettings(null);
+                notes.setSpace(true);
+              }}
+              navTick={settingsNavTick}
+              archive={{
+                sessions: wb.archivedSessions,
+                projects: wb.workspaces,
+                busy: wb.archiveBusy,
+                refresh: wb.refreshSessions,
+                syncing: wb.syncing,
+                syncError: wb.syncError,
+                restore: async (id) => {
+                  const { failures } = await wb.changeArchive([id], false);
+                  if (failures.length) throw new Error(failures[0]);
+                },
+              }}
+              menuStyle={menuStyle}
+              onMenuStyle={(value) => {
+                setMenuStyle(value);
+                saveMenuStyle(value);
+              }}
+              runningSubmitMode={runningSubmitMode}
+              onRunningSubmitMode={(value) => {
+                setRunningSubmitMode(value);
+                saveRunningSubmitMode(value);
+              }}
+              agents={wb.agents}
+              options={wb.options}
+              theme={wb.theme}
+              setTheme={wb.setTheme}
+              refresh={wb.refreshAgents}
+              onDoctor={() => setDoctorOpen(true)}
+            />
+          )}
         </div>
 
         {notes.content}
-
-        {settings && (
-          <SettingsContent
-            tab={settings}
-            onSelectTab={openSettings}
-            memorySessions={wb.orderedSessions}
-            onMemorySource={id => {
-              setSettings(null);
-              notes.setSpace(false);
-              wb.selectSession(id);
-            }}
-            notes={notes.store}
-            onOpenNotebook={() => {
-              setSettings(null);
-              notes.setSpace(true);
-            }}
-            navTick={settingsNavTick}
-            archive={{
-              sessions: wb.archivedSessions,
-              projects: wb.workspaces,
-              busy: wb.archiveBusy,
-              refresh: wb.refreshSessions,
-              syncing: wb.syncing,
-              syncError: wb.syncError,
-              restore: async (id) => {
-                const { failures } = await wb.changeArchive([id], false);
-                if (failures.length) throw new Error(failures[0]);
-              },
-            }}
-            menuStyle={menuStyle}
-            onMenuStyle={(value) => {
-              setMenuStyle(value);
-              saveMenuStyle(value);
-            }}
-            runningSubmitMode={runningSubmitMode}
-            onRunningSubmitMode={(value) => {
-              setRunningSubmitMode(value);
-              saveRunningSubmitMode(value);
-            }}
-            agents={wb.agents}
-            options={wb.options}
-            theme={wb.theme}
-            setTheme={wb.setTheme}
-            refresh={wb.refreshAgents}
-            onDoctor={() => setDoctorOpen(true)}
-          />
-        )}
 
         <MemoryNotices
           sessionId={settings || notes.space || dialogProject || notice || wb.archiveBusy ? undefined : wb.activeSession?.id}

@@ -123,7 +123,9 @@ body {
   }
 }
 
-.sl-workarea:has(> .sl-inspector[data-fullscreen="true"]) > main {
+/* Keep the same flex item beside the sidebar while switching views in WebKit. */
+.sl-workarea[data-settings="true"] > :is(.sl-session-stage, .sl-inspector),
+.sl-workarea:has(> .sl-inspector[data-fullscreen="true"]) > .sl-session-stage {
   display: none;
 }
 

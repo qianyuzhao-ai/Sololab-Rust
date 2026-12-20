@@ -510,6 +510,39 @@ export function streamTests({ open, workspace, checkAccessibility, focused }) {
     await page.getByText("已回答（2 题）").waitFor();
   });
 
+  test("returning from settings keeps the chat between the sidebar and window edge", async t => {
+    const page = await chat(t);
+    await page.setViewportSize({ width: 1240, height: 800 });
+    await page.evaluate(() => document.documentElement.classList.add("mac-vibrancy"));
+    await send(page, user("检查布局"), { type: "message_delta", text: "回复" });
+    await page.locator("[data-turn-id]").first().waitFor();
+    const button = name => page.getByRole("button", { name, exact: true });
+    const bounds = () => page.locator(".sl-workarea").evaluate(area => {
+      const sidebar = document.querySelector(".sl-sidebar").getBoundingClientRect();
+      const rect = area.getBoundingClientRect();
+      return [sidebar.right, rect.left, rect.right, window.innerWidth];
+    });
+    const initial = await bounds();
+    for (const colorScheme of ["light", "dark"]) {
+      await page.emulateMedia({ colorScheme });
+      if (colorScheme === "dark") await button("打开右侧扩展工作台").click();
+      const stage = page.locator(".sl-session-stage");
+      const before = await stage.boundingBox();
+      await button("设置").click();
+      await page.getByRole("main", { name: "设置" }).waitFor();
+      assert.deepEqual(await bounds(), initial);
+      assert.equal(await stage.isVisible(), false);
+      assert.equal(await page.locator(".sl-inspector").isVisible(), false);
+      await button("返回应用").click();
+      await stage.waitFor();
+      assert.deepEqual(await stage.boundingBox(), before);
+      const actual = await bounds();
+      assert.equal(actual[0], actual[1]);
+      assert.equal(actual[2], actual[3]);
+      assert.deepEqual(actual, initial);
+    }
+  });
+
   test("new chat keeps the composer aligned with active conversations", async t => {
     const page = await chat(t);
     await send(page, user("位置对齐"));
