@@ -539,7 +539,7 @@ export function SessionStage({
           <div className="@container shrink-0 overflow-x-clip pt-3 pb-4">
             {latestAgyPlan && activeSession && (
               <AgyTaskDock
-                key={activeSession.id}
+                key={`agy-task-dock:${activeSession.id}`}
                 planId={latestAgyPlan.id}
                 entries={latestAgyPlan.entries}
                 running={activeSession.runningTurn}

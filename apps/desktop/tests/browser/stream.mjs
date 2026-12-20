@@ -1013,4 +1013,95 @@ export function streamTests({ open, workspace, checkAccessibility, focused }) {
     assert.ok(new Set(inspectorCloseRun.widths).size <= 2,
       `expected at most 2 distinct widths during inspector close, got: ${inspectorCloseRun.widths.join(", ")}`);
   });
+
+  test("agy task dock never duplicates or leaks across session switches", async (t) => {
+    const consoleErrors = [];
+    const page = await open(t, "/", async (page) => {
+      page.on("console", (msg) => {
+        if (msg.type() === "error") consoleErrors.push(msg.text());
+      });
+      await workspace(page, host + `
+        tauriBridge.listSessions = async () => [
+          { sessionId: "s-a", cwd: "/elsewhere", title: "会话 A", updatedAt: "2026-01-03T00:00:00Z" },
+          { sessionId: "s-b", cwd: "/elsewhere", title: "会话 B", updatedAt: "2026-01-02T00:00:00Z" },
+          { sessionId: "s-c", cwd: "/elsewhere", title: "会话 C", updatedAt: "2026-01-01T00:00:00Z" },
+        ];
+        tauriBridge.loadSession = async (provider, sessionId, acpSessionId, cwd, preview) => {
+          if (!preview) window.liveSession = sessionId;
+          const history = acpSessionId === "s-a"
+            ? [
+                { sessionId, type: "user_message_delta", text: "任务 A" },
+                { sessionId, type: "plan_updated", entries: [
+                  { content: "A1", status: "done" },
+                  { content: "A2", status: "done" },
+                ] },
+                { sessionId, type: "message_delta", text: "完成 A" },
+                { sessionId, type: "turn_completed", stopReason: "end_turn" },
+              ]
+            : acpSessionId === "s-b"
+              ? [
+                  { sessionId, type: "user_message_delta", text: "任务 B" },
+                  { sessionId, type: "plan_updated", entries: [
+                    { content: "B1", status: "done" },
+                    { content: "B2", status: "in_progress" },
+                    { content: "B3", status: "pending" },
+                  ] },
+                ]
+              : [
+                  { sessionId, type: "user_message_delta", text: "普通会话 C" },
+                  { sessionId, type: "message_delta", text: "无任务清单" },
+                  { sessionId, type: "turn_completed", stopReason: "end_turn" },
+                ];
+          return { summary: { provider, sessionId, acpSessionId, cwd }, history };
+        };
+      `, "agy");
+    });
+
+    const rowA = page.getByRole("button", { name: "会话 A", exact: true });
+    const rowB = page.getByRole("button", { name: "会话 B", exact: true });
+    const rowC = page.getByRole("button", { name: "会话 C", exact: true });
+    const docks = page.locator('section[aria-label="实时任务清单"]');
+
+    await rowA.click();
+    await docks.first().waitFor();
+    assert.equal(await docks.count(), 1);
+
+    // Switch to B: A's dock must unmount cleanly and only B's dock remains.
+    await rowB.click();
+    await docks.first().getByText("B2").waitFor();
+    assert.equal(await docks.count(), 1);
+
+    // Expand B, then switch back to A: B's dock must unmount cleanly.
+    await docks.first().locator("button").first().click();
+    await docks.first().getByText("B3").waitFor();
+    assert.equal(await docks.count(), 1);
+
+    await rowA.click();
+    await docks.first().getByText("全部步骤已完成").waitFor();
+    assert.equal(await docks.count(), 1);
+
+    // Verify A's dock still expands, collapses, and dismisses after round-trip switching.
+    const triggerA = docks.first().getByRole("button", { name: /全部步骤已完成/ });
+    await triggerA.click();
+    await docks.first().getByText("A1").waitFor();
+    await triggerA.click();
+    await docks.first().getByText("A1").waitFor({ state: "hidden" });
+    await docks.first().getByRole("button", { name: "隐藏任务清单" }).click();
+    await docks.first().waitFor({ state: "detached" });
+    assert.equal(await docks.count(), 0);
+
+    // Switch to C (no plan) -> 0 docks, then back to B -> exactly 1 dock.
+    await rowC.click();
+    await page.getByText("无任务清单").waitFor();
+    assert.equal(await docks.count(), 0);
+
+    await rowB.click();
+    await docks.first().getByText("B2").waitFor();
+    assert.equal(await docks.count(), 1);
+
+    assert.deepEqual(
+      consoleErrors.filter((msg) => /same key|two children/i.test(msg)),
+      [],
+    );
+  });
 }
