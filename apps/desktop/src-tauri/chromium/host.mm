@@ -22,19 +22,37 @@ extern "C" void chromium_test_present() {
     }
 }
 
-extern "C" void chromium_test_address() {
-    if (!running || selected < 0 || !pages.count(selected)) return;
-    NSView *view = pages.at(selected)->container;
-    NSPoint point = [view convertPoint:NSMakePoint(38, NSHeight(view.bounds) / 2) toView:nil];
-    for (NSEventType type : {NSEventTypeLeftMouseDown, NSEventTypeLeftMouseUp}) {
-        [NSApp postEvent:[NSEvent mouseEventWithType:type location:point modifierFlags:0
-             timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:window.windowNumber
-             context:nil eventNumber:0 clickCount:1 pressure:type == NSEventTypeLeftMouseDown ? 1 : 0] atStart:NO];
+extern "C" void chromium_test_shortcut(unsigned char letter) {
+    if (!running || !window) return;
+    unsigned short code;
+    switch (letter) {
+        case 'l': code = 37; break;
+        case 'f': code = 3; break;
+        case 'd': code = 2; break;
+        case '=': code = 24; break;
+        case 'w': code = 13; break;
+        case 't': case 'T': code = 17; break;
+        default: return;
     }
+    // Exercise zoom after Esc, restore after closing the last web view,
+    // and closing a new blank tab, all without clicking to reset focus.
+    NSPoint point = NSZeroPoint;
+    if (letter != '=' && letter != 'T' && selected >= 0 && pages.count(selected)) {
+        NSView *view = pages.at(selected)->container;
+        point = [view convertPoint:NSMakePoint(38, NSHeight(view.bounds) / 2) toView:nil];
+        for (NSEventType type : {NSEventTypeLeftMouseDown, NSEventTypeLeftMouseUp}) {
+            [NSApp postEvent:[NSEvent mouseEventWithType:type location:point modifierFlags:0
+                 timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:window.windowNumber
+                 context:nil eventNumber:0 clickCount:1 pressure:type == NSEventTypeLeftMouseDown ? 1 : 0] atStart:NO];
+        }
+    }
+    NSString *key = [NSString stringWithFormat:@"%c", letter];
+    NSEventModifierFlags flags = NSEventModifierFlagCommand;
+    if (letter == 'T') flags |= NSEventModifierFlagShift;
     for (NSEventType type : {NSEventTypeKeyDown, NSEventTypeKeyUp}) {
-        [NSApp postEvent:[NSEvent keyEventWithType:type location:point modifierFlags:NSEventModifierFlagCommand
+        [NSApp postEvent:[NSEvent keyEventWithType:type location:point modifierFlags:flags
               timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:window.windowNumber
-              context:nil characters:@"l" charactersIgnoringModifiers:@"l" isARepeat:NO keyCode:37] atStart:NO];
+              context:nil characters:key charactersIgnoringModifiers:key isARepeat:NO keyCode:code] atStart:NO];
     }
 }
 #endif

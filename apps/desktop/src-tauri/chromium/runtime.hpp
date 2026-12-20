@@ -2,6 +2,8 @@
 #import <objc/runtime.h>
 #import <WebKit/WebKit.h>
 #include <atomic>
+#include <cmath>
+#include <string>
 #include <map>
 #include <signal.h>
 #include <crt_externs.h>
@@ -88,16 +90,25 @@ template <class T> struct Handler : T {
     }
 };
 
+struct Transfer {
+    NSString *name;
+    cef_download_item_callback_t *control;
+};
+
 struct Page : Lifetime {
+    std::map<uint32_t, Transfer> downloads;
     int id, group;
     NSView *container;
     cef_browser_t *browser = nullptr;
     cef_request_context_t *context = nullptr;
     cef_registration_t *observer = nullptr;
     bool removed = false;
+    bool finding = false;
+    int search = -1, matches = 0, ordinal = 0, zoom = 100;
     Handler<cef_client_t> client{this};
     Handler<cef_life_span_handler_t> life{this};
     Handler<cef_focus_handler_t> focus{this};
+    Handler<cef_find_handler_t> find{this};
     Handler<cef_display_handler_t> display{this};
     Handler<cef_load_handler_t> load{this};
     Handler<cef_request_handler_t> request{this};
@@ -149,15 +160,24 @@ WKWebView *workbench(NSView *parent) {
 
 bool handleShortcut(NSEvent *event) {
     if (!notify || selected < 0 || event.type != NSEventTypeKeyDown ||
-        !(event.modifierFlags & NSEventModifierFlagCommand) ||
-        (event.modifierFlags & (NSEventModifierFlagControl | NSEventModifierFlagOption | NSEventModifierFlagShift)) ||
+        (event.modifierFlags & (NSEventModifierFlagControl | NSEventModifierFlagOption)) ||
         ![window.firstResponder isKindOfClass:NSView.class]) return false;
     auto it = pages.find(selected);
     if (it == pages.end() || ![(NSView *)window.firstResponder isDescendantOf:it->second->container])
         return false;
     NSString *key = event.charactersIgnoringModifiers.lowercaseString;
-    if (![@[@"l", @"t", @"r", @"w", @"[", @"]"] containsObject:key]) return false;
-    if ([key isEqual:@"l"] || [key isEqual:@"t"]) {
+    if (!(event.modifierFlags & NSEventModifierFlagCommand)) {
+        if (event.keyCode != 53 || !it->second->finding) return false;
+        key = @"escape";
+    } else if (event.modifierFlags & NSEventModifierFlagShift) {
+        if ([key isEqual:@"t"]) key = @"restore";
+        else if ([key isEqual:@"g"]) key = @"previous";
+        else if ([key isEqual:@"+"] || [key isEqual:@"="]) key = @"+";
+        else return false;
+    } else if (![@[@"l", @"t", @"r", @"w", @"[", @"]", @"f", @"g", @"d", @"+", @"=", @"-", @"0"]
+                    containsObject:key]) return false;
+    if (event.isARepeat && ![@[@"+", @"=", @"-", @"g", @"previous"] containsObject:key]) return true;
+    if ([@[@"l", @"t", @"f", @"restore"] containsObject:key]) {
         if (auto view = workbench(window.contentView)) [window makeFirstResponder:view];
     }
     emit(selected, "shortcut", key.UTF8String);
@@ -190,7 +210,11 @@ bool prepareWindow() {
 // The application launched from Finder uses no remote debugging endpoint.
 void configure(cef_app_t *, const cef_string_t *processType, cef_command_line_t *cmd) {
     if (!processType || !processType->length) {
-        for (auto flag : {"use-mock-keychain", "disable-background-networking",
+        for (auto flag : {
+#if defined(SOLOLAB_CHROMIUM_SMOKE) || defined(SOLOLAB_CHROMIUM_LAB)
+                          "use-mock-keychain",
+#endif
+                          "disable-background-networking",
                           "disable-component-update", "no-first-run"}) {
             cef_string_t key{};
             cef_string_from_utf8(flag, strlen(flag), &key);
@@ -241,8 +265,28 @@ void sizeChild(Page &page) {
     host->base.release(&host->base);
 }
 
+void cancelDownloads(Page &page) {
+    std::map<uint32_t, Transfer> pending;
+    page.downloads.swap(pending);
+    for (auto &[_, item] : pending) {
+        if (item.control) item.control->cancel(item.control);
+        release(item.control);
+    }
+}
+
+// AppKit can leave the window itself as first responder when a focused
+// Chromium child disappears. Subsequent workbench keys (notably ⇧⌘T) would
+// then never reach WKWebView. Don't disturb focus for a background tab.
+void returnFocus(Page &page) {
+    if (!notify || closing || ![window.firstResponder isKindOfClass:NSView.class] ||
+        ![(NSView *)window.firstResponder isDescendantOf:page.container]) return;
+    if (auto view = workbench(window.contentView)) [window makeFirstResponder:view];
+}
+
 void detach(Page &page) {
+    returnFocus(page);
     page.removed = true;
+    cancelDownloads(page);
     if (!page.browser) return;
     auto host = page.browser->get_host(page.browser);
     NSView *child = (__bridge NSView *)host->get_window_handle(host);
@@ -253,6 +297,8 @@ void detach(Page &page) {
 void discard(Page &page, bool created = true) {
     if (selected == page.id) selected = -1;
     pages.erase(page.id);
+    returnFocus(page);
+    cancelDownloads(page);
     [page.container removeFromSuperview];
     page.container = nil;
     release(page.observer);
@@ -272,7 +318,37 @@ bool permitted(const cef_string_t *raw, int kind) {
     return ok;
 }
 
+#include "downloads.hpp"
+
+// Chromium exposes logarithmic zoom levels. Read the effective level after
+// navigation too, as a site may already have a saved per-profile preference.
+void reportZoom(Page &p) {
+    if (!p.browser || p.removed || !notify) return;
+    auto host = p.browser->get_host(p.browser);
+    int percent = int(std::lround(100 * std::pow(1.2, host->get_zoom_level(host))));
+    release(host);
+    if (percent != p.zoom) {
+        p.zoom = percent;
+        emit(p.id, "zoom", std::to_string(percent).c_str());
+    }
+}
+
 void setupClient(Page &page) {
+    page.client.get_find_handler = [](cef_client_t *c) { return owner(c).find.retain(); };
+    page.find.on_find_result = [](cef_find_handler_t *self, cef_browser_t *browser, int identifier,
+                                    int count, const cef_rect_t *, int ordinal, int finalUpdate) {
+        auto &p = owner(self);
+        if (p.finding && identifier >= p.search) {
+            p.search = identifier;
+            if (count >= 0) p.matches = count;
+            if (ordinal >= 0) p.ordinal = ordinal;
+            if (finalUpdate) {
+                auto result = std::to_string(p.ordinal) + "/" + std::to_string(p.matches);
+                emit(p.id, "matches", result.c_str());
+            }
+        }
+        release(browser);
+    };
     page.client.get_focus_handler = [](cef_client_t *c) { return owner(c).focus.retain(); };
     page.focus.on_set_focus = [](cef_focus_handler_t *self, cef_browser_t *browser, cef_focus_source_t source) -> int {
         release(browser);
@@ -358,32 +434,23 @@ void setupClient(Page &page) {
         release(request);
         release(response);
     };
-    page.client.get_download_handler = [](cef_client_t *c) { return owner(c).download.retain(); };
-    page.download.can_download = [](cef_download_handler_t *, cef_browser_t *browser,
-        const cef_string_t *url, const cef_string_t *) -> int {
-        release(browser);
-        return permitted(url, 2);
-    };
-    page.download.on_before_download = [](cef_download_handler_t *, cef_browser_t *browser,
-        cef_download_item_t *item, const cef_string_t *, cef_before_download_callback_t *callback) -> int {
-        auto url = item->get_url(item);
-        bool ok = permitted(url, 2);
-        if (url) cef_string_userfree_free(url);
-        if (ok) callback->cont(callback, nullptr, 1);
-        release(browser);
-        release(item);
-        release(callback);
-        return ok;
-    };
+    setupDownloads(page);
     page.client.get_dialog_handler = [](cef_client_t *c) { return owner(c).dialog.retain(); };
-    page.dialog.on_file_dialog = [](cef_dialog_handler_t *, cef_browser_t *browser, cef_file_dialog_mode_t mode,
-        const cef_string_t *, const cef_string_t *, cef_string_list_t, cef_string_list_t, cef_string_list_t,
+    page.dialog.on_file_dialog = []([[maybe_unused]] cef_dialog_handler_t *self, cef_browser_t *browser,
+        cef_file_dialog_mode_t mode, const cef_string_t *, [[maybe_unused]] const cef_string_t *suggested,
+        cef_string_list_t, cef_string_list_t, cef_string_list_t,
         cef_file_dialog_callback_t *callback) -> int {
-        bool deny = mode != FILE_DIALOG_SAVE && !permitted(nullptr, 3);
-        if (deny) callback->cancel(callback);
+        bool handled = !permitted(nullptr, mode == FILE_DIALOG_SAVE ? 4 : 3);
+        if (handled) callback->cancel(callback);
+#ifdef SOLOLAB_CHROMIUM_SMOKE
+        else if (mode == FILE_DIALOG_SAVE) {
+            chooseTestDownload(owner(self), suggested, callback);
+            handled = true;
+        }
+#endif
         release(browser);
         release(callback);
-        return deny;
+        return handled;
     };
     page.client.get_display_handler = [](cef_client_t *c) { return owner(c).display.retain(); };
     page.display.on_address_change = [](cef_display_handler_t *self, cef_browser_t *browser, cef_frame_t *frame,
@@ -397,10 +464,23 @@ void setupClient(Page &page) {
         release(browser);
     };
     page.client.get_load_handler = [](cef_client_t *c) { return owner(c).load.retain(); };
+    // The main document is committed before subresources finish. Record it
+    // now, so a user can immediately close and restore a still-loading tab.
+    page.load.on_load_start = [](cef_load_handler_t *self, cef_browser_t *browser,
+                                 cef_frame_t *frame, cef_transition_type_t) {
+        if (frame->is_main(frame)) {
+            auto url = frame->get_url(frame);
+            emitString(owner(self).id, "committed", url);
+            if (url) cef_string_userfree_free(url);
+        }
+        release(frame);
+        release(browser);
+    };
     page.load.on_loading_state_change = [](cef_load_handler_t *self, cef_browser_t *browser,
                                             int loading, int back, int forward) {
         char flags[] = {char('0' + loading), char('0' + back), char('0' + forward), 0};
         emit(owner(self).id, "loading", flags);
+        if (!loading) reportZoom(owner(self));
         release(browser);
     };
     page.load.on_load_error = [](cef_load_handler_t *self, cef_browser_t *browser, cef_frame_t *frame,
@@ -493,7 +573,7 @@ extern "C" bool chromium_start(void *native, const char *root, Event callback,
 }
 
 // Native calls are confined to the AppKit main thread. IDs are never reused.
-extern "C" bool chromium_create(int id, int group, const char *url) {
+extern "C" bool chromium_create(int id, int group, const char *url, const char *path = "") {
     if (!running || closing || pages.count(id)) return false;
     auto p = new Page(id, group);
     p->container = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 640, 480)];
@@ -510,7 +590,11 @@ extern "C" bool chromium_create(int id, int group, const char *url) {
     if (!p->context) {
         cef_request_context_settings_t profile{};
         profile.size = sizeof(profile);
+        // Private tabs get an empty (in-memory) profile. Leave session-only
+        // cookies ephemeral even in regular, persistent project profiles.
+        if (*path) cef_string_from_utf8(path, strlen(path), &profile.cache_path);
         p->context = cef_request_context_create_context(&profile, nullptr);
+        cef_string_clear(&profile.cache_path);
     }
     if (!p->context) { discard(*p, false); return false; }
     pages[id] = p;
@@ -546,6 +630,44 @@ extern "C" bool chromium_command(int id, const char *action, const char *data) {
         release(host);
         return ok;
     }
+    if (!strncmp(action, "download", 8)) return controlDownload(p, action, data);
+    if (!strcmp(action, "focus")) {
+        if (selected == id && p.container.window == window) {
+            auto host = browser->get_host(browser);
+            CefScopedSendingEvent scope;
+            host->set_focus(host, 1);
+            release(host);
+        }
+        return true;
+    }
+    if (!strcmp(action, "zoomIn") || !strcmp(action, "zoomOut") || !strcmp(action, "zoomReset")) {
+        auto host = browser->get_host(browser);
+        auto command = !strcmp(action, "zoomIn") ? CEF_ZOOM_COMMAND_IN :
+            !strcmp(action, "zoomOut") ? CEF_ZOOM_COMMAND_OUT : CEF_ZOOM_COMMAND_RESET;
+        if (host->can_zoom(host, command)) host->zoom(host, command);
+        release(host);
+        for (auto [_, other] : pages) if (p.group == other->group) reportZoom(*other);
+        return true;
+    }
+    if (!strcmp(action, "find") || !strcmp(action, "findNext") || !strcmp(action, "findPrevious")) {
+        auto host = browser->get_host(browser);
+        p.finding = *data;
+        if (!p.finding) {
+            host->stop_finding(host, 1);
+            emit(id, "matches");
+        } else {
+            bool next = strcmp(action, "find") != 0;
+            if (!next) p.matches = p.ordinal = 0;
+            cef_string_t query{};
+            cef_string_from_utf8(data, strlen(data), &query);
+            // In this Chromium build passing false only counts matches
+            // without selecting one. A changed query starts a new search.
+            host->find(host, &query, strcmp(action, "findPrevious") != 0, 0, 1);
+            cef_string_clear(&query);
+        }
+        release(host);
+        return true;
+    }
     if (!strcmp(action, "back")) browser->go_back(browser);
     else if (!strcmp(action, "forward")) browser->go_forward(browser);
     else if (!strcmp(action, "reload")) browser->reload(browser);
@@ -569,6 +691,7 @@ extern "C" void chromium_layout(int id, double x, double bottom, double width, d
     // A stale cleanup from a previously selected tab must not hide the new one.
     if (width <= 0 || height <= 0) {
         if (selected == id) {
+            returnFocus(*it->second);
             selected = -1;
             it->second->container.hidden = YES;
             [it->second->container removeFromSuperview];
@@ -585,11 +708,13 @@ extern "C" void chromium_layout(int id, double x, double bottom, double width, d
     // WKWebView can be inset by the native titlebar. Both share the bottom edge.
     double top = NSHeight(parent.bounds) - bottom - height;
     NSRect rect = NSMakeRect(x, parent.isFlipped ? top : bottom, width, height);
+    if (selected != id) reportZoom(*it->second);
     selected = id;
     for (auto [key, p] : pages) {
         if (p->removed) continue;
         p->container.frame = rect;
         if (key == id && !p->container.superview) [parent addSubview:p->container];
+        if (key != id && p->container.superview) returnFocus(*p);
         p->container.hidden = key != id;
         // Leave the Chromium child attached to its container. Detaching only
         // the container preserves the live tab without granting keyboard focus.

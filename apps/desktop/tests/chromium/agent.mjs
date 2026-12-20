@@ -41,6 +41,10 @@ async function exercise(task) {
   const project = task.includes("库存") ? "B" : "A";
   const note = project === "A" ? "优先处理加急单" : "核对入库清单";
   const url = process.env.FIXTURE_ORIGIN + "/" + project;
+  if (task.includes("下载")) {
+    await call("click", { selector: task.includes("附件") ? "#cancel" : task.includes("CSV") ? "#blob" : "#transfer" });
+    return "已点击测试页面的下载链接。";
+  }
   if (task.includes("开发工具")) {
     await call("click", { selector: "#save" });
     return "已提交测试请求。";

@@ -33,6 +33,9 @@ function installBrowserHost() {
     error: null, back: false, forward: false, loading: false, revision: 1, documentId: 1 };
   const state = { actions: [], owners: {}, pause: null };
   let security = { allowedDomains: [], denyActions: [], contentBoundaries: false, maxOutput: null };
+  const report = { title: "项目报告", url: "https://example.org/report", time: 1890000000000 };
+  const library = { bookmarks: [], history: [report], closed: [report], previous: [],
+    error: null, clearOnExit: false };
   const callbacks = new Map();
   const listeners = new Set();
   window.agentHandoff = () => {
@@ -77,6 +80,19 @@ function installBrowserHost() {
             return { ...tab, id: "t" + (op.inspectorId + 1), workspaceId: args.workspaceId,
               isolated: op.isolated, inspectorId: op.inspectorId, sessionId: op.sessionId };
           }
+          if (op.type === "library") {
+            window.commands.push(op);
+            const action = op.action;
+            if (action.type === "bookmark") library.bookmarks = [{ ...report, title: tab.title, url: action.url }];
+            if (action.type === "forget") library[action.list] = library[action.list].filter(link => link.url !== action.url);
+            if (action.type === "clearHistory") library.closed = library.history = [];
+            if (action.type === "scheduleClear") library.clearOnExit = action.enabled;
+            return structuredClone(library);
+          }
+          if (op.type === "reopen") return report.url;
+          if (op.type === "downloads" && op.action.type === "read") return [{
+            key: "t1-1", received: 1200, total: 2000, name: "项目报表".repeat(20) + ".pdf", status: "running",
+          }];
           if (op.type !== "reference") { window.commands.push(op); return; }
           const { command } = op;
           window.commands.push({ ...command, target: op.id });
@@ -149,6 +165,100 @@ for (const engine of [chromium, webkit]) {
       }
       await page.close();
     }
+  });
+
+  test(engine.name() + " browses project links, manages data, and keeps find shortcuts scoped", async t => {
+    const browser = await engine.launch();
+    t.after(() => browser.close());
+    const page = await browser.newPage({ reducedMotion: "reduce", viewport: { width: 925, height: 665 } });
+    page.setDefaultTimeout(5500);
+    const button = name => page.getByRole("button", { name, exact: true });
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    await page.goto("http://127.0.0.1:" + server.httpServer.address().port);
+    await button("打开右侧扩展工作台").click();
+    await page.evaluate(installBrowserHost);
+    await page.getByRole("group", { name: "打开工具" }).getByRole("button", { name: "浏览器" }).click();
+    await button("关闭Demo").waitFor();
+    const address = page.getByLabel("浏览器地址栏");
+    const find = page.getByLabel("在网页中查找");
+    const audit = async () => {
+      const result = await page.evaluate(async () => {
+        const target = document.querySelector(".sl-inspector");
+        const issues = (await window.axe.run(target, {
+          runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] },
+        })).violations.map(v => v.id + " " + v.nodes.map(n => n.target.join(" ")).join(" "));
+        if (target.scrollWidth > target.clientWidth + 1) issues.push("horizontal overflow");
+        for (const child of target.querySelectorAll("form, [role=tabpanel], [role=search]")) {
+          if (child.scrollWidth > child.clientWidth + 1) issues.push("content overflow in " + child.tagName);
+        }
+        return issues;
+      });
+      assert.deepEqual(result, []);
+    };
+    await page.addScriptTag({path:fileURLToPath(import.meta.resolve("axe-core/axe.min.js"))});
+    await address.press("Control+d");
+    await button("移除书签").waitFor();
+    await button("书签与历史记录").press("Enter");
+    await page.getByRole("button", { name: /^打开\s*Demo/ }).waitFor();
+    await audit();
+    await page.getByLabel("筛选浏览记录").fill("不匹配");
+    await page.getByText("没有匹配的网页").waitFor();
+    await page.keyboard.press("Escape");
+    await button("关闭浏览记录面板").waitFor({ state: "hidden" });
+    assert.equal(await button("书签与历史记录").evaluate(el => el === document.activeElement), true);
+    await address.fill("报告");
+    const option = page.getByRole("option", { name: /项目报告/ });
+    await option.waitFor();
+    await address.press("ArrowDown");
+    assert.equal(await option.getAttribute("aria-selected"), "true");
+    await audit();
+    await address.press("Enter");
+    await page.waitForFunction(() => window.commands.some(c => c.type === "navigate" && c.url === "https://example.org/report"));
+    const editor = page.getByRole("textbox", { name: "输入消息" });
+    await editor.press("Control+f");
+    assert.equal(await find.count(), 0);
+    await page.keyboard.press("Escape");
+    await address.press("Control+f");
+    await find.waitFor();
+    assert.equal(await find.evaluate(el => el === document.activeElement), true);
+    await find.fill("保存");
+    await page.waitForFunction(() => window.commands.some(c => c.type === "find" && c.text === "保存"));
+    await find.press("Shift+Enter");
+    await page.waitForFunction(() => window.commands.some(c => c.type === "find" && c.step === "previous"));
+    await audit();
+    await find.press("Escape");
+    await find.waitFor({ state: "hidden" });
+    await page.waitForFunction(() => window.commands.some(c => c.type === "focus") &&
+      window.commands.some(c => c.type === "find" && !c.text));
+    await address.press("Control+=");
+    await address.press("Control+0");
+    await page.waitForFunction(() => window.commands.filter(c => c.type === "zoom").length === 2);
+    await page.emulateMedia({ colorScheme: "dark" });
+    await button("下载管理").click();
+    await page.getByRole("progressbar").waitFor();
+    await audit();
+    await page.getByRole("tab", { name: "历史", exact: true }).click();
+    await button("清除历史记录").click();
+    await page.getByRole("dialog").waitFor();
+    await button("取消").click();
+    await page.getByRole("button", { name: /^打开\s*项目报告/ }).waitFor();
+    await button("清除历史记录").click();
+    await button("确认清除").click();
+    await page.getByText("还没有历史记录").waitFor();
+    await page.getByRole("tab", { name: "书签", exact: true }).click();
+    await page.getByRole("button", { name: /^打开\s*Demo/ }).waitFor();
+    await button("浏览器设置").click();
+    await button("退出时清除网站数据").click();
+    await button("确认退出时清除").click();
+    await button("撤销清除").click();
+    await button("退出时清除网站数据").waitFor();
+    await button("关闭Demo").click();
+    await button("打开右侧扩展工作台").waitFor();
+    await page.keyboard.press("Control+Shift+t");
+    await button("关闭Demo").waitFor();
+    assert.equal(await page.evaluate(() => window.startup.length), 2);
+    assert.deepEqual(errors, []);
   });
 
   test(engine.name() + " applies browser settings, keeps the drawer scoped, and opens an isolated tab", async t => {

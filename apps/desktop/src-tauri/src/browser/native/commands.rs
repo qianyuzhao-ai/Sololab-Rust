@@ -47,12 +47,48 @@ pub(crate) enum Operation {
     Stop {
         id: String,
     },
+    Focus {
+        id: String,
+    },
+    Zoom {
+        id: String,
+        direction: Zoom,
+    },
+    Find {
+        id: String,
+        text: String,
+        step: Option<Step>,
+    },
+    Downloads {
+        id: String,
+        action: downloads::Action,
+    },
+    Reopen,
+    Library {
+        id: String,
+        action: library::Action,
+    },
     Reference {
         id: String,
         url: String,
         document_id: u64,
         command: BrowserCommand,
     },
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum Zoom {
+    In,
+    Out,
+    Reset,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum Step {
+    Next,
+    Previous,
 }
 
 #[tauri::command]
@@ -80,8 +116,50 @@ pub(crate) async fn native_browser(
     }
     let workspace_name = browser_resolve_session(state, workspace_id.clone())?;
     let workspace = e.workspace(&workspace_name);
-    let _lock = workspace.serial.lock().await;
+    // Only operations that drive the document need the Agent's navigation
+    // queue. Find, zoom and local library controls must stay responsive.
+    let _lock = match &operation {
+        Operation::Focus { .. }
+        | Operation::Zoom { .. }
+        | Operation::Find { .. }
+        | Operation::Downloads { .. }
+        | Operation::Reopen
+        | Operation::Library { .. } => None,
+        _ => Some(workspace.serial.lock().await),
+    };
     match operation {
+        Operation::Focus { id } => e.send(owned(&id)?, "focus", String::new()).await?,
+        Operation::Zoom { id, direction } => {
+            let command = match direction {
+                Zoom::In => "zoomIn",
+                Zoom::Out => "zoomOut",
+                Zoom::Reset => "zoomReset",
+            };
+            e.send(owned(&id)?, command, String::new()).await?;
+        }
+        Operation::Find { id, text, step } => {
+            if text.len() > 4096 {
+                return Err("查找文字过长".into());
+            }
+            let command = match step {
+                None => "find",
+                Some(Step::Next) => "findNext",
+                Some(Step::Previous) => "findPrevious",
+            };
+            e.send(owned(&id)?, command, text).await?;
+        }
+        Operation::Reopen => {
+            let project = profiles::project_key(&workspace_name, workspace_id.as_deref());
+            return Ok(json!(e.reopen(&project)));
+        }
+        Operation::Downloads { id, action } => return e.downloads(owned(&id)?, action).await,
+        Operation::Library { id, action } => {
+            let id = owned(&id)?;
+            if !e.with_tab(id, |t| t.workspace == workspace_name)? {
+                return Err(GONE.into());
+            }
+            return e.library(id, action);
+        }
         Operation::Open {
             inspector_id,
             isolated,

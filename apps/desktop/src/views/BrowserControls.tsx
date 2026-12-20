@@ -1,24 +1,30 @@
 import { Button } from "@sololab/ui";
+import type { Ref } from "react";
 import type { LucideIcon } from "lucide-react";
 import type { useBrowserAutomation } from "./useBrowserAutomation";
 
 export function Tool({
   icon: Icon,
   label,
+  buttonRef,
+  shortcut,
   onClick,
   disabled,
   selected,
 }: {
   icon: LucideIcon;
   label: string;
+  buttonRef?: Ref<HTMLButtonElement>;
+  shortcut?: string;
   onClick: () => void;
   disabled?: boolean;
   selected?: boolean;
 }) {
   return (
     <Button
+      ref={buttonRef}
       aria-label={label}
-      title={label}
+      title={shortcut ? label + "（" + shortcut + "）" : label}
       type="button"
       size="icon-sm"
       variant="ghost"

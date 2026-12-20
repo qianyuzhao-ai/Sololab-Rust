@@ -167,7 +167,14 @@ fn limit(policy: &BrowserSecurityConfig, text: &str, max: usize) -> (String, boo
     (format!("{start}{inner}{end}"), truncated)
 }
 
-// 0 = resource, 1 = main-frame navigation, 2 = download, 3 = file picker.
+fn permits_download(policy: &BrowserSecurityConfig, address: &str) -> bool {
+    // In-page exports often use blob URLs. Apply the same policy to the
+    // embedded web origin, and reject opaque/file origins.
+    let origin = address.strip_prefix("blob:").unwrap_or(address);
+    !denied(policy, "download") && super::allowed(origin) && permits(policy, origin)
+}
+
+// 0 = resource, 1 = main-frame navigation, 2 = download, 3 = open file, 4 = save file.
 // CEF can call this synchronously from either the UI or the IO thread.
 // Do not lock the tab map, access AppKit, or retain CEF's borrowed buffer.
 pub(super) extern "C" fn permit_request(bytes: *const u8, len: usize, kind: i32) -> bool {
@@ -175,8 +182,8 @@ pub(super) extern "C" fn permit_request(bytes: *const u8, len: usize, kind: i32)
     let Ok(policy) = engine.policy.read() else {
         return false;
     };
-    if kind == 3 {
-        return !denied(&policy, "upload");
+    if kind == 3 || kind == 4 {
+        return !denied(&policy, if kind == 3 { "upload" } else { "download" });
     }
     if bytes.is_null() {
         return false;
@@ -185,6 +192,9 @@ pub(super) extern "C" fn permit_request(bytes: *const u8, len: usize, kind: i32)
     let Ok(url) = std::str::from_utf8(unsafe { std::slice::from_raw_parts(bytes, len) }) else {
         return false;
     };
+    if kind == 2 {
+        return permits_download(&policy, url);
+    }
     if url == "about:blank" {
         return true;
     }
@@ -192,7 +202,7 @@ pub(super) extern "C" fn permit_request(bytes: *const u8, len: usize, kind: i32)
     {
         return true;
     }
-    if kind == 1 && denied(&policy, "navigate") || kind == 2 && denied(&policy, "download") {
+    if kind == 1 && denied(&policy, "navigate") {
         return false;
     }
     permits(&policy, url)
@@ -228,6 +238,36 @@ mod tests {
             "file:///tmp/page.html",
         ] {
             assert!(!permits(&policy, url), "{url}");
+        }
+    }
+
+    #[test]
+    fn downloaded_files_and_blob_exports_follow_the_same_origin_and_action_rules() {
+        let mut policy = BrowserSecurityConfig {
+            allowed_domains: vec!["reports.example.org".into()],
+            ..Default::default()
+        };
+        let urls = [
+            "https://reports.example.org/report.csv",
+            "blob:https://reports.example.org/id",
+        ];
+        for url in urls {
+            assert!(permits_download(&policy, url));
+        }
+        for url in [
+            "blob:https://other.example.org/id",
+            "blob:https://reports.example.org:9999@other.example.org/id",
+            "blob:null/id",
+            "blob:file:///tmp/report",
+            "data:text/plain,body",
+            "about:blank",
+            "ws://reports.example.org/report",
+        ] {
+            assert!(!permits_download(&policy, url), "{url}");
+        }
+        policy.deny_actions.push("download".into());
+        for url in urls {
+            assert!(!permits_download(&policy, url));
         }
     }
 

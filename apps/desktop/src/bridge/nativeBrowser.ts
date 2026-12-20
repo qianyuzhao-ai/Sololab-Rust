@@ -17,6 +17,8 @@ export interface NativePage {
   error: string | null;
   revision: number;
   documentId: number;
+  zoom: number;
+  matches: [number, number] | null;
 }
 
 export type NativeEvent =
@@ -79,9 +81,51 @@ export function nativeCommand(workspaceId: string | null, operation:
   | { type: "close"; id: string }
   | { type: "bind"; id: string; sessionId: string }
   | { type: "navigate"; id: string; url: string }
-  | { type: "back" | "forward" | "stop" | "reload"; id: string }
+  | { type: "back" | "forward" | "stop" | "reload" | "focus"; id: string }
+  | { type: "zoom"; id: string; direction: ZoomDirection }
+  | { type: "find"; id: string; text: string; step?: "next" | "previous" }
 ) {
   return invoke<void>("native_browser", { workspaceId, operation });
+}
+
+export type ZoomDirection = "in" | "out" | "reset";
+export interface BrowserLink { url: string; title: string; time: number }
+export type LinkList = "bookmarks" | "history" | "closed" | "previous";
+export type BrowserLibrary = Record<LinkList, BrowserLink[]> & { clearOnExit: boolean; error: string | null };
+
+export type LibraryAction =
+  | { type: "read" | "clearHistory" }
+  | { type: "bookmark"; url: string }
+  | { type: "forget"; list: LinkList; url: string }
+  | { type: "scheduleClear"; enabled: boolean };
+
+export interface BrowserDownload {
+  key: string;
+  name: string;
+  received: number;
+  total: number;
+  status: "running" | "paused" | "cancelled" | "failed" | "complete";
+}
+
+export type DownloadAction =
+  | { type: "read" | "clear" }
+  | { type: "control"; key: string; command: "cancel" | "pause" | "resume" | "reveal" };
+
+export const onLibraryChange = (receive: (workspace: string | null) => void) =>
+  subscribe("sololab://browser-library", receive);
+export const onDownloadsChange = (receive: (workspace: string | null) => void) =>
+  subscribe("sololab://browser-downloads", receive);
+
+export function nativeLibrary(workspaceId: string | null, id: string, action: LibraryAction) {
+  return invoke<BrowserLibrary>("native_browser", { workspaceId, operation: { type: "library", id, action } });
+}
+
+export function nativeDownloads(workspaceId: string | null, id: string, action: DownloadAction) {
+  return invoke<BrowserDownload[] | null>("native_browser", { workspaceId, operation: { type: "downloads", id, action } });
+}
+
+export function nativeReopen(workspaceId: string | null) {
+  return invoke<string | null>("native_browser", { workspaceId, operation: { type: "reopen" } });
 }
 
 export function nativeReference(page: NativePage, command: BrowserCommand) {

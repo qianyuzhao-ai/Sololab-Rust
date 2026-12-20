@@ -70,6 +70,24 @@ const server = createServer((req, res) => {
     </script>`);
     return;
   }
+  if (["transfer", "cancel", "dismiss"].includes(project)) {
+    const chunk = Buffer.alloc(32768, 65);
+    const count = project === "cancel" ? 250 : 3;
+    res.writeHead(200, { "Content-Type": "application/octet-stream",
+      "Content-Disposition": 'attachment; filename="' + project + '.bin"', "Content-Length": count * chunk.length });
+    let sent = 0;
+    const timer = setInterval(() => {
+      res.write(chunk);
+      if (++sent === count) res.end();
+    }, 50);
+    res.on("close", () => clearInterval(timer));
+    return;
+  }
+  if (project === "asset") {
+    const timer = setTimeout(() => res.writeHead(204).end(), 30000).unref();
+    res.on("close", () => clearTimeout(timer));
+    return;
+  }
   if (project === "slow") { setTimeout(() => res.end(), 2200).unref(); return; }
   if (!["A", "B", "C"].includes(project)) { res.writeHead(404).end(); return; }
   res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
@@ -121,7 +139,11 @@ async function run(expected) {
       if (last === "error") throw Error(status.message + " (forbidden requests received: " + forbiddenRequests + ")");
       if (last === "done") { assert.equal(status.mode, expected); return; }
       if (last === "address" && capture) child.stdin.write("present\n");
-      if (last === "shortcut") child.stdin.write("address\n");
+      const shortcut = {
+        shortcut: "l", "shortcut-find": "f", "shortcut-zoom": "=", "shortcut-bookmark": "d",
+        "shortcut-close": "w", "shortcut-restore": "T", "shortcut-tab": "t", "shortcut-blank-close": "w",
+      }[last];
+      if (shortcut) child.stdin.write(shortcut + "\n");
       if (last.startsWith("capture-")) {
         if (capture) child.stdin.write("present\n");
         await pause(400);
@@ -165,6 +187,14 @@ async function run(expected) {
 }
 try {
   await run("native");
+  const catalog = join(store, release ? "browser-v1" : "browser-dev-v1", "Library");
+  for (const file of readdirSync(catalog).filter(name => name.endsWith(".json"))) {
+    const saved = JSON.parse(readFileSync(join(catalog, file), "utf8"));
+    if (saved.bookmarks.some(row => row.url === origin + "/A")) {
+      assert.ok(saved.closed.some(row => row.url === origin + "/C"), "Committed popup missing from disk");
+      assert.ok(!JSON.stringify(saved).includes("/slow"), "Cancelled request retained before commit");
+    }
+  }
   assert.ok(!existsSync(join(home, "agent-browser.log")), "Classic CLI was called");
   assert.equal(forbiddenRequests, 0, "A blocked request reached the server");
   const output = extension => {
@@ -184,6 +214,21 @@ try {
   assert.equal(entries.length, 12, "HAR must cover both batches even after clearing the drawer");
   assert.equal(entries.filter(row => row.response.status === 200).length, 6);
   assert.equal(entries.filter(row => row.response.status === 0 && row.response.statusText).length, 6);
+  const transfers = readdirSync(downloads).filter(file => file.endsWith(".bin"))
+    .map(file => readFileSync(join(downloads, file))).sort((a, b) => a.length - b.length);
+  assert.equal(transfers.length, 2, "Only two permitted downloads may complete");
+  assert.deepEqual(transfers[0], Buffer.from("item,count\nfixture,5\n"));
+  assert.deepEqual(transfers[1], Buffer.alloc(3 * 32768, 65));
+  for (const mode of ["reopen", "cleared"]) {
+    const saved = JSON.parse(readFileSync(stateFile, "utf8"));
+    saved.customAgents[0].acpArgs = [join(import.meta.dirname, "agent.mjs"), mode, origin];
+    writeFileSync(stateFile, JSON.stringify(saved));
+    await run(mode);
+  }
+  const root = join(store, release ? "browser-v1" : "browser-dev-v1", "Library");
+  const indexes = readdirSync(root).filter(name => name.endsWith(".json")).map(file => readFileSync(join(root, file), "utf8"));
+  assert.equal(indexes.length, 2);
+  assert.ok(!indexes.some(index => /do-not-retain|isolated-only|sessionId|documentId/.test(index)));
   console.log("PASS workbench", { pdf: pdf.length, mp4: mp4.length, har: har.length });
 } finally {
   server.close();

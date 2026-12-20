@@ -51,6 +51,7 @@ pub(super) struct Network {
     rows: VecDeque<Row>,
     har: Option<VecDeque<Row>>,
     rules: Vec<Rule>,
+    arrivals: std::sync::Arc<tokio::sync::Notify>,
 }
 
 impl Network {
@@ -105,6 +106,38 @@ impl Network {
             self.rows.pop_front();
         }
         self.rows.push_back(row);
+        self.arrivals.notify_waiters();
+    }
+
+    // Fetch.requestPaused may precede Network.requestWillBeSent and classify
+    // fetch() as XHR. Wait for the type shown in the drawer when a rule needs
+    // it. Register under the tab mutex so that the arrival cannot be missed.
+    fn route(
+        &self,
+        url: &str,
+        id: Option<&str>,
+        fallback: &str,
+        wait: bool,
+    ) -> Result<Option<Rule>, tokio::sync::futures::OwnedNotified> {
+        let kind = id
+            .and_then(|id| self.rows.iter().rev().find(|r| r.request.id == id))
+            .map(|r| r.request.resource_type.as_str());
+        if wait
+            && id.is_some()
+            && kind.is_none()
+            && self
+                .rules
+                .iter()
+                .any(|r| r.route.resource_type.is_some() && r.matches.is_match(url))
+        {
+            return Err(self.arrivals.clone().notified_owned());
+        }
+        Ok(self
+            .rules
+            .iter()
+            .rev()
+            .find(|r| r.applies(url, kind.unwrap_or(fallback)))
+            .cloned())
     }
 
     pub(super) fn requests(
@@ -273,26 +306,20 @@ impl Engine {
         tauri::async_runtime::spawn(async move {
             if let Ok(p) = event {
                 let url = &p.request.url;
-                let rule = self
-                    .with_tab(id, |t| {
-                        // Fetch.requestPaused can classify fetch() as XHR. Join
-                        // the Network event so rules match the type shown in UI.
-                        let kind = t
-                            .network
-                            .rows
-                            .iter()
-                            .rev()
-                            .find(|r| Some(&r.request.id) == p.network_id.as_ref())
-                            .map_or(p.resource_type.as_str(), |row| &row.request.resource_type);
+                let deadline = tokio::time::Instant::now() + Duration::from_millis(250);
+                let mut wait = true;
+                let rule = loop {
+                    match self.with_tab(id, |t| {
                         t.network
-                            .rules
-                            .iter()
-                            .rev()
-                            .find(|r| r.applies(url, kind))
-                            .cloned()
-                    })
-                    .ok()
-                    .flatten();
+                            .route(url, p.network_id.as_deref(), &p.resource_type, wait)
+                    }) {
+                        Err(_) => return,
+                        Ok(Ok(rule)) => break rule,
+                        Ok(Err(arrival)) => {
+                            wait = tokio::time::timeout_at(deadline, arrival).await.is_ok();
+                        }
+                    }
+                };
                 let (method, params) = if self.authorize("resource", Some(url)).is_err() {
                     (
                         "Fetch.failRequest",
@@ -342,6 +369,33 @@ mod tests {
         assert!(network.archive().is_err());
         assert_eq!(har["log"]["entries"][0]["time"], 250);
         assert!(!har.to_string().contains("secret"));
+    }
+
+    #[tokio::test]
+    async fn paused_fetch_waits_for_the_matching_network_resource_type() {
+        let url = "https://example.org/a";
+        let mut n = Network::default();
+        n.rules.push(
+            Rule::new(Route {
+                url_pattern: "*".into(),
+                abort: true,
+                body: None,
+                resource_type: Some("Fetch".into()),
+                allow_origin: None,
+            })
+            .unwrap(),
+        );
+        let arrival = n.route(url, Some("a"), "XHR", true).err().unwrap();
+        n.record(
+            "Network.requestWillBeSent",
+            &json!({"requestId":"a","type":"Fetch","request":{"url":url}}),
+        );
+        tokio::time::timeout(Duration::from_millis(100), arrival)
+            .await
+            .unwrap();
+        assert!(n.route(url, Some("a"), "XHR", true).unwrap().is_some());
+        assert!(n.route(url, Some("b"), "XHR", false).unwrap().is_none());
+        assert!(n.route(url, None, "Fetch", true).unwrap().is_some());
     }
 
     #[test]

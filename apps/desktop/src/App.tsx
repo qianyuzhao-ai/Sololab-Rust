@@ -8,6 +8,7 @@ import {
   SettingsSidebar,
   type SettingsTab,
 } from "./views/SettingsView";
+import { nativeReopen } from "./bridge/nativeBrowser";
 import { isTauriRuntime, tauriBridge } from "./bridge/tauriBridge";
 import { RenameSessionDialog } from "./views/RenameSessionDialog";
 import { ProjectActionDialog } from "./views/ProjectActionDialog";
@@ -96,6 +97,27 @@ export function App() {
       document.removeEventListener("visibilitychange", sync);
     };
   }, [chatShown, setChatVisible]);
+
+  // A closed last browser tab unmounts the pane and its shortcut listener.
+  // Restore only into the project/chat that requested the link.
+  const browserShown = wb.inspectorOpen && wb.inspectorTabs.some(tab =>
+    tab.id === wb.activeInspectorTabId && tab.view === "browser");
+  const { activeWorkspaceId, activeSessionId, openBrowserTab } = wb;
+  useEffect(() => {
+    if (browserShown || !chatShown || wb.startup || !isTauriRuntime()) return;
+    let cancelled = false;
+    const restore = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.repeat || event.altKey ||
+          !(event.metaKey || event.ctrlKey) || !event.shiftKey || event.key.toLowerCase() !== "t" ||
+          document.querySelector('[role="dialog"],[role="alertdialog"],[role="menu"]')) return;
+      event.preventDefault();
+      void nativeReopen(activeWorkspaceId).then(url => {
+        if (url && !cancelled) openBrowserTab(url, false, "workbench");
+      }).catch(error => console.warn("恢复浏览器标签页失败", error));
+    };
+    window.addEventListener("keydown", restore, true);
+    return () => { cancelled = true; window.removeEventListener("keydown", restore, true); };
+  }, [browserShown, chatShown, wb.startup, activeWorkspaceId, activeSessionId, openBrowserTab]);
 
   const toggleInspectorRef = useRef<() => void>(() => {});
   toggleInspectorRef.current = () => wb.setInspectorOpen(!wb.inspectorOpen);

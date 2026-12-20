@@ -17,7 +17,9 @@
   input {border:1px solid var(--line);flex:1;min-width:0}
   button {background:var(--accent);color:var(--paper);border:0;cursor:pointer}
   section {margin-top:28px;padding:18px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+  nav {display:flex;flex-wrap:wrap;gap:16px}
   a {color:var(--accent)}
+  #initial {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 </style>
 <body data-project="__PROJECT__">
 <header><span>项目 __PROJECT__</span><small>本地预览</small></header>
@@ -26,15 +28,33 @@
 <form><input id="field" aria-label="备注" value="原有内容"><button id="save">保存备注</button></form>
 <section><span id="note">暂无备注</span><strong id="count">保存 0 次</strong></section>
 <p id="store"></p>
-<a id="popup" href="/C" target="_blank">查看详情</a>
+<nav>
+  <a id="popup" href="/C" target="_blank">查看详情</a>
+  <a id="transfer" download href="/transfer">下载报表</a>
+  <a id="cancel" download href="/cancel">下载附件</a>
+  <a id="blob" download="inventory.csv">导出 CSV</a>
+</nav>
+<p id="initial"></p>
 <script>
+  document.querySelector("#blob").href = URL.createObjectURL(new Blob(["item,count\nfixture,5\n"], { type: "text/csv" }));
   const project = document.body.dataset.project;
   const title = project === "A" ? "今日订单" : project === "B" ? "仓库库存" : "商品详情";
   document.querySelector("#name").textContent = title;
+  if (project === "C" && !location.search) {
+    // Keep a subresource in flight until the user closes this committed popup.
+    const slow = new Image();
+    slow.src = "/asset";
+    slow.hidden = true;
+    document.body.append(slow);
+  }
   document.title = title;
   document.querySelector("#description").textContent = project === "A" ? "核对待发货订单并添加备注。" : "记录本次盘点需要跟进的事项。";
   const from = localStorage.getItem("project");
+  const cookie = name => document.cookie.split("; ").find(row => row.startsWith(name + "="))?.split("=")[1] ?? "空";
+  document.querySelector("#initial").textContent = ["初始数据", from ?? "空", cookie("persist"), cookie("temporary")].join(" ");
   if (!from) localStorage.setItem("project", project);
+  if (cookie("persist") === "空") document.cookie = "persist=" + project + "; Max-Age=600; SameSite=Lax; Path=/";
+  document.cookie = "temporary=" + project + "; SameSite=Lax; Path=/";
   document.querySelector("#store").textContent = "当前工作区 " + localStorage.getItem("project");
   let count = 0;
   document.querySelector("form").onsubmit = event => {

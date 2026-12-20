@@ -16,7 +16,7 @@ export interface BrowserProps {
   workspaceId: string | null;
   workspaceName: string | null;
   newTabOnVisit: boolean;
-  onNewBrowserTab: (url?: string, isolated?: boolean) => void;
+  onNewBrowserTab: (url?: string, isolated?: boolean, fromLibrary?: number) => void;
   onInsertIntoChat: (payload: { text?: string; attachments?: PromptAttachment[] }) => void;
 }
 

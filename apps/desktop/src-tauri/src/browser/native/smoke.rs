@@ -5,7 +5,7 @@ use tauri::{Manager, WebviewWindow};
 
 extern "C" {
     fn chromium_mounted() -> i32;
-    fn chromium_test_address();
+    fn chromium_test_shortcut(letter: u8);
     fn chromium_test_present();
 }
 
@@ -41,7 +41,10 @@ fn monitor(window: WebviewWindow) -> tauri::Result<()> {
             "quit" => break,
             "continue" => window.eval("window.dispatchEvent(new Event('smoke-next'))")?,
             "present" => window.run_on_main_thread(|| unsafe { chromium_test_present() })?,
-            "address" => window.run_on_main_thread(|| unsafe { chromium_test_address() })?,
+            "l" | "f" | "d" | "=" | "w" | "t" | "T" => {
+                let key = line.as_bytes()[0];
+                window.run_on_main_thread(move || unsafe { chromium_test_shortcut(key) })?;
+            }
             "status" => {
                 window.run_on_main_thread(|| {
                     println!("SMOKE_VIEW {}", unsafe { chromium_mounted() })

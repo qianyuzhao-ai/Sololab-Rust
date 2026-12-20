@@ -147,3 +147,44 @@ test("isolated tabs cannot be claimed or displaced by an agent", () => {
   const closed = receivePage(two, isolated, "closed");
   assert.equal(current(closed).browserTabId, "t1");
 });
+
+test("library links stay with the source project and chat after a sidebar switch", () => {
+  const original = receivePage(show(base));
+  const other = { ...original, activeSessionId: "b", activeWorkspaceId: "other" };
+  const fromLibrary = current(original).id;
+  const action = { type: "NEW_INSPECTOR_TAB", fromLibrary, browserUrl: "https://example.org/report" };
+  const next = reducer(other, action);
+  assert.equal(current(next).browserSessionId, "a");
+  assert.equal(current(next).workspaceId, "w");
+  assert.equal(current(next).browserUrl, action.browserUrl);
+  assert.equal(next.activeSessionId, "b");
+  assert.equal(next.inspectorTabs[0].browserUrl, info.url);
+  assert.equal(reducer(other, { ...action, fromLibrary: 999 }), other);
+  assert.equal(reducer(next, action), next, "a stale action may not reveal its old tab");
+  assert.equal(current(reducer(other, { ...action, fromLibrary: undefined })).workspaceId, "other");
+});
+
+test("reopening the last closed browser replaces the hidden launcher without reusing a closed id", () => {
+  const open = receivePage(show(base));
+  const closed = reducer(open, { type: "CLOSE_INSPECTOR_TAB", id: current(open).id });
+  const restored = reducer(closed, { type: "NEW_INSPECTOR_TAB", browserUrl: info.url, fromLibrary: "workbench" });
+  assert.equal(restored.inspectorTabs.length, 1);
+  assert.equal(current(restored).browserUrl, info.url);
+  assert.notEqual(current(restored).id, current(open).id);
+  assert.equal(restored.nextInspectorTabId, closed.nextInspectorTabId);
+  assert.equal(receivePage(restored, { revision: 99 }, "updated"), restored);
+});
+
+test("restoring a duplicate URL opens a fresh page and leaves the live document alone", () => {
+  const open = receivePage(show(base));
+  const link = { type: "NEW_INSPECTOR_TAB", browserUrl: info.url };
+  assert.equal(reducer(open, link).inspectorTabs.length, 1, "chat links still reveal the original");
+  for (const fromLibrary of [current(open).id, "workbench"]) {
+    const restored = reducer(open, { ...link, fromLibrary });
+    assert.equal(restored.inspectorTabs.length, 2);
+    assert.equal(restored.inspectorTabs[0].nativePage, current(open).nativePage);
+    assert.equal(restored.inspectorTabs[0].browserActive, false);
+    assert.equal(current(restored).browserUrl, info.url);
+    assert.equal(current(restored).browserTabId, undefined);
+  }
+});

@@ -3,9 +3,12 @@
 mod cdp;
 pub(crate) mod commands;
 mod diff;
+mod downloads;
 mod interaction;
+mod library;
 mod network;
 mod policy;
+mod profiles;
 mod recording;
 #[cfg(feature = "chromium-smoke")]
 pub(crate) mod smoke;
@@ -38,7 +41,7 @@ extern "C" {
         reply: extern "C" fn(i32, i32, bool, *const u8, usize),
         permit: extern "C" fn(*const u8, usize, i32) -> bool,
     ) -> bool;
-    fn chromium_create(id: i32, group: i32, url: *const c_char) -> bool;
+    fn chromium_create(id: i32, group: i32, url: *const c_char, path: *const c_char) -> bool;
     fn chromium_command(id: i32, action: *const c_char, data: *const c_char) -> bool;
     fn chromium_layout(id: i32, x: f64, bottom: f64, width: f64, height: f64, dark: bool);
     fn chromium_can_exit() -> bool;
@@ -46,18 +49,19 @@ extern "C" {
 }
 
 pub(crate) fn setup(app: &tauri::App) -> Result<(), String> {
-    let policy = app
-        .state::<DesktopHostState>()
-        .store
-        .lock()
-        .map_err(|_| "无法读取浏览器安全配置")?
-        .browser_security();
+    let host = app.state::<DesktopHostState>();
+    let store = host.store.lock().map_err(|_| "无法读取浏览器安全配置")?;
     ENGINE
         .set(Engine {
             app: app.handle().clone(),
             state: Default::default(),
-            profile: Default::default(),
-            policy: RwLock::new(policy),
+            data_dir: store.root_dir().join(if cfg!(debug_assertions) {
+                "browser-dev-v1"
+            } else {
+                "browser-v1"
+            }),
+            profiles: OnceLock::new(),
+            policy: RwLock::new(store.browser_security()),
         })
         .map_err(|_| "浏览器已初始化".to_string())
 }
@@ -83,7 +87,12 @@ pub(crate) fn reset() {
 pub(crate) fn shutdown() {
     if let Some(e) = engine() {
         unsafe { chromium_stop() };
-        e.profile.lock().unwrap().take();
+        if let Some(files) = e.profiles.get() {
+            if let Err(error) = files.library.flush() {
+                tracing::warn!("{error}");
+            }
+            files.clear_scheduled();
+        }
     }
 }
 
@@ -100,6 +109,7 @@ pub(in crate::browser) enum Profile {
 }
 
 #[derive(Clone, Serialize)]
+#[cfg_attr(test, derive(Default))]
 #[serde(rename_all = "camelCase")]
 struct Page {
     id: String,
@@ -116,11 +126,14 @@ struct Page {
     error: Option<String>,
     revision: u64,
     document_id: u64,
+    zoom: u16,
+    matches: Option<(u32, u32)>,
 }
 
 struct Tab {
     page: Page,
     workspace: String,
+    project: String,
     group: i32,
     ready: bool,
     closing: bool,
@@ -141,12 +154,14 @@ struct State {
     last_layout: u64,
     pending: HashMap<(i32, i32), Reply>,
     next_call: i32,
+    downloads: VecDeque<downloads::Download>,
 }
 
 pub(crate) struct Engine {
     app: AppHandle,
     state: Mutex<State>,
-    profile: Mutex<Option<tempfile::TempDir>>,
+    data_dir: std::path::PathBuf,
+    profiles: OnceLock<profiles::Profiles>,
     policy: RwLock<sololab_storage::BrowserSecurityConfig>,
 }
 
@@ -183,20 +198,16 @@ impl Engine {
 
     // Executed on Tao's main thread on first use, never during normal app launch.
     fn start(&self) -> Result<(), String> {
-        let mut profile = self.profile.lock().unwrap();
-        if profile.is_some() {
+        if self.profiles.get().is_some() {
             return Ok(());
         }
         let window = self
             .app
             .get_webview_window("main")
             .ok_or("找不到工作台窗口")?;
-        let dir = tempfile::Builder::new()
-            .prefix("sololab-preview-")
-            .tempdir()
-            .map_err(|e| e.to_string())?;
+        let files = profiles::Profiles::new(&self.data_dir)?;
         let root =
-            CString::new(dir.path().as_os_str().as_encoded_bytes()).map_err(|e| e.to_string())?;
+            CString::new(files.root.as_os_str().as_encoded_bytes()).map_err(|e| e.to_string())?;
         let handle = window.ns_window().map_err(|e| e.to_string())?;
         if !unsafe {
             chromium_start(
@@ -209,8 +220,9 @@ impl Engine {
         } {
             return Err("无法初始化 Chromium，请重新启动 SoloLab 或重新安装完整应用。".into());
         }
-        *profile = Some(dir);
-        Ok(())
+        self.profiles
+            .set(files)
+            .map_err(|_| "浏览器已初始化".to_owned())
     }
 
     fn with_tab<R>(&self, id: i32, read: impl FnOnce(&mut Tab) -> R) -> Result<R, String> {
@@ -285,8 +297,14 @@ impl Engine {
             .main(move || {
                 self.start()?;
                 let address = CString::new(url.as_str()).map_err(|e| e.to_string())?;
-                let mut state = self.state.lock().unwrap();
                 let isolated = !matches!(profile, Profile::Workspace);
+                let project = profiles::project_key(&workspace_name, workspace.as_deref());
+                let path = if isolated {
+                    CString::default()
+                } else {
+                    self.profiles.get().ok_or(GONE)?.prepare(&project)?
+                };
+                let mut state = self.state.lock().unwrap();
                 if let Some(panel) = inspector {
                     if let Some((&id, _)) = state.tabs.iter().find(|(_, t)| {
                         !t.closing
@@ -330,12 +348,15 @@ impl Engine {
                     forward: false,
                     revision: 0,
                     document_id: 0,
+                    zoom: 100,
+                    matches: None,
                 };
                 state.tabs.insert(
                     id,
                     Tab {
                         page: page.clone(),
                         workspace: workspace_name,
+                        project,
                         group,
                         ready: false,
                         closing: false,
@@ -349,7 +370,7 @@ impl Engine {
                     },
                 );
                 drop(state);
-                if !unsafe { chromium_create(id, group, address.as_ptr()) } {
+                if !unsafe { chromium_create(id, group, address.as_ptr(), path.as_ptr()) } {
                     self.state.lock().unwrap().tabs.remove(&id);
                     return Err("未能创建 Chromium 标签页".into());
                 }
@@ -433,7 +454,7 @@ impl Engine {
 
     pub(in crate::browser) async fn close(&'static self, tab: &str) -> Result<(), String> {
         let id = key(tab)?;
-        {
+        let (project, page) = {
             let mut state = self.state.lock().unwrap();
             let Some(t) = state.tabs.get_mut(&id) else {
                 return Ok(());
@@ -442,7 +463,11 @@ impl Engine {
                 return Ok(());
             }
             t.closing = true;
-        }
+            (t.project.clone(), t.page.clone())
+        };
+        // Record the explicit close immediately so a following ⇧⌘T can
+        // restore it. CEF shutdown bypasses this and leaves the open set intact.
+        self.track(id, &project, &page, b"closed");
         self.send(id, "close", String::new()).await
     }
 }
@@ -453,6 +478,10 @@ extern "C" fn event(id: i32, kind: *const c_char, bytes: *const u8, len: usize) 
     let Some(e) = engine() else { return };
     let name = unsafe { CStr::from_ptr(kind) }.to_bytes();
     let data = unsafe { std::slice::from_raw_parts(bytes, len) };
+    if name == b"download" {
+        e.download_update(id, data);
+        return;
+    }
     if name == b"stopped" {
         // The last webview can be gone already (Tauri's onCloseRequested
         // calls destroy after the pending note writes have finished).
@@ -475,6 +504,7 @@ extern "C" fn event(id: i32, kind: *const c_char, bytes: *const u8, len: usize) 
             }
             state.pending.retain(|(target, _), _| *target != id);
             drop(state);
+            e.downloads_closed(id, &tab.page);
             e.emit("closed", &tab.page);
             e.workspace(&tab.workspace).remove_tab(&tab.page.id);
         }
@@ -505,7 +535,7 @@ extern "C" fn event(id: i32, kind: *const c_char, bytes: *const u8, len: usize) 
                 t.ui_refs.clear();
             }
         }
-        b"address" if allowed(&value) || value == "about:blank" => {
+        b"committed" | b"address" if allowed(&value) || value == "about:blank" => {
             if t.page.url != value {
                 t.page.document_id += 1;
                 t.refs.clear();
@@ -513,6 +543,12 @@ extern "C" fn event(id: i32, kind: *const c_char, bytes: *const u8, len: usize) 
                 t.page.title.clear();
                 t.page.url = value.into_owned();
             }
+        }
+        b"zoom" => t.page.zoom = value.parse().unwrap_or(100),
+        b"matches" => {
+            t.page.matches = value
+                .split_once('/')
+                .and_then(|(n, total)| Some((n.parse().ok()?, total.parse().ok()?)))
         }
         b"title" => t.page.title = value.chars().take(300).collect(),
         b"error" => t.page.error = Some(value.chars().take(256).collect()),
@@ -565,6 +601,8 @@ extern "C" fn event(id: i32, kind: *const c_char, bytes: *const u8, len: usize) 
     }
     t.page.revision += 1;
     let page = t.page.clone();
+    let project = t.project.clone();
     drop(state);
+    e.track(id, &project, &page, name);
     e.emit("updated", &page);
 }

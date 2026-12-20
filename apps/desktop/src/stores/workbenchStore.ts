@@ -185,7 +185,7 @@ type Action =
   | { type: "SET_SESSION_AUTO_APPROVE"; sessionId: string; enabled: boolean }
   | { type: "DISMISS_NOTICE"; sessionId: string; noticeId: string }
   | { type: "SET_INSPECTOR_OPEN"; open: boolean }
-  | { type: "NEW_INSPECTOR_TAB"; browserUrl?: string; isolated?: boolean }
+  | { type: "NEW_INSPECTOR_TAB"; browserUrl?: string; isolated?: boolean; fromLibrary?: number | "workbench" }
   | { type: "SELECT_INSPECTOR_TAB"; id: number }
   | { type: "CLOSE_INSPECTOR_TAB"; id: number }
   | { type: "SET_INSPECTOR_VIEW"; view: InspectorView; browserUrl?: string }
@@ -1522,22 +1522,37 @@ function reduceWorkbench(state: WorkbenchState, action: Action): WorkbenchState 
     }
 
     case "NEW_INSPECTOR_TAB": {
-      if (action.browserUrl && !action.isolated) {
-        const existing = workspaceBrowsers(state).find((tab) => !tab.browserIsolated &&
-          tab.browserSessionId === state.activeSessionId && tab.browserUrl === action.browserUrl,
+      // Links chosen inside a project's library belong to its visible tab.
+      // A different chat may be active behind that tab by now.
+      const { fromLibrary } = action;
+      const source = typeof fromLibrary === "number" ? state.inspectorTabs.find(t =>
+        t.id === fromLibrary && t.view === "browser" && !t.browserIsolated) : undefined;
+      if (typeof fromLibrary === "number" && (!state.inspectorOpen || !source || source.id !== state.activeInspectorTabId)) return state;
+      const workspaceId = source ? source.workspaceId : state.activeWorkspaceId;
+      const browserSessionId = source ? source.browserSessionId : state.activeSessionId;
+      // Repeated chat links can reveal a live page. Opening a saved link
+      // must navigate a fresh tab even if another document has the same URL,
+      // otherwise ⇧⌘T would keep selecting that page without consuming the entry.
+      if (fromLibrary === undefined && action.browserUrl && !action.isolated) {
+        const existing = state.inspectorTabs.find((tab) => tab.view === "browser" && !tab.browserIsolated &&
+          tab.workspaceId === workspaceId && tab.browserSessionId === browserSessionId && tab.browserUrl === action.browserUrl,
         );
         if (existing) return { ...state, inspectorOpen: true, activeInspectorTabId: existing.id };
       }
-      const id = state.nextInspectorTabId;
+      // Closing the final tab leaves one hidden launcher. Reuse it on
+      // reopen, otherwise ⇧⌘T inserts an extra empty tab in front of the page.
+      const placeholder = !state.inspectorOpen && state.inspectorTabs.length === 1 &&
+        state.inspectorTabs[0].view === "launcher" && action.browserUrl !== undefined;
+      const id = placeholder ? state.inspectorTabs[0].id : state.nextInspectorTabId;
       const tab: InspectorTab = action.browserUrl === undefined
         ? { id, view: "launcher" }
-        : { ...newBrowser(state, id), browserIsolated: action.isolated, browserUrl: action.browserUrl || undefined };
+        : { id, view: "browser", workspaceId, browserSessionId, browserIsolated: action.isolated, browserUrl: action.browserUrl || undefined };
       return {
         ...state,
         inspectorOpen: true,
-        inspectorTabs: [...state.inspectorTabs, tab],
+        inspectorTabs: placeholder ? [tab] : [...state.inspectorTabs, tab],
         activeInspectorTabId: id,
-        nextInspectorTabId: id + 1,
+        nextInspectorTabId: placeholder ? state.nextInspectorTabId : id + 1,
       };
     }
 
@@ -2297,8 +2312,8 @@ export function useWorkbenchController(bridge: HostBridge) {
     [],
   );
 
-  const openBrowserTab = useCallback((browserUrl = "", isolated = false) => {
-    dispatch({ type: "NEW_INSPECTOR_TAB", browserUrl, isolated });
+  const openBrowserTab = useCallback((browserUrl = "", isolated = false, fromLibrary?: number | "workbench") => {
+    dispatch({ type: "NEW_INSPECTOR_TAB", browserUrl, isolated, fromLibrary });
   }, []);
 
   const openBrowserInInspector = useCallback(() => {
