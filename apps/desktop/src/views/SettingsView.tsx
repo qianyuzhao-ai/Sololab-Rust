@@ -2,6 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import {
   Archive,
   ArrowLeft,
+  Bell,
   Brain,
   ChartNoAxesColumn,
   ChevronDown,
@@ -50,6 +51,7 @@ import {
   ArchivedSessions,
   type ArchivedSessionsProps,
 } from "./ArchivedSessions";
+import { NotificationSettings } from "./NotificationSettings";
 import { ShortcutSettings } from "./ShortcutSettings";
 import { ScreenshotSettings } from "./ScreenshotSettings";
 import { UsageSettings } from "./usage/UsageSettings";
@@ -61,6 +63,7 @@ import type { NotesStore } from "./notes/store";
 
 export type SettingsTab =
   | "appearance"
+  | "notifications"
   | "chat"
   | "notes"
   | "memory"
@@ -89,6 +92,14 @@ function getSettingsNav(agents: AgentHealthStatus[]) {
       icon: MessageSquare,
       keywords:
         "对话 回复 回车 排队 队列 打断 引导 插话 发送 Enter Command 快捷键",
+    },
+    {
+      id: "notifications",
+      group: "个人偏好",
+      label: "通知",
+      description: "选择哪些 Agent 活动会发送系统通知，适用于所有会话。",
+      icon: Bell,
+      keywords: "Agent 提醒 授权 审批 选择 提问 任务完成 系统通知",
     },
     {
       id: "notes",
@@ -403,6 +414,8 @@ export function SettingsContent({
                 captureKeys={formatKeys(binding("captureNote", shortcutKeys))}
                 onOpenShortcuts={() => onSelectTab("shortcuts")}
               />
+            ) : tab === "notifications" ? (
+              <NotificationSettings />
             ) : tab === "chat" ? (
               <div className="space-y-4">
                 <SettingsGroup>

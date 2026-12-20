@@ -242,6 +242,34 @@ for (const engine of [chromium, webkit]) {
     });
 
     streamTests({ open, workspace, checkAccessibility, focused });
+    test("agent notification switches persist independently", async t => {
+      const page = await open(t, "/", page => workspace(page, ""));
+      const button = name => page.getByRole("button", { name, exact: true });
+      const choice = page.getByRole("switch", { name: "需要选择" });
+      const completion = page.getByRole("switch", { name: "任务完成" });
+      const show = async () => {
+        await button("设置").click();
+        await button("通知").click();
+        await choice.waitFor();
+      };
+      await show();
+      assert.ok(await choice.isChecked());
+      assert.ok(await completion.isChecked());
+      await choice.press("Space");
+      await focused(choice);
+      await page.reload();
+      await page.addScriptTag({ path: axe });
+      await page.emulateMedia({ colorScheme: "dark" });
+      await show();
+      assert.equal(await choice.isChecked(), false);
+      assert.ok(await completion.isChecked());
+      await completion.click();
+      await choice.click();
+      assert.equal(await completion.isChecked(), false);
+      assert.ok(await choice.isChecked());
+      await checkAccessibility(page);
+    });
+
     notesTests({ open, workspace, checkAccessibility, engine });
     canvasTests({ open, checkAccessibility, workspace, focused });
 

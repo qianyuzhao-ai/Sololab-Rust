@@ -14,6 +14,8 @@ mod mcp;
 pub mod memory;
 mod message_image;
 pub mod notes;
+#[cfg(target_os = "macos")]
+mod notifications;
 mod project_context;
 mod project_processes;
 #[cfg(target_os = "macos")]
@@ -138,6 +140,8 @@ pub fn run() {
             tauri::async_runtime::spawn(async move {
                 forward_acp_events(&mut rx, |event| {
                     let _ = app_handle.emit_to("main", "sololab://acp-event", event);
+                    #[cfg(target_os = "macos")]
+                    notifications::on_event(event);
                 })
                 .await;
             });
@@ -148,6 +152,8 @@ pub fn run() {
             commands::title_bar_double_click,
             #[cfg(target_os = "macos")]
             voice::voice,
+            #[cfg(target_os = "macos")]
+            notifications::notification_preferences,
             #[cfg(target_os = "macos")]
             screenshot::screenshot,
             #[cfg(target_os = "macos")]

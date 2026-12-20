@@ -35,6 +35,7 @@ fn build_macos() {
             "-module-name",
             "SoloVoice",
             "macos/DisplayRefresh.swift",
+            "macos/Notifications.swift",
             "macos/Theme.generated.swift",
             "macos/Theme.swift",
             "macos/NotchChrome.swift",
