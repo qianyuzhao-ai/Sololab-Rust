@@ -52,7 +52,7 @@ export interface BrowserProps {
     tabs: RemoteBrowserTab[],
     options?: { resetBindings?: boolean; focusActive?: boolean; isolated?: boolean },
   ) => void;
-  onNewBrowserTab: () => void;
+  onNewBrowserTab: (url?: string) => void;
   onInsertIntoChat: (payload: { text?: string; attachments?: PromptAttachment[] }) => void;
   registerCloseTab: (fn: ((browserTabId: string) => void) | null) => void;
 }
@@ -97,6 +97,8 @@ export function useBrowser(
   {
     active,
     activeTab,
+    chat: { sessionId },
+    onNewBrowserTab,
     browserTabCount,
     workspaceId,
     onSyncTabs,
@@ -754,6 +756,12 @@ export function useBrowser(
         setNotice((reason as Error).message);
         return;
       }
+      // Entering a URL after switching chats must not navigate the previous preview.
+      if (activeTab && activeTab.browserSessionId !== sessionId) {
+        setDraft(null);
+        onNewBrowserTab(target);
+        return;
+      }
       const owner = remoteId.current;
       const seq = ++navigationSeq.current;
       popupIntent.current = null;
@@ -780,7 +788,7 @@ export function useBrowser(
         if (seq === navigationSeq.current) setLoading(false);
       }
     },
-    [applyTabs, clearFailure, connected, sessionName],
+    [activeTab, applyTabs, clearFailure, connected, onNewBrowserTab, sessionId, sessionName],
   );
 
   const install = useCallback(async (installChrome: boolean) => {

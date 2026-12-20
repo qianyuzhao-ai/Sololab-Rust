@@ -1,4 +1,4 @@
-import { lazy, memo, Suspense, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
+import { lazy, memo, Suspense, useCallback, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import {
   ChevronDownIcon,
   GitBranchIcon,
@@ -19,7 +19,7 @@ import type {
   RemoteBrowserTab,
 } from "../stores/workbenchStore";
 import { readSearchEngine } from "../bridge/browserAddress";
-import type { BrowserChat } from "./useBrowser";
+import type { BrowserChat, BrowserProps } from "./useBrowser";
 import { BrowserPane } from "./BrowserPane";
 import type { GitFocusRequest } from "./git/GitPane";
 import { usePaneWidth } from "./usePaneWidth";
@@ -46,15 +46,17 @@ interface ContentProps {
   notesHost: (element: HTMLDivElement | null) => void;
   canvasSessionId?: string;
   activeWorkspaceId: string | null;
-  browserWorkspaceId: string | null;
-  browserWorkspaceName: string | null;
+  workspaces: { id: string; name: string }[];
+  browserOwners?: Map<string | null, Record<string, string>>;
+  onSyncBrowserOwners: (workspaceId: string | null, owners: Record<string, string>) => void;
   gitFocusRequest?: GitFocusRequest | null;
   gitRefreshSignal?: number;
   onSyncBrowserTabs: (
+    workspaceId: string | null,
     tabs: RemoteBrowserTab[],
     options?: { resetBindings?: boolean; focusActive?: boolean; isolated?: boolean },
   ) => void;
-  onNewBrowserTab: () => void;
+  onNewBrowserTab: BrowserProps["onNewBrowserTab"];
   onInsertIntoChat: (payload: { text?: string; attachments?: PromptAttachment[] }) => void;
   onSelectView: (view: InspectorView, browserUrl?: string) => void;
 }
@@ -116,20 +118,24 @@ export const Inspector = memo(function Inspector({
   }, [open, tabs]);
 
   const activeRef = useRef<HTMLDivElement>(null);
-  const closeRemoteTabRef = useRef<((browserTabId: string) => void) | null>(null);
-  const [owners, setOwners] = useState<Record<string, string>>({});
-  const browserTabs = tabs.filter((t) => t.view === "browser");
-  const activeTab = tabs.find((t) => t.id === activeTabId) ?? null;
-  const isBrowserActive = open && activeTab?.view === "browser";
+  const closeHandlers = useRef(new Map<string | null, (id: string) => void>());
+  const browserGroups = new Map<string | null, InspectorTab[]>();
+  for (const tab of tabs) {
+    if (tab.view !== "browser") continue;
+    const key = tab.workspaceId ?? null;
+    const group = browserGroups.get(key);
+    if (group) group.push(tab);
+    else browserGroups.set(key, [tab]);
+  }
 
   function handleCloseTab(id: number) {
     const target = tabs.find((t) => t.id === id);
     if (
       target?.view === "browser" &&
       target.browserTabId &&
-      browserTabs.length > 1
+      (browserGroups.get(target.workspaceId ?? null)?.length ?? 0) > 1
     ) {
-      closeRemoteTabRef.current?.(target.browserTabId);
+      closeHandlers.current.get(target.workspaceId ?? null)?.(target.browserTabId);
     }
     onCloseTab(id);
   }
@@ -164,8 +170,10 @@ export const Inspector = memo(function Inspector({
               if (overflow && !event.deltaX) event.currentTarget.scrollLeft += event.deltaY;
             }}
           >
-            {tabs.map(({ id, view, terminalNumber, browserTitle, browserTabId }) => {
-              const session = browserTabId ? content.browserChat.sessions[owners[browserTabId]] : undefined;
+            {tabs.map(({ id, view, terminalNumber, browserTitle, browserTabId, workspaceId, browserSessionId }) => {
+              const ownerId = browserTabId && content.browserOwners?.get(workspaceId ?? null)?.[browserTabId];
+              const session = ownerId ? content.browserChat.sessions[ownerId] : undefined;
+              const chatTitle = browserSessionId && content.browserChat.sessions[browserSessionId]?.title;
               const owner = session?.live ? providerDisplayName(session.provider) : null;
               const active = id === activeTabId;
               const { label: title, icon: Icon } = views[view];
@@ -184,7 +192,7 @@ export const Inspector = memo(function Inspector({
                   <Button
                     variant="ghost"
                     size="xs"
-                    title={owner ? [label, owner, session?.title].filter(Boolean).join(" · ") : label}
+                    title={[label, owner, session?.title || chatTitle].filter(Boolean).join(" · ")}
                     aria-pressed={active}
                     onClick={() => onSelectTab(id)}
                     type="button"
@@ -273,33 +281,51 @@ export const Inspector = memo(function Inspector({
           />
         ))}
 
-      {browserTabs.length > 0 && (
-        <div
-          className={cn(
-            "min-h-0 flex-1 flex-col",
-            activeTab?.view === "browser" ? "flex" : "hidden",
-          )}
-        >
-          <BrowserPane
-            chat={content.browserChat}
-            onOwners={setOwners}
-            active={isBrowserActive}
-            activeTab={activeTab?.view === "browser" ? activeTab : null}
-            browserTabCount={browserTabs.length}
-            workspaceId={content.browserWorkspaceId}
-            workspaceName={content.browserWorkspaceName}
-            onSyncTabs={content.onSyncBrowserTabs}
-            onNewBrowserTab={content.onNewBrowserTab}
-            onInsertIntoChat={content.onInsertIntoChat}
-            registerCloseTab={(fn) => {
-              closeRemoteTabRef.current = fn;
-            }}
-          />
-        </div>
-      )}
+      {Array.from(browserGroups, ([workspaceId, group]) => {
+        const selected = group.find((tab) => tab.id === activeTabId);
+        return (
+          <div key={JSON.stringify(workspaceId)} className={cn("min-h-0 flex-1 flex-col", selected ? "flex" : "hidden")}>
+            <WorkspaceBrowser
+              chat={content.browserChat}
+              active={open && !!selected}
+              activeTab={selected ?? null}
+              browserTabCount={group.length}
+              workspaceId={workspaceId}
+              workspaceName={content.workspaces.find((w) => w.id === workspaceId)?.name ?? null}
+              syncTabs={content.onSyncBrowserTabs}
+              syncOwners={content.onSyncBrowserOwners}
+              onNewBrowserTab={content.onNewBrowserTab}
+              onInsertIntoChat={content.onInsertIntoChat}
+              closeHandlers={closeHandlers.current}
+            />
+          </div>
+        );
+      })}
     </aside>
   );
 });
+
+// Each stream has its own tab IDs. Keep callbacks stable so switching chats
+// doesn't restart the stream or reset local bindings.
+function WorkspaceBrowser({ syncTabs, syncOwners, closeHandlers, ...props }:
+  Omit<BrowserProps, "onSyncTabs" | "onOwners" | "registerCloseTab"> & {
+    syncTabs: ContentProps["onSyncBrowserTabs"];
+    syncOwners: ContentProps["onSyncBrowserOwners"];
+    closeHandlers: Map<string | null, (id: string) => void>;
+  }) {
+  const { workspaceId } = props;
+  const onSyncTabs = useCallback<BrowserProps["onSyncTabs"]>(
+    (tabs, options) => syncTabs(workspaceId, tabs, options), [workspaceId, syncTabs],
+  );
+  const onOwners = useCallback<BrowserProps["onOwners"]>(
+    (owners) => syncOwners(workspaceId, owners), [workspaceId, syncOwners],
+  );
+  const registerCloseTab = useCallback<BrowserProps["registerCloseTab"]>((handler) => {
+    if (handler) closeHandlers.set(workspaceId, handler);
+    else closeHandlers.delete(workspaceId);
+  }, [workspaceId, closeHandlers]);
+  return <BrowserPane {...props} onSyncTabs={onSyncTabs} onOwners={onOwners} registerCloseTab={registerCloseTab} />;
+}
 
 function InspectorContent({
   notesHost,

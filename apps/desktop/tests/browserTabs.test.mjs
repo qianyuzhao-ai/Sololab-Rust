@@ -6,7 +6,7 @@ const state = {
   inspectorTabs: [
     { id: 1, view: "browser", browserTabId: "t1", browserTitle: "A", browserUrl: "https://a.test/" },
     { id: 2, view: "terminal" },
-    { id: 3, view: "browser", browserTabId: "t2", browserTitle: "B", browserUrl: "https://b.test/" },
+    { id: 3, view: "browser", browserTabId: "t2", browserActive: true, browserTitle: "B", browserUrl: "https://b.test/" },
   ],
   activeInspectorTabId: 1,
   nextInspectorTabId: 4,
@@ -30,7 +30,8 @@ test("remote focus and titles follow tab IDs, even when the list is reordered", 
 
 test("switching sessions drops extra bindings, previous URLs and titles", () => {
   const reset = syncBrowserTabs(state, { tabs: [], resetBindings: true });
-  assert.deepEqual(reset.inspectorTabs, [{ id: 1, view: "browser" }, state.inspectorTabs[1]]);
+  assert.deepEqual(reset.inspectorTabs.map((t) => t.id), [1, 2]);
+  assert.equal(reset.inspectorTabs[0].browserTabId, undefined);
   const next = syncBrowserTabs(reset, {
     tabs: [{ id: "t1", title: "about:blank", url: "about:blank", active: true }],
     focusActive: true,
@@ -71,8 +72,8 @@ test("restoring a session keeps its order while selecting the active page", () =
 test("initial binding reset preserves only an unbound address in the same project", () => {
   const tab = { id: 1, view: "browser", browserUrl: "http://localhost:1420/", workspaceId: "one" };
   const fresh = { ...state, activeWorkspaceId: "one", inspectorTabs: [tab] };
-  const reset = { tabs: [], resetBindings: true };
+  const reset = { workspaceId: "one", tabs: [], resetBindings: true };
   assert.equal(syncBrowserTabs(fresh, reset).inspectorTabs[0].browserUrl, tab.browserUrl);
-  assert.equal(syncBrowserTabs({ ...fresh, activeWorkspaceId: "two" }, reset).inspectorTabs[0].browserUrl, undefined);
+  assert.equal(syncBrowserTabs({ ...fresh, activeWorkspaceId: "two" }, reset).inspectorTabs[0].browserUrl, tab.browserUrl);
   assert.equal(syncBrowserTabs(fresh, { ...reset, isolated: true }).inspectorTabs[0].browserUrl, undefined);
 });

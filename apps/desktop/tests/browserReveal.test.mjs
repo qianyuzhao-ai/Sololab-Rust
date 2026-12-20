@@ -69,7 +69,7 @@ test("only successful live executions in the foreground can request a probe", ()
     tool(open, { terminalId: "term" }), { ...tool(open), sessionId: "b" },
     terminal(open, { exitCode: 1 }), terminal(open, { signal: "SIGTERM" }),
   ]) assert.equal(send(event).browserProbe, undefined);
-  assert.equal(send(tool(open), { ...base, browserIsolated: true }).browserProbe, undefined);
+  assert.equal(send(tool(open), { ...base, inspectorTabs: [{ view: "browser", workspaceId: "w", browserIsolated: true }] }).browserProbe, undefined);
   const running = send(tool(open, { status: "in_progress" }));
   assert.equal(running.browserProbe, undefined);
   const done = send(tool(undefined, { rawInput: null }), running);
@@ -139,10 +139,10 @@ test("revealing an existing browser preserves the page the agent is using", () =
     ...base, inspectorOpen: true, activeInspectorTabId: 0, nextInspectorTabId: 3,
     inspectorTabs: [
       { id: 0, view: "terminal" },
-      { id: 1, view: "browser", browserTabId: "t1" },
-      { id: 2, view: "browser", browserTabId: "t2" },
+      { id: 1, view: "browser", workspaceId: "w", browserTabId: "t1" },
+      { id: 2, view: "browser", workspaceId: "w", browserTabId: "t2" },
     ],
-  }, { type: "SYNC_BROWSER_TABS", focusActive: true, tabs: [
+  }, { type: "SYNC_BROWSER_TABS", workspaceId: "w", focusActive: true, tabs: [
     { id: "t1", active: false, title: "A", url: "https://a.test/" },
     { id: "t2", active: true, title: "B", url: "https://b.test/" },
   ] });
@@ -169,38 +169,54 @@ test("live MCP actions reveal only their foreground workspace, once per user dis
   assert.equal(opened.inspectorOpen, true);
   assert.equal(opened.inspectorTabs[0].existingOnly, true);
   assert.equal(opened.browserProbe, undefined);
-  assert.equal(receive({}, { ...opened, browserIsolated: true, inspectorOpen: false }).inspectorOpen, false);
+  assert.equal(receive({}, { ...opened, inspectorTabs: [{ ...opened.inspectorTabs[0], browserIsolated: true }], inspectorOpen: false }).inspectorOpen, false);
   const closed = reducer(opened, { type: "SET_INSPECTOR_OPEN", open: false });
   assert.equal(receive({}, closed).inspectorOpen, false);
 });
 
-test("switching chats keeps the open browser until its final tab closes", () => {
+const select = (state, sessionId) => reducer(state, { type: "SELECT_SESSION", sessionId });
+const page = (id, title, active = true) => ({ id, title, active, url: "http://localhost:3000/" });
+const sync = (state, workspaceId, ...tabs) =>
+  reducer(state, { type: "SYNC_BROWSER_TABS", workspaceId, tabs, focusActive: true });
+const show = (state) => reducer(state, { type: "OPEN_BROWSER_IN_INSPECTOR" });
+const current = (state) => state.inspectorTabs.find((tab) => tab.id === state.activeInspectorTabId);
+
+test("two projects keep independent previews even with identical remote IDs", () => {
   const start = { ...base, sessions: { ...base.sessions, b: { ...session, id: "b", workspaceId: "other" } } };
-  const first = reducer(start, { type: "NEW_INSPECTOR_TAB", browserUrl: "https://example.org" });
-  const bound = reducer(first, { type: "SYNC_BROWSER_TABS", tabs: [
-    { id: "one", title: "One", url: "https://example.org", active: false },
-    { id: "two", title: "Two", url: "https://example.org/two", active: true },
-  ], focusActive: true });
-  const switched = reducer(bound, { type: "SELECT_SESSION", sessionId: "b" });
-  assert.equal(switched.activeWorkspaceId, "other");
-  assert.equal(switched.browserWorkspaceId, "w");
-  assert.equal(switched.inspectorTabs, bound.inspectorTabs);
-  assert.equal(switched.activeInspectorTabId, bound.activeInspectorTabId);
-  const hidden = reducer(switched, { type: "SET_INSPECTOR_OPEN", open: false });
+  const a = sync(show(start), "w", page("t1", "A"));
+  const switched = select(a, "b");
+  assert.equal(current(switched), current(a));
   const event = { sessionId: "b", workspaceId: "other", phase: "started", reveal: true, tool: "browser_open" };
-  assert.equal(reducer(hidden, { type: "BROWSER_ACTION", event }).inspectorOpen, false);
-  assert.equal(send({ ...tool(open), sessionId: "b" }, hidden).browserProbe, undefined);
-  const remaining = reducer(hidden, { type: "CLOSE_INSPECTOR_TAB", id: first.activeInspectorTabId });
-  assert.equal(remaining.browserWorkspaceId, "w");
-  const closed = reducer(remaining, { type: "CLOSE_INSPECTOR_TAB", id: bound.activeInspectorTabId });
-  assert.equal(closed.browserWorkspaceId, undefined);
-  assert.equal(reducer(closed, { type: "NEW_INSPECTOR_TAB", browserUrl: "" }).browserWorkspaceId, "other");
+  const opened = reducer(switched, { type: "BROWSER_ACTION", event });
+  const b = sync(opened, "other", page("t1", "B"));
+  assert.equal(current(b).browserTitle, "B");
+  assert.equal(b.inspectorTabs.filter(t => t.view === "browser").length, 2);
+  const background = sync(b, "w", page("t1", "A updated"));
+  assert.equal(current(background), current(b));
+  const back = select(background, "a");
+  assert.equal(current(back).browserTitle, "A updated");
+  assert.equal(current(back).id, current(a).id);
+  assert.equal(current(select(back, "b")), current(b));
+  const reset = reducer(back, { type: "SYNC_BROWSER_TABS", workspaceId: "other", tabs: [], resetBindings: true });
+  assert.equal(current(reset), current(back));
+  const closed = reducer(back, { type: "CLOSE_INSPECTOR_TAB", id: current(b).id });
+  assert.equal(sync(closed, "other", page("t1", "late")), closed);
 });
 
-test("the default browser stays attached when selecting a project", () => {
-  const opened = reducer({ ...base, activeWorkspaceId: null }, { type: "NEW_INSPECTOR_TAB", browserUrl: "" });
-  const switched = reducer(opened, { type: "SELECT_SESSION", sessionId: "a" });
-  const added = reducer(switched, { type: "NEW_INSPECTOR_TAB", browserUrl: "https://example.org" });
-  assert.equal(added.browserWorkspaceId, null);
-  assert.equal(added.inspectorTabs.at(-1).workspaceId, null);
+test("chats in one project get distinct tabs for the same URL", () => {
+  const link = { type: "NEW_INSPECTOR_TAB", browserUrl: page("t1", "A").url };
+  const a = sync(reducer(base, link), "w", page("t1", "A"));
+  const opened = reducer(select(a, "b"), link);
+  assert.notEqual(current(opened).id, current(a).id);
+  const b = sync(opened, "w", page("t1", "A", false), page("t2", "B"));
+  assert.equal(current(select(b, "a")).browserTabId, "t1");
+  assert.equal(current(show(select(select(b, "a"), "b"))).browserTabId, "t2");
+  assert.equal(reducer(b, link).inspectorTabs.length, b.inspectorTabs.length);
+});
+
+test("agent tab assignments survive disconnection and may arrive before the pages", () => {
+  const owners = { type: "BROWSER_OWNERS", workspaceId: "w", owners: { t1: "a", t2: "b" } };
+  const attached = sync(reducer(show(base), owners), "w", page("t1", "A"), page("t2", "B", false));
+  const detached = reducer(attached, { ...owners, owners: {} });
+  assert.equal(current(select(detached, "b")).browserTitle, "B");
 });

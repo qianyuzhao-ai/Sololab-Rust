@@ -231,7 +231,6 @@ export function App() {
   const handleChangeMode = useCallback((modeId: string) => { void wb.changeMode(modeId); }, [wb.changeMode]);
   const handleChangeSpeed = useCallback((speed: string) => { void wb.changeSpeed(speed); }, [wb.changeSpeed]);
   const handleToggleInspector = useCallback(() => toggleInspectorRef.current(), []);
-  const handleNewBrowserTab = useCallback(() => wb.openBrowserTab(""), [wb.openBrowserTab]);
   const activeSessionIdForBrowser = wb.activeSession?.id ?? null;
   const activeSessionReadOnly = !!wb.activeSession?.readOnly;
   const browserChat = useMemo(
@@ -353,13 +352,14 @@ export function App() {
             canvasSessionId={!settings && !notes.space && wb.activeSession?.live && !wb.activeSession.readOnly &&
               wb.activeSession.runningTurn ? wb.activeSession.id : undefined}
             activeWorkspaceId={wb.activeWorkspaceId}
-            browserWorkspaceId={wb.browserWorkspaceId ?? null}
-            browserWorkspaceName={wb.workspaces.find((w) => w.id === wb.browserWorkspaceId)?.name ?? null}
+            workspaces={wb.workspaces}
+            browserOwners={wb.browserOwners}
+            onSyncBrowserOwners={wb.syncBrowserOwners}
             gitFocusRequest={gitFocusRequest}
             gitRefreshSignal={gitRefreshSignal}
             browserChat={browserChat}
             onSyncBrowserTabs={wb.syncBrowserTabs}
-            onNewBrowserTab={handleNewBrowserTab}
+            onNewBrowserTab={wb.openBrowserTab}
             onInsertIntoChat={handleInsertIntoChat}
             activeTabId={wb.activeInspectorTabId}
             tabs={wb.inspectorTabs}
