@@ -476,10 +476,7 @@ export function SessionStage({
           ) : null}
 
           {!activeSession || !hasConversation ? (
-            <div className={cn(
-              "sl-chat-welcome flex min-h-0 flex-1 flex-col items-center gap-3 overflow-hidden px-6 text-center",
-              draft ? "justify-end" : "justify-center",
-            )}>
+            <div className="sl-chat-welcome flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-hidden px-6 text-center">
               <img src={logo} alt="" draggable={false} className="size-16 shrink-0" />
               <div>
                 <h1 className="m-0 text-display text-content-primary">
@@ -528,7 +525,7 @@ export function SessionStage({
             />
           )}
 
-          <div className={cn("@container shrink-0 overflow-x-clip pb-4", draft ? "pt-6" : "pt-3")}>
+          <div className="@container shrink-0 overflow-x-clip pt-3 pb-4">
             {activeSession?.readOnly ? (
               <div className={cn(
                 conversationColumn,
@@ -631,7 +628,6 @@ export function SessionStage({
               />
             )}
           </div>
-          {draft && <div className="min-h-0 flex-1" aria-hidden="true" />}
         </div>
       </div>
     </main>

@@ -438,6 +438,24 @@ export function streamTests({ open, workspace, checkAccessibility, focused }) {
     await page.getByText("已回答（2 题）").waitFor();
   });
 
+  test("new chat keeps the composer aligned with active conversations", async t => {
+    const page = await chat(t);
+    await send(page, user("位置对齐"));
+    await page.locator("[data-turn-id]").first().waitFor();
+    const composer = page.locator("[data-prompt-composer]");
+    const bounds = () => composer.evaluate(el => {
+      const rect = el.getBoundingClientRect();
+      return [rect.left, rect.right, window.innerHeight - rect.bottom];
+    });
+    const conversation = await bounds();
+    await page.getByRole("button", { name: "新聊天", exact: true }).click();
+    await page.locator(".sl-chat-welcome").waitFor();
+    assert.deepEqual(await bounds(), conversation);
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.setViewportSize({ width: 1000, height: 1100 });
+    assert.equal((await bounds())[2], conversation[2]);
+  });
+
   test("empty prompt composer keeps caret inset inside its scroll viewport and focuses synchronously", async (t) => {
     const page = await chat(t);
     const editor = page.getByRole("textbox", { name: "输入消息" });
