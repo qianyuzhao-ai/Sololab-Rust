@@ -73,18 +73,31 @@ impl Engine {
         serde_json::from_slice(&payload).map_err(|_| format!("{method} 返回格式错误"))
     }
 
-    pub(super) fn diagnostic_event(&self, id: i32, method: &[u8], bytes: &[u8]) {
+    pub(super) fn diagnostic_event(&'static self, id: i32, method: &[u8], bytes: &[u8]) {
         let Ok(name) = std::str::from_utf8(method) else {
             return;
         };
+        if name == "Fetch.requestPaused" {
+            self.intercept(id, bytes);
+            return;
+        }
         if !matches!(
             name,
             "Runtime.consoleAPICalled"
                 | "Runtime.exceptionThrown"
                 | "Network.requestWillBeSent"
                 | "Network.responseReceived"
+                | "Network.loadingFinished"
                 | "Network.loadingFailed"
         ) {
+            return;
+        }
+        let category = if name.starts_with("Network.") {
+            "diagnostics"
+        } else {
+            "console"
+        };
+        if self.authorize(category, None).is_err() {
             return;
         }
         let Ok(params) = serde_json::from_slice::<Value>(bytes) else {
@@ -103,6 +116,13 @@ impl Engine {
         errors_only: bool,
         filter: Option<&str>,
     ) -> Result<Value, String> {
+        self.authorize(
+            match source {
+                context::Source::Console => "console",
+                context::Source::Network => "diagnostics",
+            },
+            Some(&self.page(key(tab)?)?.url),
+        )?;
         let state = self.state.lock().unwrap();
         let t = state
             .tabs
@@ -115,43 +135,50 @@ impl Engine {
                 .iter()
                 .rev()
                 .filter(|e| {
-                    !errors_only || matches!(e["level"].as_str(), Some("error" | "uncaught"))
+                    !errors_only
+                        || matches!(e["level"].as_str(), Some("error" | "uncaught" | "warning"))
                 })
                 .take(40)
-                .cloned()
+                .map(|e| json!({"level":e["level"], "text":e["text"]}))
                 .collect(),
             context::Source::Network => t
                 .network
-                .iter()
-                .rev()
-                .filter(|e| {
-                    filter.is_none_or(|f| e["url"].as_str().is_some_and(|url| url.contains(f)))
-                })
-                .filter(|e| {
-                    !errors_only
-                        || !e["error"].is_null()
-                        || e["status"].as_u64().is_some_and(|s| s == 0 || s >= 400)
-                })
-                .take(40)
-                .map(|e| {
-                    let mut entry = e.clone();
-                    if let Some(map) = entry.as_object_mut() {
-                        map.remove("id");
-                    }
+                .requests(filter, None, errors_only, 40)
+                .into_iter()
+                .map(|row| {
+                    let mut entry = json!(row);
+                    entry.as_object_mut().unwrap().remove("id");
                     entry
                 })
                 .collect(),
         };
-        Ok(json!({"scope":"current tab","untrusted":true,"entries":entries}))
+        drop(state);
+        let limit = self.output_limit(48_000)?;
+        let mut remaining = limit;
+        let mut trimmed = Vec::new();
+        for entry in entries {
+            let size = entry.to_string().chars().count();
+            if size > remaining {
+                break;
+            }
+            remaining -= size;
+            trimmed.push(entry);
+        }
+        Ok(json!({"scope":"current tab","untrusted":true,"entries":trimmed}))
     }
 
     pub(in crate::browser) async fn snapshot(
         &'static self,
         tab: &str,
         interactive: bool,
-        assign_refs: bool,
+        scope: SnapshotFor,
     ) -> Result<String, String> {
         let id = key(tab)?;
+        let page = self.page(id)?;
+        self.authorize(
+            "snapshot",
+            (page.url != "about:blank").then_some(page.url.as_str()),
+        )?;
         self.wait_ready(id, false).await?;
         let (document, counter) = {
             let state = self.state.lock().unwrap();
@@ -161,16 +188,24 @@ impl Engine {
         let tree = self
             .cdp(id, "Accessibility.getFullAXTree", json!({}))
             .await?;
-        let (text, refs, counter) = render(&tree, interactive, assign_refs, counter)?;
+        let (text, refs, counter) = render(
+            &tree,
+            interactive,
+            !matches!(scope, SnapshotFor::Text),
+            counter,
+        )?;
         let mut state = self.state.lock().unwrap();
         let t = state.tabs.get_mut(&id).filter(|t| !t.closing).ok_or(GONE)?;
         if t.page.document_id != document {
             return Err("页面正在切换，请重新获取快照".into());
         }
-        if assign_refs {
-            t.refs = refs;
-            t.next_ref = counter;
+        // The developer drawer must not invalidate the Agent's @e references.
+        match scope {
+            SnapshotFor::Agent => t.refs = refs,
+            SnapshotFor::Drawer => t.ui_refs = refs,
+            SnapshotFor::Text => (),
         }
+        t.next_ref = counter;
         Ok(text)
     }
 
@@ -180,6 +215,7 @@ impl Engine {
         full: bool,
     ) -> Result<BrowserScreenshotPayload, String> {
         let id = key(tab)?;
+        self.authorize("screenshot", Some(&self.page(id)?.url))?;
         let mut options = json!({"format":"png","fromSurface":true,"captureBeyondViewport":full});
         if full {
             let metrics = self.cdp(id, "Page.getLayoutMetrics", json!({})).await?;
@@ -218,19 +254,16 @@ impl Engine {
         point: Option<context::Point>,
         url: &str,
     ) -> Result<Value, String> {
+        self.authorize("inspect", Some(url))?;
         let expression = context::inspect_script(point)?;
-        let mut result = self
-            .cdp(
-                id,
-                "Runtime.evaluate",
-                json!({"expression":expression,"returnByValue":true}),
-            )
-            .await?;
-        context::element_result(result["result"]["value"].take(), url)
+        let result = self.evaluate_isolated(id, &expression).await?;
+        context::element_result(result, url)
     }
 }
 
-fn push(rows: &mut VecDeque<Value>, item: Value) {
+fn push(rows: &mut VecDeque<Value>, mut item: Value) {
+    item["id"] = json!(uuid::Uuid::new_v4());
+    item["timestamp"] = json!(chrono::Utc::now().timestamp_millis());
     if rows.len() >= 80 {
         rows.pop_front();
     }
@@ -279,47 +312,7 @@ impl Tab {
                     json!({"level":"uncaught","text":context::log_line(text)}),
                 );
             }
-            "Network.requestWillBeSent" => {
-                let request = &p["request"];
-                let Some(url) = request["url"].as_str().filter(|url| allowed(url)) else {
-                    return;
-                };
-                let verb = request["method"]
-                    .as_str()
-                    .unwrap_or_default()
-                    .chars()
-                    .take(16)
-                    .collect::<String>();
-                let kind = p["type"]
-                    .as_str()
-                    .unwrap_or_default()
-                    .chars()
-                    .take(32)
-                    .collect::<String>();
-                push(
-                    &mut self.network,
-                    json!({"id":p["requestId"],"url":context::safe_url(url),"method":verb,
-                    "resourceType":kind,"status":null,"error":null,"durationMs":null}),
-                );
-            }
-            "Network.responseReceived" | "Network.loadingFailed" => {
-                let Some(row) = self
-                    .network
-                    .iter_mut()
-                    .rev()
-                    .find(|row| row["id"] == p["requestId"])
-                else {
-                    return;
-                };
-                if method == "Network.responseReceived" {
-                    row["status"] = json!(p["response"]["status"].as_f64().map(|n| n as u16));
-                } else {
-                    row["error"] = json!(context::log_line(
-                        p["errorText"].as_str().unwrap_or("Failed")
-                    ));
-                }
-            }
-            _ => {}
+            _ => self.network.record(method, p),
         }
     }
 }

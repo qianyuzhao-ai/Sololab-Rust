@@ -39,7 +39,7 @@ mod tests {
     fn enforces_adapter_package_allowlist() {
         assert!(is_allowed_adapter_package("@agentclientprotocol/codex-acp"));
         assert!(is_allowed_adapter_package("pi-acp"));
-        assert!(is_allowed_adapter_package("agent-browser"));
+        assert!(!is_allowed_adapter_package("agent-browser"));
         assert!(!is_allowed_adapter_package("malicious-pkg; rm -rf /"));
     }
 

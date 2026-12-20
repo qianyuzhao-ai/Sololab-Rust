@@ -1,23 +1,9 @@
-#[cfg(feature = "native-chromium")]
 #[path = "chromium/compile.rs"]
 mod cef;
 
 fn main() {
-    println!("cargo:rustc-check-cfg=cfg(sololab_chromium)");
-    #[cfg(feature = "native-chromium")]
-    if std::env::var("CARGO_CFG_TARGET_OS").unwrap() == "macos"
-        && std::env::var("CARGO_CFG_TARGET_ARCH").unwrap() == "aarch64"
-    {
-        println!("cargo:rerun-if-env-changed=CEF_ROOT");
-        if std::env::var_os("CEF_ROOT").is_some() {
-            cef::compile("chromium".as_ref(), "chromium/host.mm".as_ref());
-            println!("cargo:rustc-cfg=sololab_chromium");
-        } else {
-            println!("cargo:warning=CEF_ROOT missing, building the classic browser only. Use pnpm build:chromium for the experiment.");
-        }
-    }
-
     if std::env::var("CARGO_CFG_TARGET_OS").unwrap() == "macos" {
+        cef::compile("chromium".as_ref(), "chromium/host.mm".as_ref());
         build_macos();
     }
     tauri_build::build()
@@ -46,7 +32,7 @@ fn build_macos() {
         .arg("swiftc")
         .args([
             "-target",
-            &format!("{arch}-apple-macosx12.0"),
+            &format!("{arch}-apple-macosx13.0"),
             "-emit-library",
             "-static",
             "-O",

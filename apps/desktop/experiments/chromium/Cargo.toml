@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 publish = false
 
-# Keep the host and the CEF SDK out of normal workspace builds.
+# The standalone lab exercises the same host independently of the workbench.
 [workspace]
 
 [build-dependencies]

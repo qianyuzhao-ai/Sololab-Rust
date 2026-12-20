@@ -43,7 +43,12 @@
     document.querySelector("#count").textContent = "保存 " + (++count) + " 次";
     console.error("本地诊断 " + project);
     console.log("token=do-not-retain");
-    fetch("/missing?secret=do-not-retain");
+    const probe = performance.getEntriesByType("navigation")[0]?.type === "reload";
+    // On the reloaded page exercise overlapping requests against each rule.
+    for (let i = 0; i < (probe ? 6 : 1); i++) {
+      fetch("/missing?secret=do-not-retain" + (probe ? "&probe=1&i=" + i : ""))
+        .then(response => response.text(), () => null);
+    }
   };
   window.addEventListener("scroll", () => {
     document.title = window.scrollY > 0 ? "已滚动" : title;

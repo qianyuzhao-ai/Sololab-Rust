@@ -1,31 +1,13 @@
-# 第二阶段 · 在 SoloLab 工作台试用原生 Chromium
+# 工作台内置 Chromium
 
-2026-12-20 在 Apple Silicon Mac、macOS 27.3、Tauri 2.13.1、CEF 156.0.35 和 Chromium 156.0.8078.149 上验证。
+macOS 桌面应用直接使用 Chromium Embedded Framework（CEF）。工作台支持手动浏览和 Agent 协作，无需额外安装浏览器、检测 agent-browser 运行环境或选择引擎。纯网页版没有原生宿主，会提示在桌面应用中打开。
 
-**两个项目可以同时保留预览。** 在项目 A 填写表单，切到项目 B 打开另一个页面，再回到 A，原页面仍然运行。两个项目即便使用同一域名和端口，也有各自的浏览数据。后台聊天可以继续操作自己的标签，前台保持在用户正在查看的页面。
+## 日常使用
 
-## 试用与回退
-
-使用 Apple Silicon Mac、Xcode 命令行工具、Rust、Python 3、Node.js 24+ 和仓库指定的 pnpm。在仓库根目录运行以下命令，已安装依赖时可跳过第一行。
-
-```sh
-pnpm install
-pnpm build:chromium
-open "target/desktop-chromium/SoloLab Chromium.app"
-```
-
-初次构建下载并校验固定版本的 [CEF SDK](../../apps/desktop/src-tauri/chromium/sdk.sh)，与[第一阶段独立实验](chromium.md)共用缓存。试用包经过本机临时签名，包含工作台、Chromium 框架和辅助进程。常规的 `pnpm dev` 与 `pnpm build:desktop` 保留原引擎及原有构建依赖。
-
-**试用包与常规版共用 SoloLab 的工作台数据。** 请先保存工作并退出正在使用的 SoloLab，避免两个进程同时写入项目和聊天配置。若只想验证功能，可以直接运行下方隔离测试。
-
-- 在试用包中打开右侧浏览器。首次使用时才初始化 CEF，可直接输入搜索词或 HTTP(S) 地址。原生模式无需安装或检测 agent-browser，也无需启动系统 Chrome。
-- 打开另一个项目或同一项目下的另一条聊天，再打开浏览器。右栏保留两个标签，切回聊天时可继续操作原网页。收起右栏会保留页面，关闭标签会销毁对应页面。
-- 选择「设置 → 对话 → 原生 Chromium（实验）」并关闭开关，重启试用包后恢复原引擎。已设置自定义浏览器安全策略时，试用包自动使用原引擎。修改这类策略前应先切回原引擎。
-- 如果无法进入设置，退出应用后可在终端执行以下命令。它仅影响本次启动。
-
-```sh
-SOLOLAB_CLASSIC_BROWSER=1 "target/desktop-chromium/SoloLab Chromium.app/Contents/MacOS/SoloLab Chromium"
-```
+1. 在「订单管理」中打开「浏览器」，输入本地开发服务器地址。发送第一条消息前就能使用浏览器。
+2. 切到「库存管理」。如果这条聊天还没有网页，原页面仍可见。再次点「浏览器」或直接在地址栏输入库存项目的网址，会给当前聊天创建独立的预览标签。
+3. 回到订单聊天时可以继续使用原标签，表单、滚动位置和页面历史都保留。手动切换标签不会改变聊天。收起预览会保留网页，关闭标签才会释放页面。
+4. 点击工具栏的「接管浏览器」可暂停当前项目的自动操作。需要只供自己使用的页面时，选择「浏览器设置 → 新建独立标签页」。独立页及其弹窗不向 Agent 开放。
 
 ## 实测结果
 
@@ -45,24 +27,52 @@ SOLOLAB_CLASSIC_BROWSER=1 "target/desktop-chromium/SoloLab Chromium.app/Contents
 - **自动化。** Agent 沿用 [sololab-browser MCP](../cli-adapters/browser-mcp.md) 的 13 个工具。宿主通过 [CEF 内部 CDP 通道](../../apps/desktop/src-tauri/src/browser/native/cdp.rs)读无障碍树、生成元素引用、执行交互和截图。工作台不开放远程调试端口，直接从终端运行 agent-browser 无法控制这些标签。
 - **人工接管。** 点击「接管浏览器」或由 Agent 请求接管后，项目内的自动操作暂停，用户仍可输入。交还控制权后 Agent 可获取新快照。控制台和网络诊断仅返回绑定标签的近期记录，网络摘要省略请求头、查询参数和正文。
 
-## 复验
+## 调试与导出
+
+展开调试抽屉可查看操作流、控制台、快照、网络、对比和诊断。控制台和网络记录仅来自当前标签。调试快照与 Agent 的元素引用分开管理。录屏、网络规则、HAR 和对比基线由宿主持有，切到其他聊天后仍关联原标签。
+
+- 用户可以把网页元素、截图、快照和诊断信息插入对话草稿。按住 Shift 点击截图可获取整页图像。发送前请检查是否包含隐私信息。
+- 在浏览器设置中导出 PDF 时会出现系统保存对话框。录屏使用 AVFoundation，把当前标签的画面保存为无声 H.264 MP4。停止录屏或关闭标签会结束写入。
+- 网络面板支持按 URL 模式拦截、模拟响应和导出 HAR。HAR 仅记录开始采集后最近 2,000 条请求的摘要。录屏与 HAR 默认保存到下载目录。
+- 在「对比」中先采集基线，再查看无障碍树或像素差异。像素比较需要相同的视口尺寸。「诊断」使用内嵌的 axe-core 和固定的性能采集脚本。脚本运行在 CDP 的隔离执行环境中。
+- 域名和操作限制从浏览器设置保存后立即生效，范围见[工具约定](../cli-adapters/browser-mcp.md#范围和限制)。
+
+## 开发和打包
+
+目标系统为 macOS 13.0 或更高版本。需要 Xcode 或命令行工具、Rust、Python 3、Node.js 24+ 和仓库指定的 pnpm。Apple Silicon 和 Intel 使用各自的构建产物。
+
+```sh
+pnpm install
+pnpm dev
+# 构建 .app 和 .dmg
+pnpm build:desktop
+```
+
+[构建脚本](../../apps/desktop/src-tauri/chromium/bundle.py)首次编译 macOS 宿主时下载并校验对应架构的 [CEF minimal SDK](https://cef-builds.spotifycdn.com/index.html)，锁定 CEF 156.0.35 和 Chromium 156.0.8078.149。归档大小约 101 MiB（arm64）或 112 MiB（x86_64），缓存位于 `target/chromium/<arch>/`。升级时应同步更新两种架构的归档和 SHA-256，复核最低系统版本、签名及辅助进程。
+
+开发模式使用带有框架和辅助进程的本地应用目录，保留 Tauri 热更新和 Chromium 沙箱。发行构建由 Tauri 将版本化框架、五个 Helper、CEF 许可和第三方声明放入应用包。嵌套组件沿用 macOS 签名配置。首次打开网页才初始化 CEF。发布前需按分发渠道独立完成签名、公证和验收。
+
+## 隔离验证
 
 ```sh
 pnpm test:chromium
-# 可选，在测试期间截取测试窗口
+pnpm test:chromium --dev
+pnpm test:chromium --release
+pnpm test:chromium --release --intel
 pnpm test:chromium --capture
 ```
 
-[联调脚本](../../apps/desktop/experiments/chromium/workbench/verify.mjs)构建并启动独立测试包，使用临时 HOME、两个项目、三条聊天和本地 HTTP 页面。可重复的[本地 ACP 客户端](../../apps/desktop/experiments/chromium/workbench/agent.mjs)通过真实的 stdio MCP 进程调用全部 13 个工具，无需外部模型或登录。截图保存在 `target/desktop-chromium/smoke/evidence/`，首次截图可能需要 macOS 屏幕录制权限。默认验证直接检查 AppKit 视图挂载，无需截图权限。
+[联调脚本](../../apps/desktop/tests/chromium/run.sh)构建带测试驱动的桌面包。驱动只用于隔离测试，不切换浏览器引擎。[验证程序](../../apps/desktop/tests/chromium/verify.mjs)使用临时 HOME、两个项目、三条聊天和环回 HTTP 服务。[本地 ACP 进程](../../apps/desktop/tests/chromium/agent.mjs)通过真实的 stdio MCP 调用全部 13 个工具，无需模型或登录。标准桌面构建不包含此测试入口。
+
+默认运行调试包，`--dev` 启动独立 Vite 服务，验证开发二进制、应用目录启动流程和 React 严格模式，`--release` 检查发行包签名和运行。交叉编译 `--intel` 需要 `x86_64-apple-darwin` Rust 目标，在 Apple Silicon 运行还需要 Rosetta。`--capture` 仅截取测试窗口并检查不同项目和浅深模式的实际像素，需 macOS 截屏权限。截图位于 `target/desktop-chromium/smoke/evidence/`。默认验证检查 AppKit 视图挂载，无需截屏权限。
 
 | 场景 | 通过条件 |
 | --- | --- |
-| 先浏览，再发第一条消息 | 同一标签接受 Agent 的输入、按键、点击和截图，过期元素引用被拒绝 |
-| 跨项目、同项目不同聊天 | 同源站点存储按项目隔离，同名标签各自保留，后台操作不改变前台页面 |
+| 先浏览，再发第一条消息 | Agent 操作同一标签，填入中文并提交，过期引用被拒绝 |
+| 手动输入网址、跨项目、同项目不同聊天 | 同源站点数据按项目隔离，原页面保持运行，后台操作不改变前台页面 |
 | 关闭、重载、新窗口 | 加载中可关闭，关闭后旧命令被拒绝，同址刷新后旧引用失效，用户触发的新窗口成为新标签 |
-| 接管与布局 | 交还后可继续操作，⌘L 选中地址，右栏全屏和深色主题正常，设置与截图弹窗遮住原生视图 |
-| 退出与回退 | 三个 Agent 进程可正常结束，原生流程未调用 agent-browser，重启后开关和自定义策略均能切回原引擎 |
+| 接管与布局 | 交还后继续操作，⌘L 选中地址，右栏全屏、主题、调试抽屉和遮挡正常 |
+| 调试与导出 | 请求模拟与阻断、敏感字段过滤、快照与图像差异、审计、性能和三种文件格式通过检查 |
+| 权限与退出 | 域名限制覆盖导航、子资源和重定向，Agent 遵守读取限制，退出后测试进程正常结束，全程未调用外部浏览器命令 |
 
-## 试用范围
-
-此包适合验证项目预览与常用表单操作。跨域 iframe、复杂登录弹窗、重启恢复网页、长时间多标签能耗和正式签名公证仍需单独验证。录屏、HAR 导出、快照对比和完整调试抽屉继续使用原引擎。当前结果覆盖本地测试网站和可重复的 Agent 操作，尚未评估外部模型对任意网站的完成率。
+本地联调采用 Apple Silicon 和 Rosetta。真实 Intel 硬件、跨域 iframe、复杂第三方登录、长时间多标签能耗和外部模型对任意网站的操作成功率仍需另行验证。早期的[独立实验](chromium.md)用于单独检查输入和焦点行为。

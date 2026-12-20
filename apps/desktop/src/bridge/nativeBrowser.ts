@@ -2,30 +2,16 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { BrowserCommand, BrowserCommandResult } from "./browser";
 
-export interface ChromiumMode {
-  active: boolean;
-  enabled: boolean;
-  reason: string | null;
-}
-
-export const chromiumMode = typeof window === "undefined" ? undefined :
-  (window as Window & { __SOLOLAB_CHROMIUM__?: ChromiumMode }).__SOLOLAB_CHROMIUM__;
-
-let preference = chromiumMode?.enabled ?? false;
-export const nextChromiumMode = () => preference;
-export async function setChromiumMode(enabled: boolean) {
-  await invoke("native_browser_preference", { enabled });
-  preference = enabled;
-}
-
 export interface NativePage {
   id: string;
   workspaceId: string | null;
   sessionId: string | null;
   inspectorId: number | null;
+  isolated: boolean;
   url: string;
   title: string;
   loading: boolean;
+  recording: boolean;
   back: boolean;
   forward: boolean;
   error: string | null;
@@ -38,6 +24,7 @@ export type NativeEvent =
   | { type: "popup"; id: string; source: string };
 
 function subscribe<T>(channel: string, receive: (event: T) => void) {
+  if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) return () => {};
   let cancelled = false;
   const pending = listen<T>(channel, ({ payload }) => {
     if (!cancelled) receive(payload);
@@ -63,11 +50,11 @@ export function onNativeBrowser(receive: (event: NativeEvent) => void) {
 const opening = new Map<number, Promise<NativePage>>();
 
 export function openNativeBrowser(workspaceId: string | null, inspectorId: number,
-  sessionId: string | null, url: string | null) {
+  sessionId: string | null, url: string | null, isolated = false) {
   const pending = opening.get(inspectorId);
   if (pending) return pending;
   const result = invoke<NativePage>("native_browser", {
-    workspaceId, operation: { type: "open", inspectorId, sessionId, url },
+    workspaceId, operation: { type: "open", inspectorId, sessionId, url, isolated },
   }).then((page) => {
     // Cover the first mount while the native listener is being registered.
     for (const receive of listeners) receive({ type: "updated", page });
@@ -105,12 +92,14 @@ export function nativeReference(page: NativePage, command: BrowserCommand) {
 }
 
 let sequence = Math.floor(performance.timeOrigin * 1000);
-export function layoutNativeBrowser(id: string, rect?: DOMRect) {
+export function layoutNativeBrowser(id: string, rect?: DOMRect, dark = false) {
   return invoke<void>("native_browser_layout", {
-    id, sequence: ++sequence,
-    x: rect ? Math.max(0, Math.round(rect.left)) : 0,
-    bottom: rect ? Math.max(0, Math.round(window.innerHeight - rect.bottom)) : 0,
-    width: rect ? Math.round(rect.width) : 0,
-    height: rect ? Math.round(rect.height) : 0,
+    id, dark, sequence: ++sequence,
+    bounds: rect ? {
+      x: Math.max(0, Math.round(rect.left)),
+      bottom: Math.max(0, Math.round(window.innerHeight - rect.bottom)),
+      width: Math.round(rect.width),
+      height: Math.round(rect.height),
+    } : null,
   });
 }

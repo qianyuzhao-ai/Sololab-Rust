@@ -36,7 +36,7 @@ import type {
   BrowserNetworkRoute,
   BrowserVitalsReport,
 } from "../bridge/browser";
-import type { BrowserActivityEntry, BrowserConsoleEntry } from "./useBrowser";
+import type { BrowserActivityEntry, BrowserConsoleEntry } from "./browserTypes";
 
 export type DevDrawerTab =
   | "activity"
@@ -51,6 +51,7 @@ interface BrowserDevDrawerProps {
   onSelectTab: (tab: DevDrawerTab) => void;
   onClose: () => void;
   connected: boolean;
+  denyActions: string[];
   canReference: boolean;
   activities: BrowserActivityEntry[];
   consoleLogs: BrowserConsoleEntry[];
@@ -170,6 +171,7 @@ export function BrowserDevDrawer({
   onSelectTab,
   onClose,
   connected,
+  denyActions,
   canReference,
   activities,
   consoleLogs,
@@ -220,11 +222,18 @@ export function BrowserDevDrawer({
   const [routeResourceType, setRouteResourceType] = useState("");
   const [routeAllowOrigin, setRouteAllowOrigin] = useState("");
 
+  const blocked = tab !== "activity" && (
+    denyActions.includes("read") || denyActions.includes("get") ||
+    (tab === "diagnostics" && denyActions.includes("eval")) ||
+    (tab === "network" && denyActions.includes("network")) ||
+    ((tab === "diff" || tab === "snapshot") && denyActions.includes("snapshot"))
+  );
+
   // An empty response is a valid result. Avoid retrying continuously when the
   // browser has no requests, the filter misses or a snapshot is unavailable.
   const requested = useRef<DevDrawerTab | null>(null);
   useEffect(() => {
-    if (!connected) { requested.current = null; return; }
+    if (!connected || blocked) { requested.current = null; return; }
     if (requested.current === tab) return;
     requested.current = tab;
     if (tab === "console") {
@@ -236,6 +245,7 @@ export function BrowserDevDrawer({
     }
   }, [
     connected,
+    blocked,
     netFilter,
     networkLoading,
     networkRequests.length,
@@ -338,11 +348,16 @@ export function BrowserDevDrawer({
           </Button>
         </div>
 
+        {blocked && (
+          <p role="status" className="px-3 py-4 text-content-secondary">
+            此工具已在浏览器安全设置中禁用。
+          </p>
+        )}
         <TabsContent value="activity">
           {tab === "activity" && (
             <div className="flex min-h-0 flex-1 flex-col">
               <div className="flex shrink-0 items-center justify-between border-b border-line-subtle/60 px-2.5 py-1 text-meta text-content-tertiary">
-                <span>实时记录 Agent 与会话执行的命令</span>
+                <span>当前项目最近的 Agent 浏览器操作</span>
                 <Button
                   size="xs"
                   variant="ghost"
@@ -357,7 +372,7 @@ export function BrowserDevDrawer({
               <div className="sl-code-scroll min-h-0 flex-1 overflow-y-auto px-2 py-1.5">
                 {!activities.length ? (
                   <p className="px-1.5 py-4 text-center text-caption text-content-tertiary">
-                    暂无操作记录。当 Agent 或你在当前会话执行浏览器命令时，这里会实时显示。
+                    Agent 操作浏览器时，记录会显示在这里。
                   </p>
                 ) : (
                   <div className="space-y-1">
@@ -396,7 +411,7 @@ export function BrowserDevDrawer({
           )}
         </TabsContent>
         <TabsContent value="console">
-          {tab === "console" && (
+          {!blocked && tab === "console" && (
             <div className="flex min-h-0 flex-1 flex-col">
               <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-line-subtle/60 px-2.5 py-1 text-meta">
                 <SegmentedControl
@@ -420,9 +435,9 @@ export function BrowserDevDrawer({
                   <Button
                     size="icon-xs"
                     variant="ghost"
-                    aria-label="刷新未捕获异常"
+                    aria-label="刷新控制台和未捕获异常"
                     type="button"
-                    title="刷新未捕获异常"
+                    title="刷新控制台和未捕获异常"
                     disabled={!connected}
                     onClick={() => void onRefreshErrors()}
                   >
@@ -486,7 +501,7 @@ export function BrowserDevDrawer({
           )}
         </TabsContent>
         <TabsContent value="snapshot">
-          {tab === "snapshot" && (
+          {!blocked && tab === "snapshot" && (
             <div className="flex min-h-0 flex-1 flex-col">
               <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-line-subtle/60 px-2.5 py-1 text-meta">
                 <label className="inline-flex cursor-pointer items-center gap-1.5 text-content-secondary select-none">
@@ -498,7 +513,7 @@ export function BrowserDevDrawer({
                       void onRefreshSnapshot(next);
                     }}
                   />
-                  <span>仅可交互元素 (-i)</span>
+                  <span>仅可交互元素</span>
                 </label>
                 <div className="flex items-center gap-1">
                   <Button
@@ -581,7 +596,7 @@ export function BrowserDevDrawer({
           )}
         </TabsContent>
         <TabsContent value="network">
-          {tab === "network" && (
+          {!blocked && tab === "network" && (
             <div className="flex min-h-0 flex-1 flex-col">
               <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-line-subtle/60 px-2.5 py-1 text-meta">
                 <SearchField
@@ -614,7 +629,7 @@ export function BrowserDevDrawer({
                   variant={harRecording ? "destructive" : "ghost"}
                   aria-pressed={harRecording}
                   type="button"
-                  disabled={!connected}
+                  disabled={!connected || denyActions.includes("download")}
                   title={harRecording ? "停止并导出 .har" : "开始记录 HAR"}
                   onClick={() => void onToggleHar()}
                 >
@@ -685,7 +700,7 @@ export function BrowserDevDrawer({
                         value={routeMode}
                         onChange={(e) => setRouteMode(e.target.value as "abort" | "mock")}
                       >
-                        <option value="abort">拦截 (--abort)</option>
+                        <option value="abort">拦截请求</option>
                         <option value="mock">Mock JSON</option>
                       </NativeSelect>
                     </div>
@@ -807,7 +822,7 @@ export function BrowserDevDrawer({
           )}
         </TabsContent>
         <TabsContent value="diff">
-          {tab === "diff" && (
+          {!blocked && tab === "diff" && (
             <div className="flex min-h-0 flex-1 flex-col">
               <div className="flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-b border-line-subtle/60 px-2.5 py-1 text-meta">
                 <div className="flex items-center gap-1">
@@ -825,7 +840,7 @@ export function BrowserDevDrawer({
                     size="xs"
                     variant="secondary"
                     type="button"
-                    disabled={!connected || diffLoading}
+                    disabled={!connected || diffLoading || !diffBaselineReady}
                     onClick={() => void onRunDiffSnapshot()}
                   >
                     <FileDiffIcon className="size-3" />
@@ -940,7 +955,7 @@ export function BrowserDevDrawer({
           )}
         </TabsContent>
         <TabsContent value="diagnostics">
-          {tab === "diagnostics" && (
+          {!blocked && tab === "diagnostics" && (
             <div className="flex min-h-0 flex-1 flex-col">
               <div className="flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-b border-line-subtle/60 px-2.5 py-1 text-meta">
                 <div className="flex items-center gap-1">

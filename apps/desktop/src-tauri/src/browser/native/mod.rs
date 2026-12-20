@@ -1,19 +1,24 @@
-//! Optional macOS browser. The UI only gets typed operations and tab metadata.
+//! Native macOS browser. The UI only gets typed operations and tab metadata.
 //! CDP stays inside CEF; neither a debug port nor an arbitrary script IPC exists.
 mod cdp;
 pub(crate) mod commands;
+mod diff;
 mod interaction;
+mod network;
+mod policy;
+mod recording;
 #[cfg(feature = "chromium-smoke")]
 pub(crate) mod smoke;
+mod tools;
 
-use super::{allowed, AgentBrowserManager, BrowserTabInfo};
+use super::{allowed, BrowserManager, BrowserTabInfo};
 use crate::commands::DesktopHostState;
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, HashMap, VecDeque},
     ffi::{c_char, c_void, CStr, CString},
-    path::PathBuf,
+    sync::RwLock,
     sync::{Mutex, OnceLock},
     time::Duration,
 };
@@ -30,55 +35,31 @@ extern "C" {
         window: *mut c_void,
         root: *const c_char,
         callback: extern "C" fn(i32, *const c_char, *const u8, usize),
-        debugging: bool,
         reply: extern "C" fn(i32, i32, bool, *const u8, usize),
+        permit: extern "C" fn(*const u8, usize, i32) -> bool,
     ) -> bool;
     fn chromium_create(id: i32, group: i32, url: *const c_char) -> bool;
     fn chromium_command(id: i32, action: *const c_char, data: *const c_char) -> bool;
-    fn chromium_layout(id: i32, x: f64, bottom: f64, width: f64, height: f64);
+    fn chromium_layout(id: i32, x: f64, bottom: f64, width: f64, height: f64, dark: bool);
     fn chromium_can_exit() -> bool;
     fn chromium_stop();
 }
 
-pub(crate) fn preference() -> PathBuf {
-    sololab_storage::LocalStore::default_data_dir().join("chromium-preview-classic")
-}
-
-pub(crate) fn plugin(host: &DesktopHostState) -> tauri::plugin::TauriPlugin<tauri::Wry> {
-    let enabled = !preference().exists();
-    // A custom agent-browser policy must not silently become ineffective.
-    let policy = host
+pub(crate) fn setup(app: &tauri::App) -> Result<(), String> {
+    let policy = app
+        .state::<DesktopHostState>()
         .store
         .lock()
-        .map_or(true, |s| s.browser_security() != Default::default());
-    let bundled = std::env::current_exe()
-        .ok()
-        .and_then(|p| {
-            p.parent()?.parent().map(|dir| {
-                dir.join("Frameworks/Chromium Embedded Framework.framework")
-                    .is_dir()
-            })
+        .map_err(|_| "无法读取浏览器安全配置")?
+        .browser_security();
+    ENGINE
+        .set(Engine {
+            app: app.handle().clone(),
+            state: Default::default(),
+            profile: Default::default(),
+            policy: RwLock::new(policy),
         })
-        .unwrap_or(false);
-    let reason = if policy {
-        Some("已配置浏览器安全策略，继续使用原有引擎。")
-    } else if !bundled {
-        Some("未找到 Chromium 框架，请使用完整实验应用。")
-    } else if std::env::var_os("SOLOLAB_CLASSIC_BROWSER").is_some() {
-        Some("本次启动已指定使用原有引擎。")
-    } else {
-        None
-    };
-    let active = enabled && reason.is_none();
-    let config = json!({"active":active, "enabled":enabled, "reason":reason});
-    tauri::plugin::Builder::new("chromium-preview")
-        .js_init_script(format!("Object.defineProperty(window, '__SOLOLAB_CHROMIUM__', {{value: Object.freeze({config})}});"))
-        .setup(move |app, _| {
-            if active {
-                let _ = ENGINE.set(Engine { app: app.clone(), state: Default::default(), profile: Default::default() });
-            }
-            Ok(())
-        }).build()
+        .map_err(|_| "浏览器已初始化".to_string())
 }
 
 pub(crate) fn engine() -> Option<&'static Engine> {
@@ -106,6 +87,18 @@ pub(crate) fn shutdown() {
     }
 }
 
+pub(in crate::browser) enum SnapshotFor {
+    Agent,
+    Drawer,
+    Text,
+}
+
+pub(in crate::browser) enum Profile {
+    Workspace,
+    Isolated,
+    IsolatedPopup(i32),
+}
+
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Page {
@@ -113,9 +106,11 @@ struct Page {
     workspace_id: Option<String>,
     session_id: Option<String>,
     inspector_id: Option<u32>,
+    isolated: bool,
     url: String,
     title: String,
     loading: bool,
+    recording: bool,
     back: bool,
     forward: bool,
     error: Option<String>,
@@ -130,9 +125,12 @@ struct Tab {
     ready: bool,
     closing: bool,
     refs: HashMap<String, i64>,
+    ui_refs: HashMap<String, i64>,
+    recording: Option<recording::Recording>,
+    baseline: Option<diff::Baseline>,
     next_ref: u64,
     logs: VecDeque<Value>,
-    network: VecDeque<Value>,
+    network: network::Network,
 }
 
 #[derive(Default)]
@@ -149,6 +147,7 @@ pub(crate) struct Engine {
     app: AppHandle,
     state: Mutex<State>,
     profile: Mutex<Option<tempfile::TempDir>>,
+    policy: RwLock<sololab_storage::BrowserSecurityConfig>,
 }
 
 fn key(id: &str) -> Result<i32, String> {
@@ -166,7 +165,7 @@ impl Engine {
     }
 
     fn workspace(&self, name: &str) -> std::sync::Arc<super::automation::Workspace> {
-        self.app.state::<AgentBrowserManager>().workspace(name)
+        self.app.state::<BrowserManager>().workspace(name)
     }
 
     async fn main<T: Send + 'static>(
@@ -199,11 +198,25 @@ impl Engine {
         let root =
             CString::new(dir.path().as_os_str().as_encoded_bytes()).map_err(|e| e.to_string())?;
         let handle = window.ns_window().map_err(|e| e.to_string())?;
-        if !unsafe { chromium_start(handle, root.as_ptr(), event, false, cdp::reply) } {
-            return Err("未能启动 Chromium。请在设置的「对话」中关闭原生浏览器后重启应用。".into());
+        if !unsafe {
+            chromium_start(
+                handle,
+                root.as_ptr(),
+                event,
+                cdp::reply,
+                policy::permit_request,
+            )
+        } {
+            return Err("无法初始化 Chromium，请重新启动 SoloLab 或重新安装完整应用。".into());
         }
         *profile = Some(dir);
         Ok(())
+    }
+
+    fn with_tab<R>(&self, id: i32, read: impl FnOnce(&mut Tab) -> R) -> Result<R, String> {
+        let mut state = self.state.lock().unwrap();
+        let tab = state.tabs.get_mut(&id).filter(|t| !t.closing).ok_or(GONE)?;
+        Ok(read(tab))
     }
 
     fn page(&self, id: i32) -> Result<Page, String> {
@@ -215,15 +228,6 @@ impl Engine {
             .filter(|t| !t.closing)
             .map(|t| t.page.clone())
             .ok_or_else(|| GONE.into())
-    }
-
-    pub(super) fn has_page(&self, name: &str) -> bool {
-        self.state
-            .lock()
-            .unwrap()
-            .tabs
-            .values()
-            .any(|t| t.workspace == name && !t.closing && allowed(&t.page.url))
     }
 
     // Filter before handing any metadata to MCP. A user-created tab remains
@@ -242,12 +246,11 @@ impl Engine {
                 t.workspace == name
                     && t.page.workspace_id.as_deref() == workspace_id
                     && !t.closing
+                    && !t.page.isolated
                     && t.page.session_id.as_deref() == Some(chat)
             })
             .map(|(&id, t)| BrowserTabInfo {
                 id: t.page.id.clone(),
-                label: None,
-                target_id: Some(format!("native{id}")),
                 active: state.visible == Some(id),
                 url: t.page.url.clone(),
                 title: t.page.title.clone(),
@@ -267,8 +270,12 @@ impl Engine {
         workspace: Option<String>,
         chat: Option<String>,
         inspector: Option<u32>,
+        profile: Profile,
         url: Option<&str>,
     ) -> Result<String, String> {
+        if let Some(address) = url {
+            self.authorize("navigate", Some(address))?;
+        }
         if url.is_some_and(|u| !allowed(u)) {
             return Err("仅支持不含账号密码的 HTTP 或 HTTPS 网址".into());
         }
@@ -279,9 +286,11 @@ impl Engine {
                 self.start()?;
                 let address = CString::new(url.as_str()).map_err(|e| e.to_string())?;
                 let mut state = self.state.lock().unwrap();
+                let isolated = !matches!(profile, Profile::Workspace);
                 if let Some(panel) = inspector {
                     if let Some((&id, _)) = state.tabs.iter().find(|(_, t)| {
                         !t.closing
+                            && t.page.isolated == isolated
                             && t.page.inspector_id == Some(panel)
                             && t.workspace == workspace_name
                             && t.page.workspace_id == workspace
@@ -292,21 +301,28 @@ impl Engine {
                 }
                 state.next_id += 1;
                 let id = state.next_id;
-                let group = state
-                    .tabs
-                    .values()
-                    .find(|t| {
-                        t.workspace == workspace_name
-                            && t.page.workspace_id == workspace
-                            && !t.closing
-                    })
-                    .map_or(id, |t| t.group);
+                let group = match profile {
+                    Profile::Isolated => id,
+                    Profile::IsolatedPopup(group) => group,
+                    Profile::Workspace => state
+                        .tabs
+                        .values()
+                        .find(|t| {
+                            t.workspace == workspace_name
+                                && t.page.workspace_id == workspace
+                                && !t.page.isolated
+                                && !t.closing
+                        })
+                        .map_or(id, |t| t.group),
+                };
                 let page = Page {
                     id: format!("t{id}"),
                     workspace_id: workspace,
                     session_id: chat,
                     inspector_id: inspector,
+                    isolated,
                     loading: url != "about:blank",
+                    recording: false,
                     url,
                     title: String::new(),
                     error: None,
@@ -325,6 +341,9 @@ impl Engine {
                         closing: false,
                         next_ref: 0,
                         refs: Default::default(),
+                        ui_refs: Default::default(),
+                        recording: None,
+                        baseline: None,
                         logs: Default::default(),
                         network: Default::default(),
                     },
@@ -395,6 +414,7 @@ impl Engine {
         tab: &str,
         url: &str,
     ) -> Result<(), String> {
+        self.authorize("navigate", Some(url))?;
         if !allowed(url) {
             return Err("仅支持不含账号密码的 HTTP 或 HTTPS 网址".into());
         }
@@ -404,6 +424,7 @@ impl Engine {
             let mut state = self.state.lock().unwrap();
             let t = state.tabs.get_mut(&id).ok_or(GONE)?;
             t.refs.clear();
+            t.ui_refs.clear();
             t.page.loading = true;
             t.page.error = None;
         }
@@ -435,7 +456,10 @@ extern "C" fn event(id: i32, kind: *const c_char, bytes: *const u8, len: usize) 
     if name == b"stopped" {
         // The last webview can be gone already (Tauri's onCloseRequested
         // calls destroy after the pending note writes have finished).
-        e.app.exit(0);
+        tauri::async_runtime::spawn(async move {
+            recording::flush().await;
+            e.app.exit(0);
+        });
         return;
     }
     if name.contains(&b'.') {
@@ -478,12 +502,14 @@ extern "C" fn event(id: i32, kind: *const c_char, bytes: *const u8, len: usize) 
                 t.page.error = None;
                 t.page.document_id += 1;
                 t.refs.clear();
+                t.ui_refs.clear();
             }
         }
         b"address" if allowed(&value) || value == "about:blank" => {
             if t.page.url != value {
                 t.page.document_id += 1;
                 t.refs.clear();
+                t.ui_refs.clear();
                 t.page.title.clear();
                 t.page.url = value.into_owned();
             }
@@ -494,6 +520,11 @@ extern "C" fn event(id: i32, kind: *const c_char, bytes: *const u8, len: usize) 
             let page = t.page.clone();
             let name = t.workspace.clone();
             let address = value.into_owned();
+            let profile = if page.isolated {
+                Profile::IsolatedPopup(t.group)
+            } else {
+                Profile::Workspace
+            };
             drop(state);
             tauri::async_runtime::spawn(async move {
                 let workspace = e.workspace(&name);
@@ -507,6 +538,7 @@ extern "C" fn event(id: i32, kind: *const c_char, bytes: *const u8, len: usize) 
                         page.workspace_id,
                         page.session_id,
                         None,
+                        profile,
                         Some(&address),
                     )
                     .await

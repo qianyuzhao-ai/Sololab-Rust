@@ -1,4 +1,4 @@
-import { lazy, memo, Suspense, useCallback, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
+import { lazy, memo, Suspense, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import {
   ChevronDownIcon,
   GitBranchIcon,
@@ -16,10 +16,9 @@ import type { PromptAttachment } from "@sololab/shared-types";
 import type {
   InspectorTab,
   InspectorView,
-  RemoteBrowserTab,
 } from "../stores/workbenchStore";
 import { readSearchEngine } from "../bridge/browserAddress";
-import type { BrowserChat, BrowserProps } from "./useBrowser";
+import type { BrowserChat, BrowserProps } from "./browserTypes";
 import { BrowserPane } from "./BrowserPane";
 import type { GitFocusRequest } from "./git/GitPane";
 import { usePaneWidth } from "./usePaneWidth";
@@ -47,15 +46,8 @@ interface ContentProps {
   canvasSessionId?: string;
   activeWorkspaceId: string | null;
   workspaces: { id: string; name: string }[];
-  browserOwners?: Map<string | null, Record<string, string>>;
-  onSyncBrowserOwners: (workspaceId: string | null, owners: Record<string, string>) => void;
   gitFocusRequest?: GitFocusRequest | null;
   gitRefreshSignal?: number;
-  onSyncBrowserTabs: (
-    workspaceId: string | null,
-    tabs: RemoteBrowserTab[],
-    options?: { resetBindings?: boolean; focusActive?: boolean; isolated?: boolean },
-  ) => void;
   onNewBrowserTab: BrowserProps["onNewBrowserTab"];
   onInsertIntoChat: (payload: { text?: string; attachments?: PromptAttachment[] }) => void;
   onSelectView: (view: InspectorView, browserUrl?: string) => void;
@@ -118,27 +110,8 @@ export const Inspector = memo(function Inspector({
   }, [open, tabs]);
 
   const activeRef = useRef<HTMLDivElement>(null);
-  const closeHandlers = useRef(new Map<string | null, (id: string) => void>());
-  const browserGroups = new Map<string | null, InspectorTab[]>();
-  for (const tab of tabs) {
-    if (tab.view !== "browser") continue;
-    const key = tab.workspaceId ?? null;
-    const group = browserGroups.get(key);
-    if (group) group.push(tab);
-    else browserGroups.set(key, [tab]);
-  }
-
-  function handleCloseTab(id: number) {
-    const target = tabs.find((t) => t.id === id);
-    if (
-      target?.view === "browser" &&
-      target.browserTabId &&
-      (browserGroups.get(target.workspaceId ?? null)?.length ?? 0) > 1
-    ) {
-      closeHandlers.current.get(target.workspaceId ?? null)?.(target.browserTabId);
-    }
-    onCloseTab(id);
-  }
+  const browser = open ? tabs.find(t => t.id === activeTabId && t.view === "browser") : undefined;
+  const workspaceId = browser?.workspaceId ?? null;
 
   useLayoutEffect(() => {
     if (open) activeRef.current?.scrollIntoView({ inline: "nearest", block: "nearest" });
@@ -170,20 +143,21 @@ export const Inspector = memo(function Inspector({
               if (overflow && !event.deltaX) event.currentTarget.scrollLeft += event.deltaY;
             }}
           >
-            {tabs.map(({ id, view, terminalNumber, browserTitle, browserTabId, workspaceId, browserSessionId }) => {
-              const ownerId = browserTabId && content.browserOwners?.get(workspaceId ?? null)?.[browserTabId];
-              const session = ownerId ? content.browserChat.sessions[ownerId] : undefined;
-              const chatTitle = browserSessionId && content.browserChat.sessions[browserSessionId]?.title;
-              const owner = session?.live ? providerDisplayName(session.provider) : null;
+            {tabs.map(({ id, view, workspaceId, terminalNumber, browserTitle, browserSessionId, browserIsolated, nativePage }) => {
+              const session = browserSessionId ? content.browserChat.sessions[browserSessionId] : undefined;
+              const project = view === "browser" && workspaceId
+                ? content.workspaces.find(w => w.id === workspaceId)?.name : null;
+              const owner = browserIsolated ? "独立" : project ?? session?.title;
+              const agent = session?.live ? providerDisplayName(session.provider) : null;
               const active = id === activeTabId;
               const { label: title, icon: Icon } = views[view];
-              const label = terminalNumber ? `${title} ${terminalNumber}` : browserTitle || title;
+              const label = (nativePage?.recording ? "录屏中 · " : "") + (terminalNumber ? `${title} ${terminalNumber}` : browserTitle || title);
               return (
                 <div
                   key={id}
                   ref={active ? activeRef : null}
                   className={cn(
-                    "inline-flex h-7 shrink-0 items-center rounded-control border pr-1 text-caption font-medium transition-colors",
+                    "inline-flex h-7 shrink-0 items-center rounded-control border pr-1 text-caption font-medium",
                     active
                       ? "border-focus/15 bg-selected text-selected-content"
                       : "border-transparent text-content-secondary hover:bg-hover hover:text-content-primary",
@@ -192,7 +166,7 @@ export const Inspector = memo(function Inspector({
                   <Button
                     variant="ghost"
                     size="xs"
-                    title={[label, owner, session?.title || chatTitle].filter(Boolean).join(" · ")}
+                    title={[...new Set([label, owner, project, session?.title, agent].filter(Boolean))].join(" · ")}
                     aria-pressed={active}
                     onClick={() => onSelectTab(id)}
                     type="button"
@@ -210,7 +184,7 @@ export const Inspector = memo(function Inspector({
                     variant="ghost"
                     size="icon-xs"
                     aria-label={`关闭${label}`}
-                    onClick={() => handleCloseTab(id)}
+                    onClick={() => onCloseTab(id)}
                     type="button"
                   >
                     <XIcon className="size-3" />
@@ -281,51 +255,23 @@ export const Inspector = memo(function Inspector({
           />
         ))}
 
-      {Array.from(browserGroups, ([workspaceId, group]) => {
-        const selected = group.find((tab) => tab.id === activeTabId);
-        return (
-          <div key={JSON.stringify(workspaceId)} className={cn("min-h-0 flex-1 flex-col", selected ? "flex" : "hidden")}>
-            <WorkspaceBrowser
-              chat={content.browserChat}
-              active={open && !!selected}
-              activeTab={selected ?? null}
-              browserTabCount={group.length}
-              workspaceId={workspaceId}
-              workspaceName={content.workspaces.find((w) => w.id === workspaceId)?.name ?? null}
-              syncTabs={content.onSyncBrowserTabs}
-              syncOwners={content.onSyncBrowserOwners}
-              onNewBrowserTab={content.onNewBrowserTab}
-              onInsertIntoChat={content.onInsertIntoChat}
-              closeHandlers={closeHandlers.current}
-            />
-          </div>
-        );
-      })}
+      {browser && (
+        <BrowserPane
+          key={browser.id}
+          tab={browser}
+          chat={content.browserChat}
+          workspaceId={workspaceId}
+          workspaceName={content.workspaces.find((w) => w.id === workspaceId)?.name ?? null}
+          newTabOnVisit={!browser.browserIsolated && !tabs.some(t =>
+            t.view === "browser" && !t.browserIsolated && t.workspaceId === content.activeWorkspaceId &&
+            t.browserSessionId === content.browserChat.sessionId)}
+          onNewBrowserTab={content.onNewBrowserTab}
+          onInsertIntoChat={content.onInsertIntoChat}
+        />
+      )}
     </aside>
   );
 });
-
-// Each stream has its own tab IDs. Keep callbacks stable so switching chats
-// doesn't restart the stream or reset local bindings.
-function WorkspaceBrowser({ syncTabs, syncOwners, closeHandlers, ...props }:
-  Omit<BrowserProps, "onSyncTabs" | "onOwners" | "registerCloseTab"> & {
-    syncTabs: ContentProps["onSyncBrowserTabs"];
-    syncOwners: ContentProps["onSyncBrowserOwners"];
-    closeHandlers: Map<string | null, (id: string) => void>;
-  }) {
-  const { workspaceId } = props;
-  const onSyncTabs = useCallback<BrowserProps["onSyncTabs"]>(
-    (tabs, options) => syncTabs(workspaceId, tabs, options), [workspaceId, syncTabs],
-  );
-  const onOwners = useCallback<BrowserProps["onOwners"]>(
-    (owners) => syncOwners(workspaceId, owners), [workspaceId, syncOwners],
-  );
-  const registerCloseTab = useCallback<BrowserProps["registerCloseTab"]>((handler) => {
-    if (handler) closeHandlers.set(workspaceId, handler);
-    else closeHandlers.delete(workspaceId);
-  }, [workspaceId, closeHandlers]);
-  return <BrowserPane {...props} onSyncTabs={onSyncTabs} onOwners={onOwners} registerCloseTab={registerCloseTab} />;
-}
 
 function InspectorContent({
   notesHost,

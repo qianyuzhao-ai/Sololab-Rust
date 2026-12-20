@@ -38,7 +38,7 @@ export function BrowserHandoff({ automation }: { automation: ReturnType<typeof u
       <div className="min-w-32 flex-1 wrap-anywhere text-status-warning" role="status">
         <div className="font-medium">{automation.owner ? automation.owner + " 请求你接管浏览器" : "你已接管浏览器"}</div>
         {automation.pause.reason && <div>{automation.pause.reason}</div>}
-        <div className="text-meta">已暂停工作区内的浏览器工具和托管命令。</div>
+        <div className="text-meta">已暂停此项目中所有 Agent 的浏览器操作。</div>
       </div>
       {automation.stop && <Button variant="outline" size="xs" disabled={automation.pending}
         onClick={() => void automation.stop?.()}>停止任务</Button>}

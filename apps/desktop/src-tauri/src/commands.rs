@@ -201,18 +201,6 @@ pub struct LoadedSession {
     history: Vec<WorkbenchEvent>,
 }
 
-fn configure_browser(
-    app: &AppHandle,
-    env: &mut HashMap<String, String>,
-    name: &str,
-    security: HashMap<String, String>,
-) {
-    use tauri::Manager;
-    sololab_env::browser::apply_managed_browser_env(env, name.to_owned(), security);
-    app.state::<crate::browser::AgentBrowserManager>()
-        .configure_pause(name, env);
-}
-
 fn session_servers(
     app: AppHandle,
     id: &str,
@@ -227,6 +215,12 @@ fn session_servers(
     }
     #[cfg(unix)]
     {
+        #[cfg(not(target_os = "macos"))]
+        let browser: Option<sololab_acp::session::SessionMcp> = {
+            let _ = browser_session;
+            None
+        };
+        #[cfg(target_os = "macos")]
         let browser = crate::browser::automation::registration(
             app.clone(),
             id.to_owned(),
@@ -272,25 +266,17 @@ pub async fn load_acp_session(
         return Err(format!("原会话工作目录不可用：{cwd}"));
     }
     let normalized_cwd = cwd.trim_end_matches('/');
-    let (matched_workspace, security_env) = state
-        .store
-        .lock()
-        .ok()
-        .map(|store| {
-            let matched = store
-                .list_workspaces()
-                .into_iter()
-                .find(|w| w.root_path.trim_end_matches('/') == normalized_cwd);
-            (matched, store.browser_security_env())
-        })
-        .unwrap_or_default();
-    let mut extra_env = HashMap::new();
+    let matched_workspace = state.store.lock().ok().and_then(|store| {
+        store
+            .list_workspaces()
+            .into_iter()
+            .find(|w| w.root_path.trim_end_matches('/') == normalized_cwd)
+    });
     let browser_session = sololab_env::browser::workspace_browser_session(
         matched_workspace.as_ref().map(|w| w.root_path.as_str()),
     );
-    configure_browser(&app, &mut extra_env, &browser_session, security_env);
     let agent = builtin_agent(&provider)?;
-    let mut transport = build_transport_for_agent(&agent, Some(cwd), extra_env)?;
+    let mut transport = build_transport_for_agent(&agent, Some(cwd), HashMap::new())?;
     let preview = preview.unwrap_or(false);
     let full_access =
         !preview && provider == AgentProviderId::Agy && mode_id.as_deref() == Some(AGY_FULL_ACCESS);
@@ -492,7 +478,7 @@ pub async fn start_acp_session(
         preview,
     } = options;
     let id = uuid::Uuid::new_v4().to_string();
-    let (workspace_root, custom_agents, security_env) = {
+    let (workspace_root, custom_agents) = {
         let store = state
             .store
             .lock()
@@ -516,11 +502,7 @@ pub async fn start_acp_session(
                 dir.to_string_lossy().into_owned()
             }
         };
-        (
-            root,
-            store.list_custom_agents(),
-            store.browser_security_env(),
-        )
+        (root, store.list_custom_agents())
     };
 
     // Startup already probed every CLI. Resolve the configured executable
@@ -535,7 +517,7 @@ pub async fn start_acp_session(
         builtin_agent(&provider)?
     };
 
-    let mut extra_env = match &provider {
+    let extra_env = match &provider {
         AgentProviderId::Custom(id) => custom_agents
             .into_iter()
             .find(|c| &c.id == id)
@@ -546,7 +528,6 @@ pub async fn start_acp_session(
     let browser_session = sololab_env::browser::workspace_browser_session(
         workspace_id.as_ref().map(|_| workspace_root.as_str()),
     );
-    configure_browser(&app, &mut extra_env, &browser_session, security_env);
 
     let mut transport =
         build_transport_for_agent(&agent_status, Some(workspace_root.clone()), extra_env)?;

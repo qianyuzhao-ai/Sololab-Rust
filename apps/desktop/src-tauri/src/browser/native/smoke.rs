@@ -6,6 +6,7 @@ use tauri::{Manager, WebviewWindow};
 extern "C" {
     fn chromium_mounted() -> i32;
     fn chromium_test_address();
+    fn chromium_test_present();
 }
 
 pub(crate) fn isolated() -> bool {
@@ -39,14 +40,16 @@ fn monitor(window: WebviewWindow) -> tauri::Result<()> {
         match line.as_str() {
             "quit" => break,
             "continue" => window.eval("window.dispatchEvent(new Event('smoke-next'))")?,
+            "present" => window.run_on_main_thread(|| unsafe { chromium_test_present() })?,
             "address" => window.run_on_main_thread(|| unsafe { chromium_test_address() })?,
             "status" => {
                 window.run_on_main_thread(|| {
                     println!("SMOKE_VIEW {}", unsafe { chromium_mounted() })
                 })?;
                 window.eval_with_callback(
-                "window.__chromiumSmoke || {phase:'boot', ready:document.readyState, mode: window.__SOLOLAB_CHROMIUM__?.active ?? null}",
-                |s|println!("SMOKE_STATE {s}"))?;
+                    "window.__chromiumSmoke || {phase:'boot', ready:document.readyState}",
+                    |s| println!("SMOKE_STATE {s}"),
+                )?;
             }
             _ => {}
         }

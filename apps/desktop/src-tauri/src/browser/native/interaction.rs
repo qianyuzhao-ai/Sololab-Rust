@@ -45,11 +45,17 @@ impl Engine {
                     Some("right") => (pixels, 0),
                     _ => return Err("缺少方向".into()),
                 };
-                let viewport = self.cdp(id, "Page.getLayoutMetrics", json!({})).await?;
-                let view = &viewport["cssVisualViewport"];
-                self.cdp(id,"Input.dispatchMouseEvent",json!({"type":"mouseWheel",
-                    "x":view["clientWidth"].as_f64().unwrap_or(2.0)/2.0,"y":view["clientHeight"].as_f64().unwrap_or(2.0)/2.0,
-                    "deltaX":dx,"deltaY":dy})).await?;
+                // A detached AppKit view may never acknowledge compositor
+                // wheel events. Scroll its document without focusing the tab.
+                let script = include_str!("scroll.js")
+                    .replace("DELTA_X", &dx.to_string())
+                    .replace("DELTA_Y", &dy.to_string());
+                let offset = self.evaluate_isolated(id, &script).await?;
+                let page = self.page(id)?;
+                return Ok(
+                    json!({"tabId":tab,"url":context::safe_url(&page.url),"success":true,
+                    "scrollX":offset["x"],"scrollY":offset["y"]}),
+                );
             }
             "browser_wait" => {
                 tokio::time::timeout(Duration::from_secs(8), async {

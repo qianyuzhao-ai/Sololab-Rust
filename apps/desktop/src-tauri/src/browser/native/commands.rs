@@ -10,25 +10,6 @@ fn check(window: &Window) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
-pub(crate) fn native_browser_preference(window: Window, enabled: bool) -> Result<(), String> {
-    check(&window)?;
-    let path = preference();
-    if enabled {
-        if let Err(error) = std::fs::remove_file(path) {
-            if error.kind() != std::io::ErrorKind::NotFound {
-                return Err(error.to_string());
-            }
-        }
-    } else {
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-        }
-        std::fs::write(path, b"classic").map_err(|e| e.to_string())?;
-    }
-    Ok(())
-}
-
 #[derive(Deserialize)]
 #[serde(
     tag = "type",
@@ -38,6 +19,8 @@ pub(crate) fn native_browser_preference(window: Window, enabled: bool) -> Result
 pub(crate) enum Operation {
     Open {
         inspector_id: u32,
+        #[serde(default)]
+        isolated: bool,
         session_id: Option<String>,
         url: Option<String>,
     },
@@ -80,7 +63,7 @@ pub(crate) async fn native_browser(
     operation: Operation,
 ) -> Result<Value, String> {
     check(&window)?;
-    let e = engine().ok_or("原生浏览器未启用")?;
+    let e = engine().ok_or("浏览器尚未完成初始化")?;
     let owned = |id: &str| -> Result<i32, String> {
         let k = key(id)?;
         if e.page(k)?.workspace_id != workspace_id {
@@ -101,6 +84,7 @@ pub(crate) async fn native_browser(
     match operation {
         Operation::Open {
             inspector_id,
+            isolated,
             session_id,
             url,
         } => {
@@ -110,6 +94,11 @@ pub(crate) async fn native_browser(
                     workspace_id,
                     session_id,
                     Some(inspector_id),
+                    if isolated {
+                        Profile::Isolated
+                    } else {
+                        Profile::Workspace
+                    },
                     url.as_deref(),
                 )
                 .await?;
@@ -125,7 +114,7 @@ pub(crate) async fn native_browser(
                     .get_mut(&target)
                     .filter(|t| !t.closing && t.workspace == workspace_name)
                     .ok_or(GONE)?;
-                if session_id.is_empty() || tab.page.session_id.is_some() {
+                if session_id.is_empty() || tab.page.session_id.is_some() || tab.page.isolated {
                     return Err("该网页已关联其他聊天".into());
                 }
                 tab.page.session_id = Some(session_id);
@@ -158,31 +147,21 @@ pub(crate) async fn native_browser(
             };
             assert_page()?;
             let mut result = BrowserCommandResult::default();
-            match command {
-                BrowserCommand::Snapshot { interactive, .. } => {
-                    result.snapshot = Some(e.snapshot(&id, interactive, false).await?)
-                }
-                BrowserCommand::Screenshot { full_page, .. } => {
-                    result.screenshot = Some(e.screenshot(&id, full_page).await?)
-                }
-                BrowserCommand::InspectElement { point, .. } => {
-                    result.element = Some(e.inspect(k, point, &url).await?)
-                }
-                BrowserCommand::Diagnostics {
-                    source,
-                    errors_only,
-                    filter,
-                } => {
-                    result.diagnostics =
-                        Some(e.diagnostics(&id, source, errors_only, filter.as_deref())?)
-                }
-                _ => return Err("此操作不适用于原生网页引用".into()),
-            }
+            e.tool(&window, k, &url, document_id, command, &mut result)
+                .await?;
             assert_page()?;
             return Ok(json!(result));
         }
     }
     Ok(Value::Null)
+}
+
+#[derive(Default, Deserialize)]
+pub(crate) struct Viewport {
+    x: f64,
+    bottom: f64,
+    width: f64,
+    height: f64,
 }
 
 // Run synchronously on the main thread to order geometry updates with AppKit
@@ -192,14 +171,18 @@ pub(crate) fn native_browser_layout(
     window: Window,
     id: String,
     sequence: u64,
-    x: f64,
-    bottom: f64,
-    width: f64,
-    height: f64,
+    bounds: Option<Viewport>,
+    dark: bool,
 ) -> Result<(), String> {
     check(&window)?;
-    let e = engine().ok_or("原生浏览器未启用")?;
+    let e = engine().ok_or("浏览器尚未完成初始化")?;
     let n = key(&id)?;
+    let Viewport {
+        x,
+        bottom,
+        width,
+        height,
+    } = bounds.unwrap_or_default();
     if ![x, bottom, width, height]
         .iter()
         .all(|v| v.is_finite() && *v >= 0.0 && *v <= 65536.0)
@@ -222,7 +205,7 @@ pub(crate) fn native_browser_layout(
             }
             state.last_layout = sequence;
             drop(state);
-            unsafe { chromium_layout(n, x, bottom, width, height) }
+            unsafe { chromium_layout(n, x, bottom, width, height, dark) }
         })
         .map_err(|e| e.to_string())
 }

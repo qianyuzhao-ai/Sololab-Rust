@@ -54,7 +54,6 @@ pub fn is_allowed_adapter_package(pkg: &str) -> bool {
             | "codex-acp"
             | "pi-acp"
             | "@gugu-acp/pi-acp"
-            | "agent-browser"
     )
 }
 

@@ -5,12 +5,11 @@ use anyhow::{bail, Context, Result};
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use sololab_protocol::{CustomAgentConfig, WorkspaceProject};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
 const STATE_FILE_NAME: &str = "workbench-state.json";
-const ACTION_POLICY_FILE_NAME: &str = "browser-action-policy.json";
 
 const KNOWN_ACTION_CATEGORIES: &[&str] = &[
     "navigate", "click", "fill", "eval", "download", "upload", "snapshot", "scroll", "wait",
@@ -237,71 +236,12 @@ impl LocalStore {
             deny_actions,
         };
 
-        self.sync_action_policy_file(&normalized)?;
-        self.state.browser_security = normalized.clone();
-        self.persist()?;
+        let old = std::mem::replace(&mut self.state.browser_security, normalized.clone());
+        if let Err(error) = self.persist() {
+            self.state.browser_security = old;
+            return Err(error);
+        }
         Ok(normalized)
-    }
-
-    /// Returns `AGENT_BROWSER_*` environment variables corresponding to the saved
-    /// browser security policy so both the sidebar browser and ACP/terminal child
-    /// processes enforce the exact same guardrails.
-    pub fn browser_security_env(&self) -> HashMap<String, String> {
-        let mut env = HashMap::new();
-        let cfg = &self.state.browser_security;
-        if !cfg.allowed_domains.is_empty() {
-            env.insert(
-                "AGENT_BROWSER_ALLOWED_DOMAINS".to_string(),
-                cfg.allowed_domains.join(","),
-            );
-        }
-        if cfg.content_boundaries {
-            env.insert(
-                "AGENT_BROWSER_CONTENT_BOUNDARIES".to_string(),
-                "1".to_string(),
-            );
-        }
-        if let Some(limit) = cfg.max_output {
-            env.insert("AGENT_BROWSER_MAX_OUTPUT".to_string(), limit.to_string());
-        }
-        if !cfg.deny_actions.is_empty() {
-            let policy_path = self.action_policy_path();
-            if policy_path.is_file() {
-                env.insert(
-                    "AGENT_BROWSER_ACTION_POLICY".to_string(),
-                    policy_path.to_string_lossy().into_owned(),
-                );
-            }
-        }
-        env
-    }
-
-    fn action_policy_path(&self) -> PathBuf {
-        self.root_dir.join(ACTION_POLICY_FILE_NAME)
-    }
-
-    fn sync_action_policy_file(&self, cfg: &BrowserSecurityConfig) -> Result<()> {
-        let target = self.action_policy_path();
-        if cfg.deny_actions.is_empty() {
-            if target.exists() {
-                let _ = std::fs::remove_file(&target);
-            }
-            return Ok(());
-        }
-
-        std::fs::create_dir_all(&self.root_dir).with_context(|| {
-            format!("Failed to create storage dir `{}`", self.root_dir.display())
-        })?;
-        let policy = serde_json::json!({
-            "default": "allow",
-            "deny": cfg.deny_actions,
-        });
-        let tmp = self.root_dir.join(format!("{ACTION_POLICY_FILE_NAME}.tmp"));
-        std::fs::write(&tmp, serde_json::to_vec_pretty(&policy)?)
-            .with_context(|| format!("Failed to write temp policy `{}`", tmp.display()))?;
-        std::fs::rename(&tmp, &target)
-            .with_context(|| format!("Failed to commit policy `{}`", target.display()))?;
-        Ok(())
     }
 
     fn persist(&self) -> Result<()> {

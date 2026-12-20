@@ -1,11 +1,11 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import type { PromptAttachment } from "@sololab/shared-types";
 import {
   Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader,
   DialogTitle, Switch,
 } from "@sololab/ui";
-import { runBrowserCommand, type BrowserDiagnostics, type BrowserElement } from "../bridge/browser";
-import type { BrowserProps, useBrowser } from "./useBrowser";
+import type { BrowserCommand, BrowserCommandResult, BrowserDiagnostics, BrowserElement } from "../bridge/browser";
+import type { BrowserProps } from "./browserTypes";
 
 const references = {
   element: "选中元素",
@@ -44,14 +44,14 @@ function elementText(element: BrowserElement) {
   return reference(element.url, element.html, details, [selector + " {", ...css, "}"].join("\n"));
 }
 
-function diagnosticText({ scope, entries }: BrowserDiagnostics) {
+function diagnosticText({ entries }: BrowserDiagnostics) {
   const lines = entries.map(entry => {
     if ("level" in entry) return `[${entry.level}] ${entry.text}`;
     const status = entry.error || entry.status || "等待响应";
     const duration = entry.durationMs == null ? "" : `${entry.durationMs} ms`;
     return [`[${status}]`, entry.method, entry.url, entry.resourceType, duration].filter(Boolean).join("  ");
   });
-  return reference(scope === "current tab" ? "来源为当前标签页。" : "来源为当前浏览器会话的所有标签页。", lines.join("\n"));
+  return reference("来源为当前标签页。", lines.join("\n"));
 }
 
 function cropElement(canvas: HTMLCanvasElement | null, element: BrowserElement) {
@@ -124,22 +124,28 @@ function ReferenceDialog({ preview, close, insert }: {
 
 export function useBrowserReferences(
   props: BrowserProps,
-  browser: Pick<ReturnType<typeof useBrowser>,
-    "sessionName" | "url" | "connected" | "canvas" | "setNotice" | "hasFrame" | "snapshotInteractive"
-  > & {
-    tabs: { id: string; active: boolean }[];
+  browser: {
+    tabId?: string;
+    url: string;
+    canvas: RefObject<HTMLCanvasElement | null>;
+    setNotice: (message: string) => void;
+    ready: boolean;
+    snapshotInteractive: boolean;
     security: { denyActions: string[] };
     documentId?: number;
-    runReference?: typeof runBrowserCommand;
-    preparePick?: () => Promise<void>;
+    runReference: (command: BrowserCommand) => Promise<BrowserCommandResult>;
+    preparePick: () => Promise<void>;
   },
   visible: boolean,
 ) {
-  const { sessionName, url, connected, canvas, setNotice, runReference = runBrowserCommand } = browser;
+  const { tabId, url, canvas, setNotice, runReference } = browser;
   const { sessionId, readOnly, onReferences } = props.chat;
-  const tabId = browser.tabs.find(tab => tab.active)?.id;
-  const enabled = !!(connected && visible && tabId && !readOnly && /^https?:\/\//i.test(url));
-  const canPick = enabled && browser.hasFrame && !browser.security.denyActions.includes("eval");
+  const { denyActions } = browser.security;
+  const enabled = !!(visible && tabId && !readOnly && /^https?:\/\//i.test(url)) &&
+    !denyActions.includes("read") && !denyActions.includes("get");
+  const canCapture = enabled && !denyActions.includes("snapshot");
+  const canPick = canCapture && browser.ready && !denyActions.includes("eval");
+  const canNetwork = enabled && !denyActions.includes("network");
   const [picking, setPicking] = useState(false);
   const [busy, setBusy] = useState<Kind>();
   const [preview, setPreview] = useState<Preview>();
@@ -149,15 +155,17 @@ export function useBrowserReferences(
     setPreview(undefined);
     setBusy(undefined);
     return () => { generation.current++; };
-  }, [sessionId, sessionName, enabled, canPick, tabId, url, browser.documentId]);
+  }, [sessionId, enabled, canPick, tabId, url, browser.documentId]);
 
   async function capture(kind: Kind, {
     point, focus, fullPage = false, errorsOnly = true, filter,
   }: { point?: { x: number; y: number }; focus?: boolean; fullPage?: boolean; errorsOnly?: boolean; filter?: string } = {}) {
     if (!enabled || !tabId || busy || preview) return;
     if (kind === "element" && !canPick) return;
+    if ((kind === "snapshot" || kind === "screenshot") && !canCapture ||
+        kind === "network" && !canNetwork) return setNotice("浏览器安全设置已禁止此操作");
     if (kind === "element" && !point && !focus) {
-      if (!picking && browser.preparePick) {
+      if (!picking) {
         const current = ++generation.current;
         setBusy(kind);
         try {
@@ -172,7 +180,6 @@ export function useBrowserReferences(
       return;
     }
     setPicking(false);
-    const page = { tabId, url };
     const current = ++generation.current;
     const title = errorsOnly ? references[kind] : kind === "console" ? "控制台日志" : "网络请求";
     const fileName = "browser-" + kind;
@@ -180,7 +187,7 @@ export function useBrowserReferences(
     try {
       let result: Preview;
       if (kind === "element") {
-        const { element } = await runReference(sessionName, { type: "inspectElement", point, page });
+        const { element } = await runReference({ type: "inspectElement", point });
         if (generation.current !== current) return;
         if (!element) throw Error("未找到元素，请重新点选");
         result = {
@@ -188,18 +195,18 @@ export function useBrowserReferences(
           text: elementText(element), image: cropElement(canvas.current, element),
         };
       } else if (kind === "screenshot") {
-        const { screenshot } = await runReference(sessionName, { type: "screenshot", fullPage, page });
+        const { screenshot } = await runReference({ type: "screenshot", fullPage });
         if (!screenshot) throw Error("未能截取页面");
         result = { fileName, title, image: { data: screenshot.data, mimeType: screenshot.mimeType } };
       } else if (kind === "snapshot") {
-        const { snapshot } = await runReference(sessionName, {
-          type: "snapshot", interactive: browser.snapshotInteractive, compact: true, page,
+        const { snapshot } = await runReference({
+          type: "snapshot", interactive: browser.snapshotInteractive,
         });
         if (!snapshot?.trim()) throw Error("页面暂无快照内容");
         result = { fileName, title, text: reference(pageAddress(url), snapshot) };
       } else if (kind === "console" || kind === "network") {
-        const { diagnostics } = await runReference(sessionName, { type: "diagnostics", source: kind, errorsOnly, filter });
-        if (!diagnostics?.entries.length) throw Error("当前浏览器会话暂无" + title);
+        const { diagnostics } = await runReference({ type: "diagnostics", source: kind, errorsOnly, filter });
+        if (!diagnostics?.entries.length) throw Error("当前标签页暂无" + title);
         result = { fileName, title: title + " · " + diagnostics.entries.length + " 条", text: diagnosticText(diagnostics) };
       } else return;
       if (generation.current === current) setPreview(result);
@@ -214,14 +221,19 @@ export function useBrowserReferences(
   captureRef.current = capture;
   useLayoutEffect(() => {
     if (!enabled) return;
-    const kinds = (Object.keys(references) as Kind[]).filter(kind => kind !== "element" || canPick);
+    const kinds = (Object.keys(references) as Kind[]).filter(kind => {
+      if (kind === "element") return canPick;
+      if (kind === "snapshot" || kind === "screenshot") return canCapture;
+      if (kind === "network") return canNetwork;
+      return true;
+    });
     onReferences(kinds.map(kind => ({
       label: references[kind],
       detail: kind === "console" ? "浏览器 · Console" : kind === "network" ? "浏览器 · Network" : "浏览器",
       select: () => { void captureRef.current(kind); },
     })));
     return () => onReferences([]);
-  }, [enabled, canPick, onReferences]);
+  }, [enabled, canPick, canCapture, canNetwork, onReferences]);
 
   useLayoutEffect(() => {
     if (!picking) return;
@@ -236,7 +248,7 @@ export function useBrowserReferences(
   }, [picking]);
 
   return {
-    picking: picking || busy === "element", pickingReady: picking, busy, capture, enabled, canPick,
+    picking: picking || busy === "element", pickingReady: picking, busy, capture, enabled, canPick, canCapture,
     pick(event: React.MouseEvent<HTMLCanvasElement>) {
       const rect = event.currentTarget.getBoundingClientRect();
       void capture("element", {

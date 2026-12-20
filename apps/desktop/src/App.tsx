@@ -353,12 +353,9 @@ export function App() {
               wb.activeSession.runningTurn ? wb.activeSession.id : undefined}
             activeWorkspaceId={wb.activeWorkspaceId}
             workspaces={wb.workspaces}
-            browserOwners={wb.browserOwners}
-            onSyncBrowserOwners={wb.syncBrowserOwners}
             gitFocusRequest={gitFocusRequest}
             gitRefreshSignal={gitRefreshSignal}
             browserChat={browserChat}
-            onSyncBrowserTabs={wb.syncBrowserTabs}
             onNewBrowserTab={wb.openBrowserTab}
             onInsertIntoChat={handleInsertIntoChat}
             activeTabId={wb.activeInspectorTabId}

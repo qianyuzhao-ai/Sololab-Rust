@@ -124,10 +124,9 @@ pub fn open_terminal(
     cols: u16,
     rows: u16,
 ) -> Result<String, String> {
-    let (cwd, workspace_root, security_env) = {
+    let cwd = {
         let store = state.store.lock().map_err(|_| "无法读取项目")?;
-        let sec = store.browser_security_env();
-        let (cwd, ws_root) = match workspace_id {
+        match workspace_id {
             Some(id) => {
                 let root = store
                     .list_workspaces()
@@ -135,11 +134,10 @@ pub fn open_terminal(
                     .find(|w| w.id == id)
                     .ok_or("项目已被移除")?
                     .root_path;
-                (PathBuf::from(&root), Some(root))
+                PathBuf::from(root)
             }
-            None => (dirs::home_dir().ok_or("无法找到主目录")?, None),
-        };
-        (cwd, ws_root, sec)
+            None => dirs::home_dir().ok_or("无法找到主目录")?,
+        }
     };
     if !cwd.is_dir() {
         return Err("终端工作目录不存在".into());
@@ -149,30 +147,6 @@ pub fn open_terminal(
     command.env("PWD", &cwd);
     command.env("TERM", "xterm-256color");
     command.env("COLORTERM", "truecolor");
-    for (k, v) in security_env {
-        command.env(k, v);
-    }
-    command.env(
-        sololab_env::browser::AGENT_BROWSER_SESSION_ENV,
-        sololab_env::browser::workspace_browser_session(workspace_root.as_deref()),
-    );
-    command.env(sololab_env::browser::AGENT_BROWSER_HEADED_ENV, "0");
-    command.env(
-        sololab_env::browser::AGENT_BROWSER_ARGS_ENV,
-        sololab_env::browser::STREAM_RETINA_ARGS,
-    );
-    command.env(
-        "AGENT_BROWSER_STREAM_QUALITY",
-        sololab_env::browser::STREAM_QUALITY,
-    );
-    command.env(
-        "AGENT_BROWSER_STREAM_MAX_WIDTH",
-        sololab_env::browser::STREAM_MAX_WIDTH,
-    );
-    command.env(
-        "AGENT_BROWSER_STREAM_MAX_HEIGHT",
-        sololab_env::browser::STREAM_MAX_HEIGHT,
-    );
     let session = Session::spawn(command, size(cols, rows))?;
     let id = uuid::Uuid::new_v4().to_string();
     terminals.0.lock().unwrap().insert(id.clone(), session);

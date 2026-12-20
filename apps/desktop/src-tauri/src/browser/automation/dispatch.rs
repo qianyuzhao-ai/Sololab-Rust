@@ -1,10 +1,5 @@
 use super::{tools, Action, Bindings, Owner, Pause, Workspace};
-#[cfg(sololab_chromium)]
-use crate::browser::native;
-use crate::browser::{
-    connected_stream_port, context, parse_snapshot_text, parse_tab_list, run_cli_json, screenshot,
-    AgentBrowserManager, BrowserTabInfo as Tab,
-};
+use crate::browser::{context, native, BrowserManager, BrowserTabInfo as Tab};
 use crate::commands::DesktopHostState;
 use serde_json::{json, Value};
 use sololab_acp::session::SessionMcp;
@@ -58,7 +53,7 @@ pub(crate) fn registration(
     workspace_id: Option<String>,
     name: String,
 ) -> Option<SessionMcp> {
-    let workspace = app.state::<AgentBrowserManager>().workspace(&name);
+    let workspace = app.state::<BrowserManager>().workspace(&name);
     let connection = Arc::new(Connection {
         id: Uuid::new_v4(),
         session,
@@ -71,14 +66,12 @@ pub(crate) fn registration(
         let app = app.clone();
         async move {
             let host = app.state::<DesktopHostState>();
-            let manager = app.state::<AgentBrowserManager>();
             let mut prompt = host
                 .session_manager
                 .active_prompt(&conn.session)
                 .ok_or("仅当前对话轮次可以操作浏览器")?;
             let args = tools::arguments(&params)?;
             let tool = params["name"].as_str().ok_or("缺少工具名称")?;
-            manager.sync_security_env(&host);
             let start = Instant::now();
             let mut event = Action {
                 id: Uuid::new_v4(),
@@ -105,7 +98,7 @@ pub(crate) fn registration(
             let result = tokio::select! {
                 biased;
                 _ = prompt.changed() => Err("对话轮次已结束，请重新确认页面状态".into()),
-                result = tokio::time::timeout(Duration::from_secs(60), conn.call(&manager, tool, &args, || {
+                result = tokio::time::timeout(Duration::from_secs(60), conn.call(tool, &args, || {
                     let mut waiting = event.clone();
                     waiting.phase = "waiting";
                     waiting.tab_id = conn.tab_id();
@@ -125,27 +118,19 @@ pub(crate) fn registration(
     })
 }
 
-fn target(tab: &Tab) -> Result<&str, String> {
-    tab.target_id
-        .as_deref()
-        .filter(|s| !s.is_empty() && s.bytes().all(|c| c.is_ascii_alphanumeric()))
-        .ok_or_else(|| "缺少稳定的标签页标识，请升级 agent-browser".to_owned())
-}
-
 impl Bindings {
     fn available(&self, id: Uuid, tab: &Tab) -> bool {
-        target(tab).is_ok_and(|key| self.owners.get(key).is_none_or(|o| o.connection == id))
+        self.owners.get(&tab.id).is_none_or(|o| o.connection == id)
     }
 
     fn select(&mut self, conn: &Connection, tab: &Tab) -> Result<(), String> {
-        let key = target(tab)?;
+        let key = tab.id.as_str();
         if !self.available(conn.id, tab) {
             return Err("该标签页已绑定其他对话".into());
         }
         self.owners.entry(key.into()).or_insert_with(|| Owner {
             connection: conn.id,
             session_id: conn.session.clone(),
-            tab_id: tab.id.clone(),
             refs_ready: false,
         });
         self.selected.insert(conn.id, key.into());
@@ -157,19 +142,12 @@ impl Bindings {
         if self.owners.get(key)?.connection != id {
             return None;
         }
-        tabs.iter().find(|t| t.target_id.as_ref() == Some(key))
+        tabs.iter().find(|t| &t.id == key)
     }
 }
 
-fn native_enabled() -> bool {
-    #[cfg(sololab_chromium)]
-    {
-        native::engine().is_some()
-    }
-    #[cfg(not(sololab_chromium))]
-    {
-        false
-    }
+fn chromium() -> Result<&'static native::Engine, String> {
+    native::engine().ok_or_else(|| "浏览器尚未完成初始化".into())
 }
 
 impl Connection {
@@ -183,15 +161,17 @@ impl Connection {
 
     fn tab_id(&self) -> Option<String> {
         let bindings = self.workspace.bindings.lock().unwrap();
+        let id = bindings.selected.get(&self.id)?;
         bindings
             .owners
-            .get(bindings.selected.get(&self.id)?)
-            .map(|owner| owner.tab_id.clone())
+            .get(id)
+            .filter(|owner| owner.connection == self.id)
+            .map(|_| id.clone())
     }
 
     fn emit(&self, app: &AppHandle, event: &Action) {
         // Store only bounded metadata. Never transmit field text, screenshots,
-        // selectors or raw CLI arguments on the workbench event channel.
+        // selectors or raw tool arguments on the workbench event channel.
         {
             let mut history = self.workspace.history.lock().unwrap();
             history.retain(|a| a.id != event.id);
@@ -201,22 +181,9 @@ impl Connection {
         let _ = app.emit_to("main", "sololab://browser-action", event);
     }
 
-    async fn tabs(&self, manager: &AgentBrowserManager) -> Result<Vec<Tab>, String> {
-        #[cfg(sololab_chromium)]
-        if let Some(engine) = native::engine() {
-            // This list is scoped to one conversation. Never prune bindings
-            // for other conversations with a partial list.
-            return Ok(engine.tabs(&self.name, self.workspace_id.as_deref(), &self.session));
-        }
-        let tabs = parse_tab_list(&run_cli_json(manager, &self.name, &["tab"]).await?);
-        if tabs.is_empty() {
-            return Err("无法读取标签页，请检查 agent-browser 版本".into());
-        }
-        for tab in &tabs {
-            target(tab)?;
-        }
-        self.workspace.sync_tabs(&tabs);
-        Ok(tabs)
+    fn tabs(&self) -> Result<Vec<Tab>, String> {
+        // A conversation never receives titles or identifiers for another chat.
+        Ok(chromium()?.tabs(&self.name, self.workspace_id.as_deref(), &self.session))
     }
 
     fn list(&self, tabs: &[Tab]) -> Value {
@@ -225,95 +192,56 @@ impl Connection {
             .iter()
             .filter(|t| bindings.available(self.id, t))
             .map(|tab| {
-                json!({"tabId":tab.id,"url":context::safe_url(&tab.url),
-                "title":context::safe_title(&tab.title), "active":tab.active,
-                "owned":bindings.owners.contains_key(target(tab).unwrap())})
+                let address = (tab.url != "about:blank").then_some(tab.url.as_str());
+                let readable =
+                    native::engine().is_some_and(|e| e.authorize("metadata", address).is_ok());
+                json!({"tabId":tab.id,"url":readable.then(|| context::safe_url(&tab.url)),
+                "title":readable.then(|| context::safe_title(&tab.title)), "active":tab.active,
+                "owned":bindings.owners.contains_key(&tab.id)})
             })
             .collect();
         json!({"tabs":visible,"boundTabId":bindings.bound(self.id,tabs).map(|t| &t.id)})
     }
 
-    async fn focus(&self, manager: &AgentBrowserManager, tab: &Tab) -> Result<(), String> {
-        let key = target(tab)?;
-        if !self
-            .workspace
-            .bindings
-            .lock()
-            .unwrap()
-            .available(self.id, tab)
-        {
-            return Err("该标签页已绑定其他对话".into());
+    fn focus(&self, tab: &Tab) -> Result<(), String> {
+        let changed = self.tab_id().as_deref() != Some(&tab.id);
+        self.workspace.bindings.lock().unwrap().select(self, tab)?;
+        if changed {
+            self.set_refs_ready(false);
         }
-        if native_enabled() {
-            let changed = self.tab_id().as_deref() != Some(&tab.id);
-            self.workspace.bindings.lock().unwrap().select(self, tab)?;
-            if changed {
-                self.set_refs_ready(false);
-            }
-            return Ok(());
-        }
-        if !tab.active {
-            let switched = run_cli_json(manager, &self.name, &["tab", key]).await?;
-            if switched["targetId"] != key {
-                return Err(GONE.into());
-            }
-        }
-        self.workspace.bindings.lock().unwrap().select(self, tab)
+        Ok(())
     }
 
-    async fn create(
-        &self,
-        manager: &AgentBrowserManager,
-        url: Option<&str>,
-    ) -> Result<Vec<Tab>, String> {
-        #[cfg(sololab_chromium)]
-        if let Some(engine) = native::engine() {
-            let id = engine
-                .open(
-                    &self.name,
-                    self.workspace_id.clone(),
-                    Some(self.session.clone()),
-                    None,
-                    url,
-                )
-                .await?;
-            let tabs = self.tabs(manager).await?;
-            let tab = tabs.iter().find(|t| t.id == id).ok_or(GONE)?;
-            self.focus(manager, tab).await?;
-            if url.is_some() {
-                engine.wait_loaded(&id).await?;
-            }
-            return self.tabs(manager).await;
+    async fn create(&self, url: Option<&str>) -> Result<Vec<Tab>, String> {
+        let engine = chromium()?;
+        let id = engine
+            .open(
+                &self.name,
+                self.workspace_id.clone(),
+                Some(self.session.clone()),
+                None,
+                native::Profile::Workspace,
+                url,
+            )
+            .await?;
+        let tabs = self.tabs()?;
+        self.focus(tabs.iter().find(|t| t.id == id).ok_or(GONE)?)?;
+        if url.is_some() {
+            engine.wait_loaded(&id).await?;
         }
-        let mut command = vec!["tab", "new"];
-        if let Some(url) = url {
-            command.push(url);
-        }
-        let new = run_cli_json(manager, &self.name, &command).await?;
-        let tabs = self.tabs(manager).await?;
-        let tab = tabs
-            .iter()
-            .find(|t| new["targetId"] == t.target_id.as_deref().unwrap())
-            .ok_or(GONE)?;
-        self.focus(manager, tab).await?;
-        Ok(tabs)
+        self.tabs()
     }
 
-    async fn manage_tabs(
-        &self,
-        manager: &AgentBrowserManager,
-        tabs: Vec<Tab>,
-        args: &Value,
-    ) -> Result<Value, String> {
+    async fn manage_tabs(&self, tabs: Vec<Tab>, args: &Value) -> Result<Value, String> {
         let after = match args["action"].as_str() {
             Some("list") => tabs,
-            Some("new") => self.create(manager, args["url"].as_str()).await?,
+            Some("new") => self.create(args["url"].as_str()).await?,
             Some(operation @ ("switch" | "close")) => {
                 let tab = tabs.iter().find(|t| args["tabId"] == t.id).ok_or(GONE)?;
                 if operation == "switch" {
-                    self.focus(manager, tab).await?;
+                    self.focus(tab)?;
                 } else {
-                    let key = target(tab)?;
+                    let key = tab.id.as_str();
                     if !self
                         .workspace
                         .bindings
@@ -328,15 +256,10 @@ impl Connection {
                     if tabs.len() == 1 {
                         return Err("请保留最后一个标签页".into());
                     }
-                    #[cfg(sololab_chromium)]
-                    if let Some(engine) = native::engine() {
-                        engine.close(&tab.id).await?;
-                        self.workspace.remove_tab(&tab.id);
-                        return Ok(self.list(&self.tabs(manager).await?));
-                    }
-                    run_cli_json(manager, &self.name, &["tab", "close", key]).await?;
+                    chromium()?.close(&tab.id).await?;
+                    self.workspace.remove_tab(&tab.id);
                 }
-                self.tabs(manager).await?
+                self.tabs()?
             }
             _ => return Err("未知标签页操作".into()),
         };
@@ -345,7 +268,6 @@ impl Connection {
 
     async fn call(
         &self,
-        manager: &AgentBrowserManager,
         tool: &str,
         args: &Value,
         waiting: impl FnOnce(),
@@ -353,17 +275,9 @@ impl Connection {
         let mut pause = self.workspace.pause.subscribe();
         let lock = self.workspace.serial.lock().await;
         if tool == "browser_status" {
-            #[cfg(sololab_chromium)]
-            if let Some(engine) = native::engine() {
-                return Ok(json!({"installed":true,"engine":"chromium",
-                    "connected":!engine.tabs(&self.name,self.workspace_id.as_deref(),&self.session).is_empty(),
-                    "paused":pause.borrow().is_some(),"boundTabId":self.tab_id()}));
-            }
-            return Ok(
-                json!({"installed":sololab_env::browser::resolve_agent_browser_binary().is_some(),
-                "connected":connected_stream_port(manager,&self.name).await.is_some(),
-                "paused":pause.borrow().is_some(), "boundTabId":self.tab_id()}),
-            );
+            return Ok(json!({"installed":true,"engine":"chromium",
+                "connected":!self.tabs()?.is_empty(),
+                "paused":pause.borrow().is_some(),"boundTabId":self.tab_id()}));
         }
         if pause.borrow().is_some() {
             drop(lock);
@@ -376,15 +290,19 @@ impl Connection {
             return Err(RESUMED.into());
         }
 
-        if !native_enabled() {
-            manager.track_session(&self.name);
-        }
-        let tabs = self.tabs(manager).await?;
+        let category = match tool {
+            "browser_open" => "navigate",
+            "browser_network" => "diagnostics",
+            "browser_tabs" if args["action"] != "list" => "state",
+            _ => tool.trim_start_matches("browser_"),
+        };
+        chromium()?.authorize(category, args["url"].as_str())?;
+        let tabs = self.tabs()?;
         if pause.borrow().is_some() {
             return Err(PAUSED.into());
         }
         if tool == "browser_tabs" {
-            return self.manage_tabs(manager, tabs, args).await;
+            return self.manage_tabs(tabs, args).await;
         }
 
         let chosen = {
@@ -397,11 +315,8 @@ impl Connection {
                 return Err(GONE.into());
             }
             selected.or_else(|| {
-                tabs.iter().find(|t| {
-                    t.active
-                        && bindings.available(self.id, t)
-                        && (native_enabled() || tool != "browser_open" || t.url == "about:blank")
-                })
+                tabs.iter()
+                    .find(|t| t.active && bindings.available(self.id, t))
             })
         };
         let Some(tab) = chosen else {
@@ -410,14 +325,17 @@ impl Connection {
                     "请先用 browser_open 打开网页，或用 browser_tabs 选择可用标签页".into(),
                 );
             }
-            let tabs = self.create(manager, args["url"].as_str()).await?;
+            let tabs = self.create(args["url"].as_str()).await?;
             let bindings = self.workspace.bindings.lock().unwrap();
             let active = bindings.bound(self.id, &tabs).ok_or(GONE)?;
             return Ok(
                 json!({"tabId":active.id,"url":context::safe_url(&active.url),"success":true}),
             );
         };
-        self.focus(manager, tab).await?;
+        if tool != "browser_open" && tab.url != "about:blank" {
+            chromium()?.authorize(category, Some(&tab.url))?;
+        }
+        self.focus(tab)?;
         if pause.borrow().is_some() {
             return Err(PAUSED.into());
         }
@@ -427,7 +345,7 @@ impl Connection {
                 request: Some(id),
                 session_id: Some(self.session.clone()),
                 reason: args["reason"].as_str().map(str::to_owned),
-            })? {
+            }) {
                 return Err(PAUSED.into());
             }
             let _handoff = Handoff(&self.workspace, id);
@@ -438,7 +356,7 @@ impl Connection {
             if pause.borrow().is_some() {
                 return Err(PAUSED.into());
             }
-            let current = self.tabs(manager).await?;
+            let current = self.tabs()?;
             let bound = self
                 .workspace
                 .bindings
@@ -446,12 +364,11 @@ impl Connection {
                 .unwrap()
                 .bound(self.id, &current)
                 .ok_or(GONE)?;
-            self.focus(manager, bound).await?;
-            return self.snapshot(manager, false).await;
+            self.focus(bound)?;
+            return self.snapshot(false).await;
         }
         let selector = args["selector"].as_str().unwrap_or_default();
-        // agent-browser invalidates @eN references on a tab switch. Re-read
-        // under the same lock but leave the choice of a new target to the agent.
+        // Require a fresh snapshot after a tab switch or handoff.
         if selector.starts_with("@e")
             && !self
                 .workspace
@@ -459,10 +376,10 @@ impl Connection {
                 .lock()
                 .unwrap()
                 .owners
-                .get(target(tab)?)
+                .get(&tab.id)
                 .is_some_and(|owner| owner.refs_ready)
         {
-            let latest = self.snapshot(manager, false).await?;
+            let latest = self.snapshot(false).await?;
             return Err(format!(
                 "旧元素引用已失效，操作未执行。请从最新快照重新选择元素。\n{latest}"
             ));
@@ -470,88 +387,21 @@ impl Connection {
         if tool == "browser_open" {
             self.set_refs_ready(false);
         }
-        #[cfg(sololab_chromium)]
-        if let Some(engine) = native::engine() {
-            if tool == "browser_snapshot" {
-                return self.snapshot(manager, args["interactive"] == true).await;
-            }
-            return engine.action(&tab.id, tool, args).await;
+        if tool == "browser_snapshot" {
+            return self.snapshot(args["interactive"] == true).await;
         }
-        let pixels = args["pixels"].as_u64().unwrap_or(600).to_string();
-        let command = match tool {
-            "browser_open" => vec!["open", args["url"].as_str().unwrap()],
-            "browser_click" => vec!["click", "--", selector],
-            "browser_fill" => vec!["fill", selector, "--", args["text"].as_str().unwrap()],
-            "browser_press" => vec!["press", "--", args["key"].as_str().unwrap()],
-            "browser_scroll" => vec!["scroll", args["direction"].as_str().unwrap(), &pixels],
-            "browser_wait" => vec!["wait", selector, "--timeout", "8000"],
-            "browser_snapshot" => return self.snapshot(manager, args["interactive"] == true).await,
-            "browser_screenshot" => {
-                return screenshot(manager, &self.name, false, Some(5 * 1024 * 1024))
-                    .await
-                    .map(|capture| json!(capture))
-            }
-            "browser_console" | "browser_network" => {
-                let source = if tool == "browser_console" {
-                    context::Source::Console
-                } else {
-                    context::Source::Network
-                };
-                return context::diagnostics(
-                    manager,
-                    &self.name,
-                    source,
-                    args["errorsOnly"] == true,
-                    None,
-                )
-                .await;
-            }
-            _ => return Err("未知浏览器工具".into()),
-        };
-        run_cli_json(manager, &self.name, &command).await?;
-        let after = self.tabs(manager).await?;
-        let active = after.iter().find(|t| t.active).ok_or(GONE)?;
-        if active.target_id != tab.target_id {
-            if !matches!(tool, "browser_click" | "browser_press")
-                || tabs.iter().any(|t| t.target_id == active.target_id)
-            {
-                return Err("操作期间活动标签页发生变化，请重新检查页面".into());
-            }
-            // A foreground popup created by the action belongs to the same conversation.
-            self.workspace
-                .bindings
-                .lock()
-                .unwrap()
-                .select(self, active)?;
-        }
-        Ok(json!({"tabId":active.id,"url":context::safe_url(&active.url),"success":true}))
+        chromium()?.action(&tab.id, tool, args).await
     }
 
-    async fn snapshot(
-        &self,
-        manager: &AgentBrowserManager,
-        interactive: bool,
-    ) -> Result<Value, String> {
-        #[cfg(sololab_chromium)]
-        if let Some(engine) = native::engine() {
-            let id = self.tab_id().ok_or(GONE)?;
-            let tree = engine.snapshot(&id, interactive, true).await?;
-            return Ok(self.snapshot_result(&tree));
-        }
-        let args: &[&str] = if interactive {
-            &["snapshot", "-i", "-c"]
-        } else {
-            &["snapshot", "-c"]
-        };
-        let result = run_cli_json(manager, &self.name, args).await?;
-        Ok(self.snapshot_result(&parse_snapshot_text(&result)))
-    }
-
-    fn snapshot_result(&self, tree: &str) -> Value {
+    async fn snapshot(&self, interactive: bool) -> Result<Value, String> {
+        let id = self.tab_id().ok_or(GONE)?;
+        let engine = chromium()?;
+        let tree = engine
+            .snapshot(&id, interactive, native::SnapshotFor::Agent)
+            .await?;
+        let (text, truncated) = engine.excerpt(&tree, 48000)?;
         self.set_refs_ready(true);
-        let mut chars = tree.chars();
-        let text: String = chars.by_ref().take(48000).collect();
-        json!({"tabId":self.tab_id(),"snapshot":text,"truncated":chars.next().is_some(),"untrusted":true})
+        Ok(json!({"tabId":id,"snapshot":text,"truncated":truncated,"untrusted":true}))
     }
 }
 
@@ -568,7 +418,7 @@ async fn wait_for_resume(
 mod tests {
     use super::*;
 
-    fn connection(manager: &AgentBrowserManager, name: &str, session: &str) -> Connection {
+    fn connection(manager: &BrowserManager, name: &str, session: &str) -> Connection {
         Connection {
             id: Uuid::new_v4(),
             name: name.into(),
@@ -579,12 +429,18 @@ mod tests {
     }
 
     #[test]
-    fn a_recycled_tab_label_never_steals_a_binding() {
-        let manager = AgentBrowserManager::default();
+    fn matching_addresses_never_steal_a_binding_after_close() {
+        let manager = BrowserManager::default();
         let a = connection(&manager, "example", "a");
         let b = connection(&manager, "example", "b");
-        let tabs = parse_tab_list(&json!([{"tabId":"t1","targetId":"abc"}]));
-        let restarted = parse_tab_list(&json!([{"tabId":"t1","targetId":"def"}]));
+        let tab = |id: &str| Tab {
+            id: id.into(),
+            url: "about:blank".into(),
+            title: String::new(),
+            active: true,
+        };
+        let tabs = [tab("t1")];
+        let restarted = [tab("t2")];
         {
             let mut bindings = a.workspace.bindings.lock().unwrap();
             bindings.select(&a, &tabs[0]).unwrap();
@@ -592,7 +448,7 @@ mod tests {
             assert!(bindings.bound(a.id, &restarted).is_none());
         }
         assert_eq!(b.list(&tabs)["tabs"], json!([]));
-        a.workspace.sync_tabs(&restarted);
+        a.workspace.remove_tab("t1");
         assert!(a.tab_id().is_none());
         assert!(a
             .workspace
@@ -620,236 +476,32 @@ mod tests {
 
     #[tokio::test]
     async fn cancelled_handoff_stays_manual_and_never_replays_waiting_commands() {
-        let manager = AgentBrowserManager::default();
+        let manager = BrowserManager::default();
         let conn = connection(&manager, "test", "a");
         let workspace = &conn.workspace;
         let id = Uuid::new_v4();
-        assert!(workspace
-            .take_control(Pause {
-                request: Some(id),
-                session_id: Some("a".into()),
-                reason: Some("login".into()),
-            })
-            .unwrap());
+        assert!(workspace.take_control(Pause {
+            request: Some(id),
+            session_id: Some("a".into()),
+            reason: Some("login".into()),
+        }));
         let guard = Handoff(workspace, id);
-        assert!(!workspace.take_control(Pause::default()).unwrap());
+        assert!(!workspace.take_control(Pause::default()));
         drop(guard);
-        assert!(workspace.marker().exists());
         let manual = workspace.snapshot().pause.unwrap();
         assert!(manual.session_id.is_none() && manual.reason.is_none());
 
         let (waiting, receiver) = tokio::sync::oneshot::channel();
         let args = json!({"selector":"#pay"});
         let (result, _) = tokio::join!(
-            conn.call(&manager, "browser_click", &args, || waiting
-                .send(())
-                .unwrap()),
+            conn.call("browser_click", &args, || waiting.send(()).unwrap()),
             async {
                 receiver.await.unwrap();
                 let _control = workspace.serial.try_lock().unwrap();
-                workspace.resume().unwrap();
+                workspace.resume();
             }
         );
         assert_eq!(result.unwrap_err(), RESUMED);
-        assert!(!workspace.marker().exists());
         assert!(workspace.snapshot().pause.is_none());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires local agent-browser and Chrome"]
-    async fn browser_sessions_route_handoff_and_inspect_real_pages() {
-        use futures_util::FutureExt;
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        fn button_ref(tree: &Value) -> String {
-            let line = tree["snapshot"]
-                .as_str()
-                .unwrap()
-                .lines()
-                .find(|line| line.contains("button"))
-                .unwrap();
-            let token = line
-                .split_once("[ref=")
-                .unwrap()
-                .1
-                .split(']')
-                .next()
-                .unwrap();
-            format!("@{token}")
-        }
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let origin = format!("http://{}", listener.local_addr().unwrap());
-        let server = tokio::spawn(async move {
-            while let Ok((mut socket, _)) = listener.accept().await {
-                tokio::spawn(async move {
-                    let mut bytes = [0u8; 4096];
-                    let _ = socket.read(&mut bytes).await;
-                    let _ = socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n<!doctype html><style>button{width:100px;height:100px}</style><button id='btn' onclick='this.textContent=location.pathname'>Go</button><input id='field'><script>console.warn('test warning')</script>").await;
-                });
-            }
-        });
-        let manager = AgentBrowserManager::default();
-        let name = format!("sololab-test-{}", Uuid::new_v4());
-        let a = connection(&manager, &name, "a");
-        let b = connection(&manager, &name, "b");
-        let result = std::panic::AssertUnwindSafe(async {
-            let url_one = json!({"url":format!("{origin}/one")});
-            let url_two = json!({"url":format!("{origin}/two")});
-            let reason = json!({"reason":"test"});
-            let (first, second) = tokio::join!(
-                a.call(&manager, "browser_open", &url_one, || {}),
-                b.call(&manager, "browser_open", &url_two, || {})
-            );
-            let first = first?;
-            let second = second?;
-            assert_eq!(first["tabId"], a.tab_id().unwrap());
-            assert_eq!(second["tabId"], b.tab_id().unwrap());
-            assert!(second["tabs"].is_null());
-            assert_ne!(a.tab_id(), b.tab_id());
-            let empty = json!({});
-            let tree = a.call(&manager, "browser_snapshot", &empty, || {}).await?;
-            let first_ref = button_ref(&tree);
-            b.call(&manager, "browser_snapshot", &empty, || {}).await?;
-            let stale = a
-                .call(
-                    &manager,
-                    "browser_click",
-                    &json!({"selector":first_ref}),
-                    || {},
-                )
-                .await
-                .unwrap_err();
-            assert!(stale.contains("操作未执行") && stale.contains("snapshot"));
-            assert_eq!(
-                run_cli_json(&manager, &name, &["get", "text", "#btn"]).await?["text"],
-                "Go"
-            );
-            let fresh = serde_json::from_str(stale.split_once('\n').unwrap().1).unwrap();
-            a.call(
-                &manager,
-                "browser_click",
-                &json!({"selector":button_ref(&fresh)}),
-                || {},
-            )
-            .await?;
-            assert_eq!(
-                run_cli_json(&manager, &name, &["get", "text", "#btn"]).await?["text"],
-                "/one"
-            );
-            assert!(b
-                .call(
-                    &manager,
-                    "browser_tabs",
-                    &json!({"action":"switch","tabId":a.tab_id()}),
-                    || {}
-                )
-                .await
-                .is_err());
-            let click = json!({"selector":"#btn"});
-            let (left, right) = tokio::join!(
-                a.call(&manager, "browser_click", &click, || {}),
-                b.call(&manager, "browser_click", &click, || {})
-            );
-            assert_eq!(left?["url"], format!("{origin}/one"));
-            assert_eq!(right?["url"], format!("{origin}/two"));
-            let (result, _) =
-                tokio::join!(a.call(&manager, "browser_handoff", &reason, || {}), async {
-                    let mut rx = a.workspace.pause.subscribe();
-                    drop(
-                        tokio::time::timeout(Duration::from_secs(5), rx.wait_for(Option::is_some))
-                            .await
-                            .unwrap()
-                            .unwrap(),
-                    );
-                    assert!(a.workspace.serial.try_lock().is_ok());
-                    assert!(a.workspace.marker().exists());
-                    a.workspace.resume().unwrap();
-                    assert!(!a.workspace.marker().exists());
-                });
-            assert!(result?["snapshot"].as_str().unwrap().contains("/one"));
-            assert!(a.workspace.snapshot().pause.is_none());
-            a.call(
-                &manager,
-                "browser_wait",
-                &json!({"selector":"#field"}),
-                || {},
-            )
-            .await?;
-            a.call(
-                &manager,
-                "browser_fill",
-                &json!({"selector":"#field","text":"--headed"}),
-                || {},
-            )
-            .await?;
-            let page = context::Page {
-                tab_id: a.tab_id().unwrap(),
-                url: format!("{origin}/one"),
-            };
-            let field = context::inspect(&manager, &name, None, &page).await?;
-            assert_eq!(field["sensitive"], true);
-            assert!(!field.to_string().contains("--headed"));
-            a.call(&manager, "browser_press", &json!({"key":"Tab"}), || {})
-                .await?;
-            a.call(
-                &manager,
-                "browser_scroll",
-                &json!({"direction":"down"}),
-                || {},
-            )
-            .await?;
-            let element = context::inspect(
-                &manager,
-                &name,
-                Some(context::Point { x: 0.02, y: 0.02 }),
-                &page,
-            )
-            .await?;
-            assert_eq!(element["selector"], "#btn");
-            assert!(!element.to_string().contains("onclick"));
-            assert!(a
-                .call(&manager, "browser_console", &empty, || {})
-                .await?
-                .to_string()
-                .contains("test warning"));
-            assert!(a
-                .call(&manager, "browser_network", &empty, || {})
-                .await?
-                .to_string()
-                .contains("/one"));
-            assert_eq!(
-                a.call(&manager, "browser_screenshot", &empty, || {})
-                    .await?["mimeType"],
-                "image/png"
-            );
-            let tab = a.tab_id().unwrap();
-            a.call(
-                &manager,
-                "browser_tabs",
-                &json!({"action":"close","tabId":tab}),
-                || {},
-            )
-            .await?;
-            assert!(
-                context::on_page(&manager, &name, Some(&page), async { Ok(()) })
-                    .await
-                    .is_err()
-            );
-            assert!(a
-                .call(&manager, "browser_click", &click, || {})
-                .await
-                .is_err());
-            assert!(
-                b.call(&manager, "browser_snapshot", &empty, || {}).await?["snapshot"]
-                    .as_str()
-                    .unwrap()
-                    .contains("/two")
-            );
-            Ok::<(), String>(())
-        })
-        .catch_unwind()
-        .await;
-        manager.close_all_sessions().await;
-        server.abort();
-        result.unwrap().unwrap();
     }
 }

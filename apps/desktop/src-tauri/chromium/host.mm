@@ -14,6 +14,14 @@ extern "C" int chromium_mounted() {
     return shown;
 }
 
+// A fully covered macOS window may legitimately skip presentation. Bring
+// only this disposable window back into view for explicit screenshot tests.
+extern "C" void chromium_test_present() {
+    if (window && !(window.occlusionState & NSWindowOcclusionStateVisible)) {
+        [window orderFrontRegardless];
+    }
+}
+
 extern "C" void chromium_test_address() {
     if (!running || selected < 0 || !pages.count(selected)) return;
     NSView *view = pages.at(selected)->container;

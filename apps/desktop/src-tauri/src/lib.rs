@@ -34,7 +34,7 @@ use tauri::{Emitter, Manager};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    #[cfg(all(sololab_chromium, feature = "chromium-smoke"))]
+    #[cfg(all(target_os = "macos", feature = "chromium-smoke"))]
     if !browser::native::smoke::isolated() {
         eprintln!("Run the smoke bundle only via its isolated verifier");
         return;
@@ -51,8 +51,6 @@ pub fn run() {
     #[cfg(not(unix))]
     let builder = tauri::Builder::default();
     let host_state = DesktopHostState::default();
-    #[cfg(sololab_chromium)]
-    let builder = builder.plugin(browser::native::plugin(&host_state));
     let session_mgr_for_events = Arc::clone(&host_state.session_manager);
     let session_mgr_for_exit = Arc::clone(&host_state.session_manager);
 
@@ -90,7 +88,7 @@ pub fn run() {
         .manage(host_state)
         .manage(usage::Cache::default())
         .manage(terminal::Terminals::default())
-        .manage(browser::AgentBrowserManager::default())
+        .manage(browser::BrowserManager::default())
         .on_window_event(|window, event| {
             if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
                 #[cfg(target_os = "macos")]
@@ -108,21 +106,21 @@ pub fn run() {
                 && matches!(payload.event(), tauri::webview::PageLoadEvent::Started)
             {
                 webview.state::<terminal::Terminals>().close_all();
-                #[cfg(sololab_chromium)]
+                #[cfg(target_os = "macos")]
                 browser::native::reset();
                 #[cfg(target_os = "macos")]
                 let _ = webview.run_on_main_thread(|| {
                     voice::reset_composer();
                     screenshot::reset();
                 });
-                webview
-                    .state::<browser::AgentBrowserManager>()
-                    .detach_all_streams();
             }
         })
         .setup(move |app| {
             #[cfg(target_os = "macos")]
-            fullscreen::observe(app)?;
+            {
+                browser::native::setup(app)?;
+                fullscreen::observe(app)?;
+            }
             #[cfg(target_os = "macos")]
             if let Some(main) = app.get_webview_window("main") {
                 main.with_webview(|webview| {
@@ -135,12 +133,9 @@ pub fn run() {
                     }
                 })?;
             }
-            #[cfg(all(sololab_chromium, feature = "chromium-smoke"))]
+            #[cfg(all(target_os = "macos", feature = "chromium-smoke"))]
             browser::native::smoke::start(app)?;
-            #[cfg(all(
-                target_os = "macos",
-                not(all(sololab_chromium, feature = "chromium-smoke"))
-            ))]
+            #[cfg(all(target_os = "macos", not(feature = "chromium-smoke")))]
             {
                 voice::install(app.handle());
                 screenshot::install(app.handle());
@@ -155,10 +150,7 @@ pub fn run() {
             tauri::async_runtime::spawn(async move {
                 forward_acp_events(&mut rx, |event| {
                     let _ = app_handle.emit_to("main", "sololab://acp-event", event);
-                    #[cfg(all(
-                        target_os = "macos",
-                        not(all(sololab_chromium, feature = "chromium-smoke"))
-                    ))]
+                    #[cfg(all(target_os = "macos", not(feature = "chromium-smoke")))]
                     notifications::on_event(event);
                 })
                 .await;
@@ -181,22 +173,13 @@ pub fn run() {
             usage::hide_usage_panel,
             #[cfg(unix)]
             canvas_mcp::canvas_mcp_reply,
-            #[cfg(sololab_chromium)]
+            #[cfg(target_os = "macos")]
             browser::native::commands::native_browser,
-            #[cfg(sololab_chromium)]
+            #[cfg(target_os = "macos")]
             browser::native::commands::native_browser_layout,
-            #[cfg(sololab_chromium)]
-            browser::native::commands::native_browser_preference,
-            browser::browser_env_status,
-            browser::browser_install,
             browser::browser_resolve_session,
-            browser::browser_has_active_page,
             browser::browser_get_security,
             browser::browser_set_security,
-            browser::browser_attach,
-            browser::browser_detach,
-            browser::browser_input,
-            browser::browser_command,
             browser::automation::browser_control,
             terminal::open_terminal,
             terminal::read_terminal,
@@ -269,7 +252,7 @@ pub fn run() {
                     eprintln!("Could not load DockDark.icns, keeping the default Dock icon");
                 }
             }
-            #[cfg(sololab_chromium)]
+            #[cfg(target_os = "macos")]
             match &event {
                 // The notes close handler may still veto window close. Drain
                 // Chromium only once the application itself requests exit.
@@ -283,10 +266,8 @@ pub fn run() {
                 #[cfg(target_os = "macos")]
                 screenshot::close_pins();
                 app_handle.state::<terminal::Terminals>().close_all();
-                let browser_mgr = app_handle.state::<browser::AgentBrowserManager>();
                 let mgr = Arc::clone(&session_mgr_for_exit);
                 tauri::async_runtime::block_on(async move {
-                    browser_mgr.close_all_sessions().await;
                     mgr.shutdown_all().await;
                 });
             }

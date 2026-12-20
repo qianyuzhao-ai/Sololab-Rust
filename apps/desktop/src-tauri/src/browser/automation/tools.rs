@@ -37,14 +37,14 @@ fn tools() -> Value {
         tool("browser_scroll","Scroll by 1 to 5000 pixels (default 600).",json!({"direction":{"type":"string","enum":["up","down","left","right"]},"pixels":{"type":"integer","minimum":1,"maximum":5000}}), &["direction"]),
         tool("browser_wait","Wait for a visible element on the bound tab, up to 8 seconds.",json!({"selector":selector}), &["selector"]),
         tool("browser_screenshot","Return the visible viewport as an image. Do not capture secrets.",json!({}), &[]),
-        tool("browser_console","Read recent untrusted console output and page errors. Scope is the bound tab in native Chromium or the workspace in agent-browser. No raw objects.",json!({"errorsOnly":flag}), &[]),
-        tool("browser_network","Read request summaries without headers, query strings or bodies. Scope is the bound tab in native Chromium or the workspace in agent-browser. errorsOnly filters failed HTTP responses.",json!({"errorsOnly":flag}), &[]),
+        tool("browser_console","Read recent untrusted console output and page errors. Scope is this conversation’s bound Chromium tab. No raw objects.",json!({"errorsOnly":flag}), &[]),
+        tool("browser_network","Read request summaries without headers, query strings or bodies. Scope is this conversation’s bound Chromium tab. errorsOnly filters failed HTTP responses.",json!({"errorsOnly":flag}), &[]),
         tool("browser_handoff","Pause workspace browser automation for a human step such as login. Wait for user release and refresh the snapshot. If still paused, wait for the user's instruction and do not use shell commands.",json!({"reason":{"type":"string","minLength":1,"maxLength":160}}), &["reason"])
     ])
 }
 
-// Validate at the host boundary too. CLI flags, session IDs and shell fragments
-// are never accepted as operations. Text is passed after fill's -- separator.
+// Validate again at the host boundary. Page selectors and input text are
+// parameters to typed operations, never executable source or CDP methods.
 pub(super) fn arguments(params: &Value) -> Result<Value, String> {
     let definitions = tools();
     let schema = &definitions

@@ -55,12 +55,12 @@ mod tests {
     }
 
     #[test]
-    fn persists_browser_security_and_generates_policy_file() {
+    fn persists_normalized_native_browser_security_without_sidecar_files() {
         let temp_root =
             std::env::temp_dir().join(format!("sololab-sec-test-{}", uuid::Uuid::new_v4()));
         {
             let mut store = LocalStore::load_or_default(temp_root.clone());
-            assert!(store.browser_security_env().is_empty());
+            assert_eq!(store.browser_security(), BrowserSecurityConfig::default());
 
             let saved = store
                 .set_browser_security(BrowserSecurityConfig {
@@ -80,25 +80,8 @@ mod tests {
             assert_eq!(saved.max_output, Some(50_000));
             assert_eq!(saved.deny_actions, vec!["eval", "download"]);
 
-            let env = store.browser_security_env();
-            assert_eq!(
-                env.get("AGENT_BROWSER_ALLOWED_DOMAINS").map(String::as_str),
-                Some("localhost,*.example.com")
-            );
-            assert_eq!(
-                env.get("AGENT_BROWSER_CONTENT_BOUNDARIES")
-                    .map(String::as_str),
-                Some("1")
-            );
-            assert_eq!(
-                env.get("AGENT_BROWSER_MAX_OUTPUT").map(String::as_str),
-                Some("50000")
-            );
-            let policy_path = env.get("AGENT_BROWSER_ACTION_POLICY").unwrap();
-            let raw: serde_json::Value =
-                serde_json::from_slice(&std::fs::read(policy_path).unwrap()).unwrap();
-            assert_eq!(raw["default"], "allow");
-            assert_eq!(raw["deny"], serde_json::json!(["eval", "download"]));
+            assert_eq!(store.browser_security(), saved);
+            assert!(!temp_root.join("browser-action-policy.json").exists());
         }
 
         let mut reloaded = LocalStore::load_or_default(temp_root.clone());
@@ -109,7 +92,10 @@ mod tests {
         reloaded
             .set_browser_security(BrowserSecurityConfig::default())
             .unwrap();
-        assert!(reloaded.browser_security_env().is_empty());
+        assert_eq!(
+            reloaded.browser_security(),
+            BrowserSecurityConfig::default()
+        );
         assert!(!temp_root.join("browser-action-policy.json").exists());
 
         let _ = std::fs::remove_dir_all(&temp_root);

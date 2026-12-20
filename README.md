@@ -5,9 +5,15 @@
 ## 核心特性
 
 - **100% 标准 ACP 合规通信（零封号风险）**：所有会话均由本机官方 CLI 子进程或标准 ACP 桥接器驱动，不读取或提取任何私有 OAuth Token / Keychain 凭证。
-- **双工作区 Monorepo 架构**：`crates/*` 纯 Rust 核心引擎与 `packages/*` 前端共享组件库彻底解耦宿主壳，体积精简（Tauri v2 macOS 原生 `WKWebView`）。
+- **原生 Chromium 浏览器**随 macOS 应用打包。每条聊天可以保留自己的预览标签，后台 Agent 能继续操作所属网页。工作台本身仍由 Tauri 和 WKWebView 渲染。
 - **可视化安全网关与 Unified Diff 审查**：实时拦截 `session/request_permission` 权限请求，自动捕获文件写入快照生成 Unified Diff 并支持一键回滚。
 - **CLI & ACP 环境健康中心**：自动提取 macOS 登录 Shell `$PATH`、一键执行 `initialize` 协议握手自检、应用专属目录隔离安装 `codex-acp` / `pi-acp`（不污染全局 `npm`）。
+
+## 内置浏览器
+
+在项目中点击「浏览器」，输入网址、开发服务器地址或搜索词。切换项目时，已有预览保持运行。新聊天首次访问网址会得到自己的标签，切回原聊天即可继续编辑。普通标签在同一项目内共享临时网站数据，独立标签仅供用户操作。关闭项目的最后一个普通标签或退出应用后，该项目的临时浏览数据随之释放。
+
+Agent 通过 [13 个浏览器 MCP 工具](docs/cli-adapters/browser-mcp.md)操作工作台中的同一页面。登录或人工确认时，可点击「接管浏览器」。使用期间无需安装 Chrome 或 agent-browser。详见[架构、构建和联调](docs/experiments/chromium-workbench.md)。
 
 ## 本地笔记
 
@@ -45,7 +51,7 @@ SoloLab 通过各 CLI 的 ACP 接口列出、恢复和继续会话。聊天内�
 
 ## macOS 语音输入
 
-桌面端需要 macOS 12 或更高版本。构建时使用 Xcode 或 Command Line Tools 提供的 Swift 编译器。
+语音输入模块使用 Xcode 或 Command Line Tools 提供的 Swift 编译器构建。
 
 在「设置 → 语音输入」中配置 Google AI Studio API Key。密钥存入此 Mac 的登录钥匙串，可在同一页面更换或删除。点击聊天框中的麦克风开始听写，点击「完成录音」插入文字。首次使用需要允许麦克风访问。
 
@@ -74,6 +80,8 @@ SoloLab 通过各 CLI 的 ACP 接口列出、恢复和继续会话。聊天内�
 运行 `pnpm dev:web` 后，打开[设计系统预览](http://localhost:1420/kitchen-sink) 查看实际控件、键盘状态与浅深色对比度。预览只在开发环境加载，切换外观和菜单样式不会写入应用偏好。
 
 ## 本地开发与构建
+
+macOS 桌面端从 13.0 起支持 Apple Silicon 和 Intel 架构。开发环境需要 Xcode 或命令行工具、Rust、Python 3、Node.js 24+ 和 pnpm。首次编译桌面宿主会自动下载并校验对应架构的 CEF SDK，缓存在 `target/chromium/`。纯前端开发和测试可独立运行。
 
 ```bash
 # 安装前端工作区依赖

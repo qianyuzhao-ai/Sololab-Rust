@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { providerDisplayName } from "@sololab/ui";
 import { browserControl, onBrowserAction, type BrowserControlState, type BrowserToolAction } from "../bridge/browser";
-import type { BrowserActivityEntry, BrowserProps } from "./useBrowser";
+import type { BrowserActivityEntry, BrowserProps } from "./browserTypes";
 
 const actions: Record<string, string> = {
   browser_open: "打开网页", browser_click: "点击元素", browser_press: "按键",
@@ -19,7 +19,7 @@ function describe(action: BrowserToolAction) {
 }
 
 export function useBrowserAutomation(
-  { chat, onOwners }: BrowserProps,
+  { chat }: BrowserProps,
   sessionName: string,
   connected: boolean,
   notice: (message: string) => void,
@@ -58,11 +58,6 @@ export function useBrowserAutomation(
     const session = sessions[id];
     return session ? [providerDisplayName(session.provider), session.title].filter(Boolean).join(" · ") : "Agent";
   }
-  useEffect(() => {
-    if (state) onOwners(state.owners);
-  }, [state, onOwners]);
-  useEffect(() => () => onOwners({}), [onOwners]);
-
   const entries: BrowserActivityEntry[] = (state?.actions ?? []).map((event) => ({
     id: event.id,
     action: describe(event),

@@ -43,7 +43,6 @@ import type {
   AgentHealthStatus,
   ThemePreference,
 } from "@sololab/shared-types";
-import { chromiumMode, nextChromiumMode, setChromiumMode } from "../bridge/nativeBrowser";
 import type { MenuStyle } from "../bridge/menu";
 import { supportsScreenshot } from "../bridge/screenshot";
 import { supportsVoice } from "../bridge/voice";
@@ -92,7 +91,7 @@ function getSettingsNav(agents: AgentHealthStatus[]) {
       description: "设置 AI 回复过程中回车键和组合键的默认发送行为。",
       icon: MessageSquare,
       keywords:
-        "对话 回复 回车 排队 队列 打断 引导 插话 发送 Enter Command 快捷键" + (chromiumMode ? " 浏览器 Chromium" : ""),
+        "对话 回复 回车 排队 队列 打断 引导 插话 发送 Enter Command 快捷键",
     },
     {
       id: "notifications",
@@ -435,7 +434,6 @@ export function SettingsContent({
                     />
                   </SettingRow>
                 </SettingsGroup>
-                {chromiumMode && <ChromiumSetting />}
                 <div className="flex flex-wrap items-center justify-between gap-3 px-1">
                   <p className="flex flex-wrap items-center gap-1.5 text-caption text-content-secondary">
                     主发送键 <Kbd>{formatKeys(binding("send", shortcutKeys))}</Kbd>
@@ -668,35 +666,3 @@ const runningSubmitModes = [
   ["queue", "加入队列"],
   ["interrupt", "引导打断"],
 ] as const;
-
-function ChromiumSetting() {
-  const [enabled, setEnabled] = useState(nextChromiumMode);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-  async function change(value: boolean) {
-    setSaving(true);
-    setError("");
-    try {
-      await setChromiumMode(value);
-      setEnabled(value);
-    } catch (reason) {
-      setError(String(reason));
-    } finally {
-      setSaving(false);
-    }
-  }
-  return (
-    <SettingsGroup>
-      <SettingRow
-        label="原生 Chromium（实验）"
-        htmlFor="native-chromium"
-        description={error || chromiumMode?.reason || (enabled !== chromiumMode?.active
-          ? "重新启动应用后生效。请先保存网页中未提交的内容。"
-          : "按对话保留预览，按项目隔离浏览数据。实验模式使用临时存储。关闭后重启可使用原有浏览器和录屏等工具。")}
-      >
-        <Switch id="native-chromium" checked={enabled} disabled={saving}
-          onChange={(event) => void change(event.target.checked)} />
-      </SettingRow>
-    </SettingsGroup>
-  );
-}

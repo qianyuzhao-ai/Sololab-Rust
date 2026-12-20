@@ -4,7 +4,9 @@ import { layoutNativeBrowser } from "../bridge/nativeBrowser";
 // CEF is an AppKit sibling of WKWebView. CSS clipping and z-index alone
 // cannot keep a native child behind workbench overlays.
 function visibleBounds(element: HTMLElement) {
-  if (document.hidden || element.closest('[inert], [hidden], [data-settings="true"]')) return;
+  // AppKit handles window occlusion and minimization. Removing the child on
+  // document.hidden also suspends page input for an active background Agent.
+  if (element.closest('[inert], [hidden], [data-settings="true"]')) return;
   const rect = element.getBoundingClientRect();
   if (rect.width < 2 || rect.height < 2 || rect.left < -1 || rect.top < -1 ||
       rect.right > innerWidth + 1 || rect.bottom > innerHeight + 1) return;
@@ -25,20 +27,27 @@ export function useNativeViewport(id?: string) {
     const host = ref.current;
     if (!id || !host) return;
     let frame = 0;
+    let fallback = 0;
     let previous = "";
     let movingUntil = 0;
     const measure = () => {
-      frame = 0;
+      if (frame) cancelAnimationFrame(frame);
+      if (fallback) window.clearTimeout(fallback);
+      frame = fallback = 0;
       const rect = visibleBounds(host);
-      const key = rect ? [rect.left, rect.top, rect.width, rect.height, innerHeight].join(",") : "hidden";
+      const dark = document.documentElement.classList.contains("dark");
+      const key = rect ? [rect.left, rect.top, rect.width, rect.height, innerHeight, dark].join(",") : "hidden";
       if (previous !== key) {
         previous = key;
-        void layoutNativeBrowser(id, rect).catch((error) => console.warn("更新网页位置失败", error));
+        void layoutNativeBrowser(id, rect, dark).catch((error) => console.warn("更新网页位置失败", error));
       }
       if (performance.now() < movingUntil) schedule();
     };
     function schedule() {
-      if (!frame) frame = requestAnimationFrame(measure);
+      if (frame || fallback) return;
+      // WKWebView suspends animation frames when covered.
+      if (document.hidden) fallback = window.setTimeout(measure, 100);
+      else frame = requestAnimationFrame(measure);
     }
     const transition = (event: Event) => {
       if (event.target instanceof Element && event.target.contains(host)) {
@@ -49,6 +58,7 @@ export function useNativeViewport(id?: string) {
     const resize = new ResizeObserver(schedule);
     resize.observe(host);
     const mutation = new MutationObserver(schedule);
+    mutation.observe(document.documentElement, { attributeFilter: ["class"] });
     mutation.observe(document.body, {
       childList: true, subtree: true, attributes: true,
       attributeFilter: ["inert", "hidden", "data-settings", "data-state", "data-fullscreen", "data-open", "data-inspector-animating", "data-sidebar-animating"],
@@ -60,6 +70,7 @@ export function useNativeViewport(id?: string) {
     measure();
     return () => {
       if (frame) cancelAnimationFrame(frame);
+      if (fallback) window.clearTimeout(fallback);
       resize.disconnect();
       mutation.disconnect();
       window.removeEventListener("resize", schedule);

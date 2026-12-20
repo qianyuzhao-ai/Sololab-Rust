@@ -1,39 +1,5 @@
 import { listen } from "@tauri-apps/api/event";
-import { Channel, invoke } from "@tauri-apps/api/core";
-
-export interface AgentBrowserEnvStatus {
-  installed: boolean;
-  binaryPath: string | null;
-  version: string | null;
-  installSource: "isolated" | "global" | null;
-  chromeReady: boolean;
-  ffmpegAvailable: boolean;
-  diagnosticMessage: string | null;
-}
-
-export interface BrowserTabInfo {
-  id: string;
-  label: string | null;
-  url: string;
-  title: string;
-  active: boolean;
-}
-
-export interface FrameMetadata {
-  deviceWidth: number;
-  deviceHeight: number;
-  pageScaleFactor: number;
-  offsetTop: number;
-  scrollOffsetX: number;
-  scrollOffsetY: number;
-  timestamp: number;
-}
-
-export interface ViewportSpec {
-  width: number;
-  height: number;
-  scale?: number;
-}
+import { invoke } from "@tauri-apps/api/core";
 
 export interface BrowserScreenshotPayload {
   data: string;
@@ -112,27 +78,13 @@ export interface BrowserDiffScreenshotResult {
   raw: string | null;
 }
 
-export interface BrowserAttachResult {
-  sessionName: string;
-  streamPort: number;
-  url: string;
-  title: string;
-  tabs: BrowserTabInfo[];
-  recording: BrowserRecordingState;
-  routes: BrowserNetworkRoute[];
-  harRecording: boolean;
-  hasDiffBaseline: boolean;
-}
-
 export interface BrowserCommandResult {
   element: BrowserElement | null;
   diagnostics: BrowserDiagnostics | null;
-  url: string | null;
-  title: string | null;
-  tabs: BrowserTabInfo[] | null;
   notice: string | null;
   snapshot: string | null;
   errors: string[] | null;
+  consoleLogs: Array<{ id: string; level: string; text: string; timestamp: number }> | null;
   screenshot: BrowserScreenshotPayload | null;
   recording: BrowserRecordingState | null;
   a11y: BrowserA11yReport | null;
@@ -145,76 +97,16 @@ export interface BrowserCommandResult {
   diffScreenshot: BrowserDiffScreenshotResult | null;
 }
 
-export type BrowserStreamEvent =
-  | { type: "frame"; seq: number; data: string; metadata: FrameMetadata }
-  | { type: "tabs"; tabs: BrowserTabInfo[] }
-  | { type: "url"; url: string; timestamp: number }
-  | {
-      type: "status";
-      connected: boolean;
-      screencasting: boolean;
-      viewportWidth: number;
-      viewportHeight: number;
-    }
-  | { type: "command"; id: string; action: string; params: unknown; timestamp: number }
-  | {
-      type: "result";
-      id: string;
-      action: string;
-      success: boolean;
-      durationMs: number;
-      timestamp: number;
-    }
-  | { type: "console"; level: string; text: string; timestamp: number }
-  | { type: "error"; message: string }
-  | { type: "disconnected"; reason: string };
-
-export type BrowserInput =
-  | {
-      type: "mouse";
-      eventType: "mousePressed" | "mouseReleased" | "mouseMoved" | "mouseWheel";
-      x: number;
-      y: number;
-      button?: "left" | "middle" | "right";
-      clickCount?: number;
-      deltaX?: number;
-      deltaY?: number;
-      modifiers?: number;
-    }
-  | {
-      type: "keyboard";
-      eventType: "keyDown" | "keyUp" | "char";
-      key?: string;
-      code?: string;
-      windowsVirtualKeyCode?: number;
-      text?: string;
-      modifiers?: number;
-    }
-  | { type: "ack"; seq: number }
-  | { type: "config"; maxFps?: number; pacing?: "ack" | "push" };
-
-export type BrowserPage = { tabId: string; url: string };
-
 export type BrowserCommand =
-  | { type: "navigate"; url: string }
-  | { type: "back" }
-  | { type: "forward" }
-  | { type: "reload" }
-  | { type: "setViewport"; width: number; height: number; scale?: number }
-  | { type: "listTabs" }
-  | { type: "newTab"; url?: string }
-  | { type: "switchTab"; target: string }
-  | { type: "closeTab"; target?: string }
-  | { type: "getInfo" }
+  | { type: "toolStatus" }
   | { type: "exportPdf" }
-  | { type: "closeSession" }
-  | { type: "snapshot"; interactive: boolean; compact: boolean; page?: BrowserPage }
+  | { type: "snapshot"; interactive: boolean; references?: boolean }
   | { type: "highlight"; selector: string }
   | { type: "getErrors"; clear: boolean }
   | { type: "clearConsole" }
-  | { type: "inspectElement"; point?: { x: number; y: number }; page: BrowserPage }
+  | { type: "inspectElement"; point?: { x: number; y: number } }
   | { type: "diagnostics"; source: "console" | "network"; errorsOnly: boolean; filter?: string }
-  | { type: "screenshot"; fullPage: boolean; page?: BrowserPage }
+  | { type: "screenshot"; fullPage: boolean }
   | { type: "recordStart" }
   | { type: "recordStop" }
   | { type: "auditA11y" }
@@ -235,14 +127,6 @@ export type BrowserCommand =
   | { type: "diffSnapshot" }
   | { type: "diffScreenshot"; threshold?: number };
 
-export function getBrowserEnvStatus(): Promise<AgentBrowserEnvStatus> {
-  return invoke<AgentBrowserEnvStatus>("browser_env_status");
-}
-
-export function installAgentBrowser(installChrome: boolean): Promise<AgentBrowserEnvStatus> {
-  return invoke<AgentBrowserEnvStatus>("browser_install", { installChrome });
-}
-
 export function resolveWorkspaceBrowserSession(
   workspaceId: string | null,
 ): Promise<string> {
@@ -257,47 +141,6 @@ export function setBrowserSecurityConfig(
   config: BrowserSecurityConfig,
 ): Promise<BrowserSecurityConfig> {
   return invoke<BrowserSecurityConfig>("browser_set_security", { config });
-}
-
-export async function hasWorkspaceBrowserPage(workspaceId: string | null, requested?: string) {
-  const sessionName = await resolveWorkspaceBrowserSession(workspaceId);
-  if (requested && requested !== sessionName) return false;
-  return invoke<boolean>("browser_has_active_page", { sessionName });
-}
-
-export function attachBrowserStream(
-  tabId: string,
-  sessionName: string,
-  initialUrl: string | null,
-  viewport: ViewportSpec | null,
-  onEvent: (event: BrowserStreamEvent) => void,
-  existingOnly = false,
-): Promise<BrowserAttachResult> {
-  const channel = new Channel<BrowserStreamEvent>();
-  channel.onmessage = onEvent;
-  return invoke<BrowserAttachResult>("browser_attach", {
-    tabId,
-    sessionName,
-    initialUrl,
-    existingOnly,
-    viewport,
-    onEvent: channel,
-  });
-}
-
-export function detachBrowserStream(tabId: string): Promise<void> {
-  return invoke<void>("browser_detach", { tabId });
-}
-
-export function sendBrowserInput(tabId: string, input: BrowserInput): Promise<void> {
-  return invoke<void>("browser_input", { tabId, input });
-}
-
-export function runBrowserCommand(
-  sessionName: string,
-  command: BrowserCommand,
-): Promise<BrowserCommandResult> {
-  return invoke<BrowserCommandResult>("browser_command", { sessionName, command });
 }
 
 export interface BrowserToolAction {
@@ -334,7 +177,7 @@ export interface BrowserElement {
 }
 
 export interface BrowserDiagnostics {
-  scope: string;
+  scope: "current tab";
   entries: Array<{ level: string; text: string } | Omit<BrowserNetworkRequest, "id">>;
 }
 

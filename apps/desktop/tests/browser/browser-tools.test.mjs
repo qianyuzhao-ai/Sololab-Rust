@@ -15,7 +15,7 @@ before(async () => {
 });
 after(() => server?.close());
 
-// Only the IPC boundary is simulated. Exercise the real pane, frame canvas,
+// Only the IPC boundary is simulated. Exercise the real pane, element picker,
 // composer, context menu, native dialog focus and theme styles together.
 function installBrowserHost() {
   const surface = document.createElement("canvas");
@@ -29,8 +29,10 @@ function installBrowserHost() {
   ctx.fillStyle = "white";
   ctx.fillText("Sign in", 40, 46);
   const data = surface.toDataURL("image/jpeg").split(",")[1];
-  const tabs = [{ id: "t1", active: true, title: "Demo", url: "http://localhost/login?token=hidden" }];
+  const tab = { id: "t1", title: "Demo", url: "http://localhost/login?token=hidden",
+    error: null, back: false, forward: false, loading: false, revision: 1, documentId: 1 };
   const state = { actions: [], owners: {}, pause: null };
+  let security = { allowedDomains: [], denyActions: [], contentBoundaries: false, maxOutput: null };
   const callbacks = new Map();
   const listeners = new Set();
   window.agentHandoff = () => {
@@ -41,10 +43,6 @@ function installBrowserHost() {
     state.pause = { sessionId: "s1", reason: "请完成登录" };
     state.actions = [action];
     for (const handler of listeners) callbacks.get(handler)?.({ payload: action });
-  };
-  window.changePage = () => {
-    tabs[0] = { ...tabs[0], url: "http://localhost/settings" };
-    window.emitBrowser({ type: "tabs", tabs: structuredClone(tabs) });
   };
   let next = 0;
   window.commands = [];
@@ -60,48 +58,48 @@ function installBrowserHost() {
           return args.handler;
         case "browser_resolve_session": return "test";
         case "browser_env_status":
-          window.startup.push("check");
-          return { installed: !window.missingBrowser, chromeReady: !window.missingBrowser };
         case "browser_install":
-          window.missingBrowser = false;
-          return { installed: true, chromeReady: true };
-        case "browser_get_security": return { allowedDomains: [], denyActions: [] };
-        case "browser_attach": {
-          window.startup.push("attach");
-          if (window.missingBrowser) throw Error("missing browser");
-          if (window.delayAttach) await new Promise(resolve => { window.finishAttach = resolve; });
-          const emit = args.onEvent.onmessage;
-          window.emitBrowser = emit;
-          emit({ type: "frame", seq: 1, data, metadata: { deviceWidth: 400, deviceHeight: 300 } });
-          return { sessionName: "test", tabs, recording: { active: false }, routes: [] };
-        }
+        case "browser_attach":
+          window.startup.push(cmd);
+          throw Error("Unexpected legacy browser call");
+        case "browser_get_security": return security;
+        case "browser_set_security": return security = args.config;
         case "browser_control":
           if (args.action === "pause") state.pause = { sessionId: null, reason: null };
           if (args.action === "resume") { state.pause = null; state.actions = []; }
           return structuredClone(state);
-        case "browser_input":
-          if (args.input.type === "mouse") window.commands.push(args.input);
-          return;
-        case "browser_command": {
-          const { command } = args;
-          window.commands.push(command);
+        case "native_browser": {
+          const op = args.operation;
+          if (op.type === "open") {
+            window.startup.push("open");
+            if (window.missingBrowser) throw Error("无法初始化 Chromium");
+            if (window.delayOpen) await new Promise(resolve => { window.finishOpen = resolve; });
+            return { ...tab, id: "t" + (op.inspectorId + 1), workspaceId: args.workspaceId,
+              isolated: op.isolated, inspectorId: op.inspectorId, sessionId: op.sessionId };
+          }
+          if (op.type !== "reference") { window.commands.push(op); return; }
+          const { command } = op;
+          window.commands.push({ ...command, target: op.id });
           if (command.type === "inspectElement" && window.holdInspection) {
             await new Promise(resolve => { window.completeInspection = resolve; });
           }
           if (command.type === "inspectElement") return { element: {
             tag: "button", html: "<button>Sign in</button>", selector: "#login",
-            url: command.page.url.split("?")[0], rect: { x: 20, y: 20, width: 100, height: 42 },
+            url: op.url.split("?")[0], rect: { x: 20, y: 20, width: 100, height: 42 },
             role: "button", label: "Sign in", sensitive: false,
             styles: { display: "inline-block", color: "rgb(255, 255, 255)", "background-color": "rgb(0, 0, 0)" },
             viewport: { width: 400, height: 300 },
           } };
-          if (command.type === "diagnostics") return { diagnostics: { entries: [
+          if (command.type === "diagnostics") return { diagnostics: { scope: "current tab", entries: [
             command.source === "network" ? { method: "GET", url: "http://localhost/api", status: 404 } :
               { level: "error", text: "test failure" },
           ] } };
+          if (command.type === "getErrors") return {
+            consoleLogs: [{ id: "c1", level: "error", text: "Demo message", timestamp: 0 }], errors: [],
+          };
           if (command.type === "snapshot") return { snapshot: "main\n  button Go [ref=e1]" };
           if (command.type === "screenshot") return { screenshot: { data, mimeType: "image/jpeg" } };
-          return { tabs };
+          return {};
         }
         case "notes_request": throw Error("no notebook");
         default: return null;
@@ -111,7 +109,7 @@ function installBrowserHost() {
 }
 
 for (const engine of [chromium, webkit]) {
-  test(engine.name() + " opens directly, accepts early addresses and diagnoses only failed starts", async t => {
+  test(engine.name() + " opens directly, accepts early addresses and retries failed Chromium starts", async t => {
     const browser = await engine.launch();
     t.after(() => browser.close());
     for (const missing of [false, true]) {
@@ -122,33 +120,82 @@ for (const engine of [chromium, webkit]) {
       await page.evaluate(installBrowserHost);
       await page.evaluate(flag => {
         window.missingBrowser = flag;
-        window.delayAttach = !flag;
+        window.delayOpen = !flag;
       }, missing);
       await page.getByRole("group", { name: "打开工具" }).getByRole("button", { name: "浏览器" }).click();
       if (missing) {
-        await page.getByRole("button", { name: "一键安装到隔离目录" }).click();
-        await page.waitForFunction(() => window.startup.length === 3);
-        assert.deepEqual(await page.evaluate(() => window.startup), ["attach", "check", "attach"]);
+        await page.getByText("无法初始化 Chromium", { exact: false }).waitFor();
+        await page.evaluate(() => { window.missingBrowser = false; });
+        await page.getByRole("button", { name: "重试" }).click();
+        await page.getByRole("button", { name: "关闭Demo" }).waitFor();
+        assert.deepEqual(await page.evaluate(() => window.startup), ["open", "open"]);
       } else {
-        await page.waitForFunction(() => window.finishAttach !== undefined);
+        await page.waitForFunction(() => window.finishOpen !== undefined);
         const address = page.getByLabel("浏览器地址栏");
         await address.fill("localhost:3000");
         await address.press("Enter");
         assert.equal(await page.evaluate(() => window.commands.some(c => c.type === "navigate")), false);
-        await page.evaluate(() => window.finishAttach());
+        await page.evaluate(() => window.finishOpen());
         await page.waitForFunction(() => window.commands.some(c => c.type === "navigate"));
         assert.deepEqual(await page.evaluate(() => window.commands.filter(c => c.type === "navigate").map(c => c.url)),
           ["http://localhost:3000/"]);
-        assert.deepEqual(await page.evaluate(() => window.startup), ["attach"]);
+        assert.deepEqual(await page.evaluate(() => window.startup), ["open"]);
         await page.getByRole("button", { name: "关闭Demo" }).click();
-        await page.evaluate(() => { window.delayAttach = false; });
+        await page.evaluate(() => { window.delayOpen = false; });
         await page.getByRole("button", { name: "打开右侧扩展工作台" }).click();
         await page.getByRole("group", { name: "打开工具" }).getByRole("button", { name: "浏览器" }).click();
         await page.getByRole("button", { name: "关闭Demo" }).waitFor();
-        assert.deepEqual(await page.evaluate(() => window.startup), ["attach", "attach"]);
+        assert.deepEqual(await page.evaluate(() => window.startup), ["open", "open"]);
       }
       await page.close();
     }
+  });
+
+  test(engine.name() + " applies browser settings, keeps the drawer scoped, and opens an isolated tab", async t => {
+    const browser = await engine.launch();
+    t.after(() => browser.close());
+    const page = await browser.newPage({ reducedMotion: "reduce", viewport: { width: 980, height: 680 } });
+    page.setDefaultTimeout(7000);
+    const button = name => page.getByRole("button", { name, exact: true });
+    await page.goto("http://127.0.0.1:" + server.httpServer.address().port);
+    await button("打开右侧扩展工作台").click();
+    await page.evaluate(installBrowserHost);
+    await page.getByRole("group", { name: "打开工具" }).getByRole("button", { name: "浏览器" }).click();
+    await button("关闭Demo").waitFor();
+    await button("展开调试抽屉").click();
+    await page.getByText("Demo message").waitFor();
+    await page.getByRole("tab", { name: "快照" }).click();
+    await page.getByText(/button Go/).waitFor();
+    assert.ok(await page.evaluate(() => window.commands.some(c => c.type === "snapshot" && c.references && c.target === "t1")));
+    await button("收起调试抽屉").click();
+    await button("浏览器设置").click();
+    await page.getByLabel("允许访问的域名").fill("localhost, *.example.org");
+    await button("元素检查与审计").click();
+    await button("下载与导出").click();
+    await button("网络诊断与拦截").click();
+    await button("保存设置").click();
+    await page.getByText("已更新浏览器安全设置").waitFor();
+    assert.ok(await button("选取网页元素").isDisabled());
+    assert.ok(await button("开始录屏").isDisabled());
+    await button("展开调试抽屉").click();
+    for (const name of ["网络", "诊断"]) {
+      await page.getByRole("tab", { name }).click();
+      await page.getByText("此工具已在浏览器安全设置中禁用。").waitFor();
+    }
+    assert.ok(!await page.evaluate(() => window.commands.some(c => c.type === "networkRequests")));
+    await button("收起调试抽屉").click();
+    await button("浏览器设置").click();
+    await page.waitForFunction(() => document.querySelector('[aria-label="允许访问的域名"]')?.value === "localhost, *.example.org");
+    assert.ok(await button("导出为 PDF").isDisabled());
+    await page.keyboard.press("Escape");
+    await page.getByLabel("允许访问的域名").waitFor({ state: "hidden" });
+    await button("浏览器设置").click();
+    await button("新建独立标签页").click();
+    await page.getByText("独立", { exact: true }).waitFor();
+    await page.locator('[data-native-viewport="t2"]').waitFor();
+    assert.equal(await button("接管浏览器").count(), 0);
+    assert.equal(await button("关闭Demo").count(), 2);
+    assert.deepEqual(await page.evaluate(() => window.startup), ["open", "open"]);
   });
 
   test(engine.name() + " browser takeover, point selection and explicit @ references", async t => {
@@ -187,7 +234,7 @@ for (const engine of [chromium, webkit]) {
     const commands = await page.evaluate(() => window.commands);
     assert.equal(commands.filter(c => c.type === "mouse" && c.eventType !== "mouseMoved").length, 0);
     const found = commands.find(c => c.type === "inspectElement");
-    assert.equal(found.page.tabId, "t1");
+    assert.equal(found.target, "t1");
     assert.ok(found.point.x > 0 && found.point.x < 1);
     const include = dialog.getByLabel("附带局部截图");
     assert.equal(await include.isChecked(), false);
@@ -198,6 +245,7 @@ for (const engine of [chromium, webkit]) {
     assert.equal(await files.locator("img").count(), 1);
     const editor = page.getByRole("textbox", { name: "输入消息" });
     await editor.click();
+    await page.evaluate(() => { window.commands = []; });
     await page.keyboard.insertText("@浏览器截图");
     await page.getByRole("option", { name: /浏览器截图/ }).waitFor();
     assert.equal(await page.evaluate(() => window.commands.some(c => c.type === "screenshot")), false);
@@ -214,17 +262,19 @@ for (const engine of [chromium, webkit]) {
       const content = await dialog.locator("pre").textContent();
       assert.ok(!content.includes("token=hidden"));
       if (label === "当前网页") assert.ok(content.includes("main\n  button Go"));
-      else assert.ok(content.includes("所有标签页"));
+      else assert.ok(content.includes("当前标签页"));
       await page.keyboard.press("Escape");
       await dialog.waitFor({ state: "hidden" });
     }
-    // A late response must not be copied into a draft after navigation.
+    // A late response must not be copied into another tab after close.
     await page.evaluate(() => { window.holdInspection = true; });
     await pick.click();
     await button("读取焦点元素").click();
     await page.waitForFunction(() => !!window.completeInspection);
-    await page.evaluate(() => window.changePage());
-    await page.waitForFunction(() => document.querySelector('[aria-label="浏览器地址栏"]')?.value.includes("/settings"));
+    await button("关闭Demo").click();
+    await button("打开右侧扩展工作台").click();
+    await page.getByRole("group", { name: "打开工具" }).getByRole("button", { name: "浏览器" }).click();
+    await button("关闭Demo").waitFor();
     await page.evaluate(() => { window.holdInspection = false; window.completeInspection(); });
     await page.waitForFunction(() => document.querySelector('[aria-label="选取网页元素"]:enabled'));
     assert.equal(await dialog.count(), 0);

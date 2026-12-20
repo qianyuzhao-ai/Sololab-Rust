@@ -41,6 +41,27 @@ async function exercise(task) {
   const project = task.includes("库存") ? "B" : "A";
   const note = project === "A" ? "优先处理加急单" : "核对入库清单";
   const url = process.env.FIXTURE_ORIGIN + "/" + project;
+  if (task.includes("开发工具")) {
+    await call("click", { selector: "#save" });
+    return "已提交测试请求。";
+  }
+  if (task.includes("检查限制")) {
+    await call("snapshot", {}, /禁止/);
+    await call("network", {}, /禁止/);
+    await call("wait", { selector: "#save" }, /禁止/);
+    await call("open", { url: url.replace("127.0.0.1", "localhost") }, /不允许访问/);
+    const { tabs } = await call("tabs", { action: "list" });
+    assert.equal(tabs.length, 1);
+    assert.equal(tabs[0].url, null);
+    assert.equal(tabs[0].title, null);
+    return "网页和网络读取限制已生效。";
+  }
+  if (task.includes("检查隔离")) {
+    const list = await call("tabs", { action: "list" });
+    assert.equal(list.tabs.length, 1);
+    assert.equal(list.tabs[0].tabId, original);
+    return "当前对话只能访问自己的共享页。";
+  }
   if (task.includes("人工接管")) {
     const { snapshot } = await call("handoff", { reason: "请检查当前订单备注" });
     assert.ok(snapshot.includes(note));
@@ -77,11 +98,12 @@ async function exercise(task) {
     return "已核对标签切换和关闭。";
   }
   const before = await call("tabs", { action: "list" });
-  assert.equal(before.tabs.length, project === "A" ? 1 : 0);
-  if (project === "B") await call("open", { url });
+  assert.equal(before.tabs.length, 1,
+    "Unexpected initial targets for " + project + ": " + JSON.stringify(before));
+  assert.equal(before.tabs[0].url, url);
   await call("wait", { selector: "#field" });
   const tabs = await call("tabs", { action: "list" });
-  assert.equal(tabs.tabs.length, 1);
+  assert.equal(tabs.tabs.length, 1, "Target vanished while waiting for field");
   assert.equal(tabs.tabs[0].url, url);
   original = tabs.boundTabId;
   assert.ok(original);
@@ -101,10 +123,10 @@ async function exercise(task) {
   assert.ok(requests.entries.some(r => r.url.endsWith("/missing") && r.status === 404), JSON.stringify(requests));
   assert.ok(!JSON.stringify([logs, requests]).includes("do-not-retain"));
   assert.ok((await call("screenshot")).startsWith("iVBORw0KGgo"));
-  await call("scroll", { direction: "down", pixels: 150 });
-  await pause(180);
-  assert.equal((await call("tabs", { action: "list" })).tabs[0].title, "已滚动");
-  await call("scroll", { direction: "up", pixels: 500 });
+  const down = await call("scroll", { direction: "down", pixels: 150 });
+  assert.ok(down.scrollY > 0, "Did not scroll the document");
+  const up = await call("scroll", { direction: "up", pixels: 500 });
+  assert.equal(up.scrollY, 0);
   return "已填写并保存“" + note + "”。你可以在右侧继续检查预览。";
 }
 for await (const line of createInterface({ input: process.stdin })) {

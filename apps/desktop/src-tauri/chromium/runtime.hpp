@@ -12,18 +12,13 @@
 
 extern "C" void chromium_stop();
 
-// Only called by the disposable test host.
-extern "C" void chromium_prepare() {
-    @autoreleasepool {
-        [NSUserDefaults.standardUserDefaults registerDefaults:@{@"ApplePersistenceIgnoreState": @YES}];
-    }
-}
-
 namespace {
 using Event = void (*)(int, const char *, const char *, size_t);
 using DevToolsReply = void (*)(int, int, bool, const char *, size_t);
 Event notify;
 DevToolsReply reply;
+using PermitRequest = bool (*)(const unsigned char *, size_t, int);
+PermitRequest permitRequest;
 void emit(int id, const char *event, const char *data = "") {
     if (notify) notify(id, event, data, strlen(data));
 }
@@ -106,6 +101,9 @@ struct Page : Lifetime {
     Handler<cef_display_handler_t> display{this};
     Handler<cef_load_handler_t> load{this};
     Handler<cef_request_handler_t> request{this};
+    Handler<cef_resource_request_handler_t> resource{this};
+    Handler<cef_download_handler_t> download{this};
+    Handler<cef_dialog_handler_t> dialog{this};
     Handler<cef_dev_tools_message_observer_t> tools{this};
     Page(int key, int workspace) : id(key), group(workspace) {}
 };
@@ -120,11 +118,26 @@ Lifetime permanent;
 Handler<cef_app_t> app{&permanent};
 Handler<cef_browser_process_handler_t> process{&permanent};
 NSTimer *pump;
-bool enableCdp;
 CefScopedLibraryLoader loader;
 bool running, closing, pumping;
 int drained;
 int selected = -1;
+cef_color_variant_t appearance = CEF_COLOR_VARIANT_SYSTEM;
+
+void applyAppearance(Page &page) {
+    if (page.browser && !page.removed) {
+        page.context->set_chrome_color_scheme(page.context, appearance, 0);
+        // macOS can keep Blink's media query on the system appearance even
+        // after a per-profile change. Set only the color preference, leaving
+        // the site's styles intact. Rust requests use strictly positive IDs.
+        const char *message = appearance == CEF_COLOR_VARIANT_DARK
+            ? R"({"id":0,"method":"Emulation.setEmulatedMedia","params":{"features":[{"name":"prefers-color-scheme","value":"dark"}]}})"
+            : R"({"id":0,"method":"Emulation.setEmulatedMedia","params":{"features":[{"name":"prefers-color-scheme","value":"light"}]}})";
+        auto host = page.browser->get_host(page.browser);
+        host->send_dev_tools_message(host, message, strlen(message));
+        release(host);
+    }
+}
 
 WKWebView *workbench(NSView *parent) {
     if ([parent isKindOfClass:WKWebView.class]) return (WKWebView *)parent;
@@ -184,15 +197,9 @@ void configure(cef_app_t *, const cef_string_t *processType, cef_command_line_t 
             cmd->append_switch(cmd, &key);
             cef_string_clear(&key);
         }
-        if (enableCdp) {
-            cef_string_t key{}, value{};
-            const char *flag = "remote-debugging-port";
-            cef_string_from_utf8(flag, strlen(flag), &key);
-            cef_string_from_utf8("0", 1, &value);
-            cmd->append_switch_with_value(cmd, &key, &value);
-            cef_string_clear(&value);
-            cef_string_clear(&key);
-        }
+#ifdef SOLOLAB_CHROMIUM_LAB
+        configureLab(cmd);
+#endif
     }
     cmd->base.release(&cmd->base);
 }
@@ -255,6 +262,16 @@ void discard(Page &page, bool created = true) {
     page.drop();
 }
 
+bool permitted(const cef_string_t *raw, int kind) {
+    if (!permitRequest) return true;
+    if (!raw) return permitRequest(nullptr, 0, kind);
+    cef_string_utf8_t utf8{};
+    cef_string_to_utf8(raw->str, raw->length, &utf8);
+    bool ok = permitRequest(reinterpret_cast<const unsigned char *>(utf8.str), utf8.length, kind);
+    cef_string_utf8_clear(&utf8);
+    return ok;
+}
+
 void setupClient(Page &page) {
     page.client.get_focus_handler = [](cef_client_t *c) { return owner(c).focus.retain(); };
     page.focus.on_set_focus = [](cef_focus_handler_t *self, cef_browser_t *browser, cef_focus_source_t source) -> int {
@@ -272,6 +289,7 @@ void setupClient(Page &page) {
             auto host = browser->get_host(browser);
             p.observer = host->add_dev_tools_message_observer(host, p.tools.retain());
             release(host);
+            if (appearance != CEF_COLOR_VARIANT_SYSTEM) applyAppearance(p);
             emit(p.id, "ready");
         }
     };
@@ -289,7 +307,7 @@ void setupClient(Page &page) {
         return 1; // No untracked popup windows or implicit shared targets.
     };
     page.client.get_request_handler = [](cef_client_t *c) { return owner(c).request.retain(); };
-    page.request.on_before_browse = [](cef_request_handler_t *, cef_browser_t *browser, cef_frame_t *frame,
+    page.request.on_before_browse = [](cef_request_handler_t *self, cef_browser_t *browser, cef_frame_t *frame,
                                         cef_request_t *request, int, int) -> int {
         bool allow = true;
         if (frame->is_main(frame)) {
@@ -300,12 +318,72 @@ void setupClient(Page &page) {
             allow = [url isEqualToString:@"about:blank"] ||
                 (([parts.scheme isEqualToString:@"http"] || [parts.scheme isEqualToString:@"https"]) &&
                  parts.host.length && !parts.user && !parts.password);
+            allow = allow && permitted(raw, 1);
+            if (!allow && notify) {
+                emit(owner(self).id, "error", "浏览器安全设置已阻止此导航");
+            }
             if (raw) cef_string_userfree_free(raw);
         }
         release(browser);
         release(frame);
         release(request);
         return !allow;
+    };
+    page.request.get_resource_request_handler = [](cef_request_handler_t *self, cef_browser_t *browser,
+        cef_frame_t *frame, cef_request_t *request, int, int, const cef_string_t *, int *) {
+        release(browser);
+        release(frame);
+        release(request);
+        return owner(self).resource.retain();
+    };
+    page.resource.on_before_resource_load = [](cef_resource_request_handler_t *, cef_browser_t *browser,
+        cef_frame_t *frame, cef_request_t *request, cef_callback_t *callback) {
+        auto url = request->get_url(request);
+        bool ok = permitted(url, 0);
+        if (url) cef_string_userfree_free(url);
+        release(browser);
+        release(frame);
+        release(request);
+        release(callback);
+        return ok ? RV_CONTINUE : RV_CANCEL;
+    };
+    page.resource.on_resource_redirect = [](cef_resource_request_handler_t *, cef_browser_t *browser,
+        cef_frame_t *frame, cef_request_t *request, cef_response_t *response, cef_string_t *url) {
+        if (!permitted(url, 0)) {
+            cef_string_clear(url);
+            cef_string_from_utf8("about:blank", 11, url);
+        }
+        release(browser);
+        release(frame);
+        release(request);
+        release(response);
+    };
+    page.client.get_download_handler = [](cef_client_t *c) { return owner(c).download.retain(); };
+    page.download.can_download = [](cef_download_handler_t *, cef_browser_t *browser,
+        const cef_string_t *url, const cef_string_t *) -> int {
+        release(browser);
+        return permitted(url, 2);
+    };
+    page.download.on_before_download = [](cef_download_handler_t *, cef_browser_t *browser,
+        cef_download_item_t *item, const cef_string_t *, cef_before_download_callback_t *callback) -> int {
+        auto url = item->get_url(item);
+        bool ok = permitted(url, 2);
+        if (url) cef_string_userfree_free(url);
+        if (ok) callback->cont(callback, nullptr, 1);
+        release(browser);
+        release(item);
+        release(callback);
+        return ok;
+    };
+    page.client.get_dialog_handler = [](cef_client_t *c) { return owner(c).dialog.retain(); };
+    page.dialog.on_file_dialog = [](cef_dialog_handler_t *, cef_browser_t *browser, cef_file_dialog_mode_t mode,
+        const cef_string_t *, const cef_string_t *, cef_string_list_t, cef_string_list_t, cef_string_list_t,
+        cef_file_dialog_callback_t *callback) -> int {
+        bool deny = mode != FILE_DIALOG_SAVE && !permitted(nullptr, 3);
+        if (deny) callback->cancel(callback);
+        release(browser);
+        release(callback);
+        return deny;
     };
     page.client.get_display_handler = [](cef_client_t *c) { return owner(c).display.retain(); };
     page.display.on_address_change = [](cef_display_handler_t *self, cef_browser_t *browser, cef_frame_t *frame,
@@ -340,10 +418,15 @@ void setupClient(Page &page) {
     };
     page.tools.on_dev_tools_event = [](cef_dev_tools_message_observer_t *self, cef_browser_t *browser,
                                       const cef_string_t *method, const void *data, size_t size) {
-        if (method && data && size <= 256 * 1024) {
+        if (method && data) {
             cef_string_utf8_t name{};
             cef_string_to_utf8(method->str, method->length, &name);
-            if (name.str) notify(owner(self).id, name.str, static_cast<const char *>(data), size);
+            if (name.str && size <= 256 * 1024) {
+                notify(owner(self).id, name.str, static_cast<const char *>(data), size);
+            } else if (name.str && !strcmp(name.str, "Fetch.requestPaused")) {
+                // A skipped Fetch event would leave a live request paused.
+                notify(owner(self).id, name.str, "", 0);
+            }
             cef_string_utf8_clear(&name);
         }
         release(browser);
@@ -351,21 +434,28 @@ void setupClient(Page &page) {
 }
 } // namespace
 
-extern "C" bool chromium_start(void *native, const char *root, Event callback, bool debugging,
-                               DevToolsReply response = nullptr) {
+extern "C" bool chromium_start(void *native, const char *root, Event callback,
+                               DevToolsReply response = nullptr,
+                               PermitRequest permit = nullptr) {
     // Initializing CEF or installing the AppKit overrides twice is unsupported.
     static bool attempted;
     if (attempted) return false;
     attempted = true;
     notify = callback;
     reply = response;
-    enableCdp = debugging;
+    permitRequest = permit;
     window = (__bridge NSWindow *)native;
     if (!loader.LoadInMain() || !cef_api_hash(CEF_API_VERSION, 0)) return false;
     if (!prepareApplication() || !prepareWindow()) return false;
     cef_main_args_t args{*_NSGetArgc(), *_NSGetArgv()};
     cef_settings_t settings{};
     settings.size = sizeof(settings);
+    if (notify) {
+        NSString *bundle = NSBundle.mainBundle.bundlePath;
+        NSString *helper = [bundle stringByAppendingPathComponent:@"Contents/Frameworks/Sololab Helper.app/Contents/MacOS/Sololab Helper"];
+        const char *path = helper.fileSystemRepresentation;
+        cef_string_from_utf8(path, strlen(path), &settings.browser_subprocess_path);
+    }
     // The embedding process owns its signal handlers. In particular Tokio
     // uses SIGCHLD to reap its ACP, terminal and MCP children on macOS.
     settings.disable_signal_handlers = 1;
@@ -390,6 +480,7 @@ extern "C" bool chromium_start(void *native, const char *root, Event callback, b
         installed.sa_handler != previous.sa_handler) {
         sigaction(SIGCHLD, &previous, nullptr);
     }
+    cef_string_clear(&settings.browser_subprocess_path);
     cef_string_clear(&settings.root_cache_path);
     cef_string_clear(&settings.log_file);
     if (!running) return false;
@@ -471,7 +562,7 @@ extern "C" bool chromium_command(int id, const char *action, const char *data) {
     return true;
 }
 
-extern "C" void chromium_layout(int id, double x, double bottom, double width, double height) {
+extern "C" void chromium_layout(int id, double x, double bottom, double width, double height, bool dark = false) {
     if (!running || closing) return;
     auto it = pages.find(id);
     if (it == pages.end() || it->second->removed) return;
@@ -483,6 +574,12 @@ extern "C" void chromium_layout(int id, double x, double bottom, double width, d
             [it->second->container removeFromSuperview];
         }
         return;
+    }
+    // Give adaptive websites the same preferred appearance as the workbench.
+    auto variant = dark ? CEF_COLOR_VARIANT_DARK : CEF_COLOR_VARIANT_LIGHT;
+    if (notify && appearance != variant) {
+        appearance = variant;
+        for (auto [key, page] : pages) applyAppearance(*page);
     }
     NSView *parent = window.contentView;
     // WKWebView can be inset by the native titlebar. Both share the bottom edge.

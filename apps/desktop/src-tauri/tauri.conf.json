@@ -40,7 +40,16 @@
       "icons/DockDark.icns": "DockDark.icns"
     },
     "macOS": {
-      "minimumSystemVersion": "12.0",
+      "minimumSystemVersion": "13.0",
+      "frameworks": ["../../../target/chromium/desktop/Sololab.app/Contents/Frameworks/Chromium Embedded Framework.framework"],
+      "files": {
+        "Resources/CEF": "../../../target/chromium/desktop/Sololab.app/Contents/Resources/CEF",
+        "Frameworks/Sololab Helper.app": "../../../target/chromium/desktop/Sololab.app/Contents/Frameworks/Sololab Helper.app",
+        "Frameworks/Sololab Helper (Renderer).app": "../../../target/chromium/desktop/Sololab.app/Contents/Frameworks/Sololab Helper (Renderer).app",
+        "Frameworks/Sololab Helper (GPU).app": "../../../target/chromium/desktop/Sololab.app/Contents/Frameworks/Sololab Helper (GPU).app",
+        "Frameworks/Sololab Helper (Alerts).app": "../../../target/chromium/desktop/Sololab.app/Contents/Frameworks/Sololab Helper (Alerts).app",
+        "Frameworks/Sololab Helper (Plugin).app": "../../../target/chromium/desktop/Sololab.app/Contents/Frameworks/Sololab Helper (Plugin).app"
+      },
       "entitlements": "Entitlements.plist"
     },
     "icon": [

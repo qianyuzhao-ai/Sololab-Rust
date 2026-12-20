@@ -1,782 +1,281 @@
-import { readSearchEngine, saveSearchEngine, searchEngines, type SearchEngine } from "../bridge/browserAddress";
-import { verificationPage } from "./browserSync";
-import { matchesKey } from "@sololab/ui";
 import { useEffect, useRef, useState } from "react";
 import {
-  ArrowLeftIcon,
-  ArrowRightIcon,
-  BotIcon,
-  CameraIcon,
-  HandIcon,
-  ScanSearchIcon,
-  CopyIcon,
-  DownloadIcon,
-  FileDownIcon,
-  GlobeIcon,
-  LayersIcon,
-  Loader2Icon,
-  MoreHorizontalIcon,
-  PanelBottomCloseIcon,
-  PanelBottomOpenIcon,
-  PowerOffIcon,
-  RefreshCwIcon,
-  ScanTextIcon,
-  ShieldIcon,
-  SquareIcon,
-  VideoIcon,
-  WifiOffIcon,
-  XIcon,
+  ArrowLeft, ArrowRight, Bot, Camera, Globe, Hand, LockKeyhole, RefreshCw,
+  ScanSearch, ScanText, Settings2, Square, TerminalSquare, Video, X,
 } from "lucide-react";
-import { Button, Chip, cn, Input, NativeSelect, Switch, Textarea } from "@sololab/ui";
+import { Button, cn, Input, matchesKey, NativeSelect } from "@sololab/ui";
 import { isTauriRuntime } from "../bridge/tauriBridge";
-import { BrowserDevDrawer, type DevDrawerTab } from "./BrowserDevDrawer";
-import { useBrowserAutomation } from "./useBrowserAutomation";
-import { useBrowserReferences } from "./BrowserReferences";
-import { useBrowser, type BrowserProps } from "./useBrowser";
-
-import { chromiumMode } from "../bridge/nativeBrowser";
+import { getBrowserSecurityConfig, resolveWorkspaceBrowserSession } from "../bridge/browser";
+import { browserAddress, readSearchEngine, saveSearchEngine, searchEngines, type SearchEngine } from "../bridge/browserAddress";
+import { nativeCommand, nativeReference, onNativeShortcut, openNativeBrowser } from "../bridge/nativeBrowser";
 import { BrowserHandoff, Tool } from "./BrowserControls";
-import { NativeBrowserPane } from "./NativeBrowserPane";
+import { BrowserDevDrawer } from "./BrowserDevDrawer";
+import { BrowserSettings } from "./BrowserSettings";
+import { useBrowserTools } from "./useBrowserTools";
+import { useBrowserReferences } from "./BrowserReferences";
+import type { BrowserProps } from "./browserTypes";
+import { useBrowserAutomation } from "./useBrowserAutomation";
+import { useNativeViewport } from "./useNativeViewport";
 
 export function BrowserPane(props: BrowserProps) {
-  const [privateSession, setPrivateSession] = useState<string | null>(null);
-  if (chromiumMode?.active) {
-    return props.active && props.activeTab
-      ? <NativeBrowserPane key={props.activeTab.id} {...props} tab={props.activeTab} />
-      : null;
-  }
-  return (
-    <BrowserSession
-      key={privateSession ?? "shared"}
-      {...props}
-      privateSession={privateSession}
-      onChangeSession={setPrivateSession}
-    />
-  );
-}
-
-function BrowserSession(props: BrowserProps & {
-  privateSession: string | null;
-  onChangeSession: (session: string | null) => void;
-}) {
-  const [engine, setEngine] = useState(readSearchEngine);
-  const [menu, setMenu] = useState(false);
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const [drawerTab, setDrawerTab] = useState<DevDrawerTab>("activity");
-  const [secDomains, setSecDomains] = useState("");
-  const [secBoundaries, setSecBoundaries] = useState(false);
-  const [secMaxOutput, setSecMaxOutput] = useState("");
-  const [secDenyActions, setSecDenyActions] = useState<string[]>([]);
-  const address = useRef<HTMLInputElement>(null);
-  const browser = useBrowser(props, menu, props.privateSession);
-
-  useEffect(() => {
-    setSecDomains(browser.security.allowedDomains.join(", "));
-    setSecBoundaries(browser.security.contentBoundaries);
-    setSecMaxOutput(browser.security.maxOutput ? String(browser.security.maxOutput) : "");
-    setSecDenyActions(browser.security.denyActions);
-  }, [browser.security]);
-  const { url, connected, connecting, env, envLoading, envReady } = browser;
-  const automation = useBrowserAutomation(props, props.privateSession ? "" : browser.sessionName, connected, browser.setNotice);
-  const refs = useBrowserReferences(props, browser, props.active && !menu && !browser.error);
-  const activeAction = automation.action ?? browser.activeAgentAction;
-  const displayUrl = browser.navigationError?.url ?? (url === "about:blank" ? "" : url);
-  const ready = !!displayUrl && connected && !browser.error;
-  const issueCount =
-    browser.pageErrors.length +
-    browser.consoleLogs.filter((l) => l.level === "error" || l.level === "warning").length;
-
-  useEffect(() => {
-    if (!props.active) return;
-    if (envReady && !displayUrl) address.current?.focus();
-    const shortcut = (event: KeyboardEvent) => {
-      if (event.isComposing || event.defaultPrevented || document.querySelector('[role="dialog"]')) return;
-      if (matchesKey("address", event)) {
-        event.preventDefault();
-        address.current?.focus();
-        address.current?.select();
-      } else if (
-        (event.metaKey || event.ctrlKey) &&
-        !event.shiftKey &&
-        !event.altKey &&
-        event.key.toLowerCase() === "t"
-      ) {
-        event.preventDefault();
-        props.onNewBrowserTab();
-      }
-    };
-    window.addEventListener("keydown", shortcut, true);
-    return () => window.removeEventListener("keydown", shortcut, true);
-  }, [props.active, props.onNewBrowserTab, envReady, displayUrl]);
-
-  function visit(value: string) {
-    setMenu(false);
-    void browser.navigate(value);
-    address.current?.blur();
-  }
-
   if (!isTauriRuntime()) {
     return <p className="p-4 text-caption text-content-secondary">请在 SoloLab 桌面端打开内置浏览器。</p>;
   }
+  return <ChromiumPane {...props} />;
+}
 
-  const sessionScopeLabel = props.privateSession
-    ? "独立隔离会话"
-    : props.workspaceName
-      ? `工作区共享 · ${props.workspaceName}`
-      : "工作区共享 · 默认";
+function ChromiumPane(props: BrowserProps) {
+  const { tab, workspaceId, onNewBrowserTab } = props;
+  const { nativePage: page, browserSessionId, browserUrl, id } = tab;
+  const [settings, setSettings] = useState(false);
+  const [denyActions, setDenyActions] = useState<string[]>([]);
+  const [interactive, setInteractive] = useState(false);
+  const [sessionName, setSessionName] = useState("");
+  const [notice, setNotice] = useState("");
+  const [failure, setFailure] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const [retryUrl, setRetryUrl] = useState<string>();
+  const [engine, setEngine] = useState(readSearchEngine);
+  const [pendingVisit, setPendingVisit] = useState<string>();
+  const [draft, setDraft] = useState<string | null>(null);
+  const address = useRef<HTMLInputElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const automation = useBrowserAutomation(props, sessionName, !!page, setNotice);
+  const url = page?.url === "about:blank" ? "" : page?.url ?? browserUrl ?? "";
+  const error = failure || page?.error;
+  const ready = !!page && !!url && !page.loading && !error;
+  const refs = useBrowserReferences(props, {
+    tabId: page?.id, url, canvas, documentId: page?.documentId, setNotice,
+    ready, security: { denyActions }, snapshotInteractive: interactive,
+    runReference: (command) => nativeReference(page!, command),
+    async preparePick() {
+      // A still frame is needed only while choosing an element. The live page
+      // receives ordinary mouse, touchpad, IME and keyboard input directly.
+      const { screenshot } = await nativeReference(page!, { type: "screenshot", fullPage: false });
+      if (!screenshot) throw Error("未能截取页面");
+      const image = new Image();
+      image.src = `data:${screenshot.mimeType};base64,${screenshot.data}`;
+      await image.decode();
+      const target = canvas.current;
+      if (!target) return;
+      target.width = image.width;
+      target.height = image.height;
+      target.getContext("2d")?.drawImage(image, 0, 0);
+    },
+  }, !error && !settings);
+  const tools = useBrowserTools(page, ready, refs, automation, interactive, setInteractive,
+    props.onInsertIntoChat, setNotice);
+  const viewport = useNativeViewport(!url || error || settings || refs.pickingReady || refs.dialog ? undefined : page?.id);
 
-  const statusTooltip = activeAction
-    ? `Agent 正在执行 ${activeAction}（点击查看操作流）`
-    : `${sessionScopeLabel}${browser.sessionName ? `\nAGENT_BROWSER_SESSION=${browser.sessionName}（点击复制）` : ""}`;
+  useEffect(() => {
+    let active = true;
+    void getBrowserSecurityConfig().then(config => {
+      if (active) setDenyActions(config.denyActions);
+    }).catch(reason => { if (active) setNotice(String(reason)); });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!refs.picking && canvas.current) canvas.current.width = canvas.current.height = 0;
+  }, [refs.picking]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void resolveWorkspaceBrowserSession(workspaceId).then((name) => {
+      if (!cancelled) setSessionName(name);
+    }).catch((reason) => { if (!cancelled) setNotice(String(reason)); });
+    return () => { cancelled = true; };
+  }, [workspaceId]);
+
+  useEffect(() => {
+    if (page) return;
+    let cancelled = false;
+    setFailure("");
+    void (async () => {
+      let initialUrl = null;
+      try { initialUrl = retryUrl ?? (browserUrl ? browserAddress(browserUrl) : null); }
+      catch (reason) { setNotice(String(reason)); }
+      await openNativeBrowser(workspaceId, id, browserSessionId ?? null, initialUrl, tab.browserIsolated);
+    })().catch((reason) => { if (!cancelled) setFailure(String(reason)); });
+    return () => { cancelled = true; };
+  }, [page, workspaceId, id, browserSessionId, browserUrl, tab.browserIsolated, attempt, retryUrl]);
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(""), 4500);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
+  function command(type: "back" | "forward" | "reload" | "stop") {
+    if (page) void nativeCommand(workspaceId, { type, id: page.id }).catch((reason) => setNotice(String(reason)));
+  }
+
+  const pageId = page?.id;
+  useEffect(() => {
+    if (!pageId || !pendingVisit) return;
+    setPendingVisit(undefined);
+    void nativeCommand(workspaceId, { type: "navigate", id: pageId, url: pendingVisit })
+      .catch((reason) => setNotice(String(reason)));
+  }, [pageId, workspaceId, pendingVisit]);
+
+  function visit() {
+    try {
+      setSettings(false);
+      const target = browserAddress(address.current?.value ?? "", engine);
+      address.current?.blur();
+      if (props.newTabOnVisit) {
+        // A new chat can leave the previous chat's preview visible. Its first
+        // manual visit must not replace that running document.
+        onNewBrowserTab(target);
+      } else if (!page && failure) {
+        setRetryUrl(target);
+        setPendingVisit(undefined);
+        setAttempt(n => n + 1);
+      } else {
+        setPendingVisit(target);
+      }
+    } catch (reason) {
+      setNotice(String(reason));
+    }
+  }
+
+  useEffect(() => {
+    if (!browserUrl && !page) address.current?.focus();
+  }, []);
+  useEffect(() => {
+    const focus = () => {
+      address.current?.focus();
+      address.current?.select();
+    };
+    const shortcut = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || document.querySelector('[role="dialog"]') ||
+          address.current?.closest('[inert], [data-settings="true"]')) return;
+      if (event.key === "Escape" && settings) {
+        event.preventDefault();
+        setSettings(false);
+      } else if (matchesKey("address", event)) {
+        setSettings(false);
+        event.preventDefault();
+        focus();
+      } else if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey &&
+          event.key.toLowerCase() === "t") {
+        event.preventDefault();
+        onNewBrowserTab();
+      }
+    };
+    window.addEventListener("keydown", shortcut, true);
+    const off = onNativeShortcut(({ id: target, key }) => {
+      if (target !== pageId) return;
+      if (key === "l") focus();
+      else if (key === "t") onNewBrowserTab();
+      else if (key === "w") {
+        void nativeCommand(workspaceId, { type: "close", id: target })
+          .catch((reason) => setNotice(String(reason)));
+      } else if (key === "r") command("reload");
+      else if (key === "[") command("back");
+      else if (key === "]") command("forward");
+    });
+    return () => { off(); window.removeEventListener("keydown", shortcut, true); };
+  }, [pageId, id, workspaceId, onNewBrowserTab, settings]);
 
   return (
     <div className="@container/browser flex min-h-0 flex-1 flex-col text-caption">
-      {/* Unified navigation, address bar, status globe & quick tools */}
-      <form
-        className={cn(
-          "flex shrink-0 items-center gap-0.5 border-b border-line-subtle px-2 py-2",
-          envReady && "@max-md/browser:flex-wrap @max-md/browser:gap-y-1",
-        )}
-        onSubmit={(event) => {
-          event.preventDefault();
-          visit(address.current?.value ?? "");
-        }}
-      >
-        <Tool
-          icon={ArrowLeftIcon}
-          label="后退"
-          disabled={!connected}
-          onClick={() => {
-            setMenu(false);
-            void browser.exec({ type: "back" });
-          }}
-        />
-        <Tool
-          icon={ArrowRightIcon}
-          label="前进"
-          disabled={!connected}
-          onClick={() => {
-            setMenu(false);
-            void browser.exec({ type: "forward" });
-          }}
-        />
-        <Tool
-          icon={RefreshCwIcon}
-          label={browser.error || !connected ? "重新连接" : "刷新"}
-          disabled={!envReady || connecting}
-          onClick={() => {
-            setMenu(false);
-            if (browser.error || !connected) browser.reconnect();
-            else if (browser.navigationError) visit(browser.navigationError.url);
-            else void browser.exec({ type: "reload" });
-          }}
-        />
-
-        <div
-          className={cn(
-            "mx-1 flex h-7 min-w-0 flex-1 items-center gap-1.5 rounded-card border border-line-subtle bg-surface-panel px-1.5 focus-within:border-focus",
-            envReady && "@max-md/browser:order-first @max-md/browser:mx-0 @max-md/browser:w-full @max-md/browser:flex-none",
-          )}
-        >
-          <Button
-            size="icon-xs"
-            variant="ghost"
-            type="button"
-            title={statusTooltip}
-            aria-label={activeAction ? `Agent 正在执行 ${activeAction}` : sessionScopeLabel}
-            onClick={async () => {
-              if (activeAction) {
-                setMenu(false);
-                setDrawerTab("activity");
-                setDrawerOpen(true);
-                return;
-              }
-              if (!browser.sessionName) return;
-              try {
-                await navigator.clipboard.writeText(browser.sessionName);
-                browser.setNotice(`已复制会话名：${browser.sessionName}`);
-              } catch {
-                browser.setNotice(browser.sessionName);
-              }
-            }}
-          >
-            {activeAction ? (
-              <BotIcon className="size-3.5 animate-pulse text-status-progress" strokeWidth={1.9} />
-            ) : (
-              <>
-                <GlobeIcon
-                  className={cn(
-                    "size-3.5",
-                    (browser.loading || connecting) && !browser.error && "animate-pulse",
-                  )}
-                  strokeWidth={1.8}
-                />
-                {envReady && (
-                  <span
-                    className={cn(
-                      "absolute right-0 bottom-0 size-1.5 rounded-pill ring-1 ring-surface-panel",
-                      connected
-                        ? "bg-status-success"
-                        : connecting
-                          ? "animate-pulse bg-status-warning"
-                          : "bg-content-tertiary",
-                    )}
-                  />
-                )}
-              </>
-            )}
-          </Button>
-          <Input
-            variant="embedded"
-            ref={address}
-            aria-label="浏览器地址栏"
-            className="flex-1"
-            placeholder={`在 ${engine} 中搜索或输入网址`}
-            spellCheck={false}
-            autoComplete="off"
-            autoCapitalize="off"
-            disabled={!envReady}
-            value={browser.draft ?? displayUrl}
-            onFocus={(event) => event.target.select()}
-            onBlur={() => browser.setDraft(null)}
-            onChange={(event) => browser.setDraft(event.target.value)}
+      <form className="flex shrink-0 items-center gap-0.5 border-b border-line-subtle px-2 py-2 @max-lg/browser:flex-wrap @max-lg/browser:gap-y-1"
+        onSubmit={(event) => { event.preventDefault(); visit(); }}>
+        <Tool label="后退" icon={ArrowLeft} disabled={!page?.back} onClick={() => command("back")} />
+        <Tool label="前进" icon={ArrowRight} disabled={!page?.forward} onClick={() => command("forward")} />
+        <Tool label={page?.loading ? "停止加载" : "刷新"} icon={page?.loading ? X : RefreshCw}
+          disabled={!page || !url} onClick={() => command(page?.loading ? "stop" : "reload")} />
+        <div className="mx-1 flex h-7 min-w-0 flex-1 items-center gap-1.5 rounded-card border border-line-subtle bg-surface-panel px-2 focus-within:border-focus @max-lg/browser:order-first @max-lg/browser:mx-0 @max-lg/browser:w-full @max-lg/browser:flex-none">
+          <label className="relative grid size-5 place-items-center rounded-control text-content-secondary has-focus-visible:outline-2 has-focus-visible:outline-focus"
+            title={automation.action || `Chromium · ${props.workspaceName ?? "默认"} · 选择搜索引擎`}>
+            {tab.browserIsolated ? <LockKeyhole className="size-3.5" /> : automation.action ? <Bot className="size-3.5 text-status-progress" /> : <Globe className="size-3.5" />}
+            <NativeSelect variant="overlay" aria-label="选择搜索引擎" value={engine}
+              onChange={(event) => {
+                const next = event.target.value as SearchEngine;
+                setEngine(next);
+                try { saveSearchEngine(next); }
+                catch { setNotice("无法保存搜索引擎设置"); }
+              }}>
+              {Object.keys(searchEngines).map((name) => <option key={name}>{name}</option>)}
+            </NativeSelect>
+          </label>
+          <Input ref={address} variant="embedded" aria-label="浏览器地址栏" className="flex-1"
+            value={draft ?? pendingVisit ?? url} placeholder={`在 ${engine} 中搜索或输入网址`}
+            spellCheck={false} autoComplete="off" autoCapitalize="off"
+            onChange={(event) => setDraft(event.target.value)} onFocus={(event) => event.target.select()}
+            onBlur={() => setDraft(null)}
             onKeyDown={(event) => {
               if (event.nativeEvent.isComposing) return;
               if (matchesKey("visit", event)) {
                 event.preventDefault();
-                visit(event.currentTarget.value);
+                visit();
               } else if (matchesKey("revert", event)) {
                 event.preventDefault();
-                browser.setDraft(null);
                 event.currentTarget.blur();
               } else if (event.key === "Enter") event.preventDefault();
-            }}
-          />
+            }} />
         </div>
-
-        {envReady && (
-          <div className="flex shrink-0 flex-wrap items-center gap-0.5 @max-md/browser:ml-auto">
-            {!props.privateSession && (
-              <Tool icon={HandIcon} label={automation.pause ? "交还浏览器控制权" : "接管浏览器"}
-                selected={!!automation.pause} disabled={!automation.state || automation.pending}
-                onClick={() => void automation.control(automation.pause ? "resume" : "pause")} />
-            )}
-            <Tool icon={ScanSearchIcon} label="选取网页元素" selected={refs.picking}
-              disabled={!refs.canPick || !!refs.busy} onClick={() => void refs.capture("element")} />
-            <Button
-              size="icon-xs"
-              variant="ghost"
-              type="button"
-              aria-label="截图插入对话"
-              title="截图插入对话（按住 Shift 截取整页）"
-              disabled={!refs.enabled || !!refs.busy}
-              onClick={(event) => void refs.capture("screenshot", { fullPage: event.shiftKey })}
-            >
-              {refs.busy === "screenshot" ? (
-                <Loader2Icon className="size-3.5 animate-spin" />
-              ) : (
-                <CameraIcon className="size-3.5" strokeWidth={1.8} />
-              )}
-            </Button>
-
-            <Button
-              size="icon-xs"
-              variant="ghost"
-              type="button"
-              aria-label="页面快照插入对话"
-              title="抓取页面快照 (@ref) 插入对话"
-              disabled={!refs.enabled || browser.snapshotLoading || !!refs.busy}
-              onClick={() => void refs.capture("snapshot")}
-            >
-              <ScanTextIcon className="size-3.5" strokeWidth={1.8} />
-            </Button>
-
-            <Button
-              size="icon-xs"
-              variant={browser.recording.active ? "destructive" : "ghost"}
-              aria-pressed={browser.recording.active}
-              type="button"
-              aria-label={browser.recording.active ? "停止录屏" : "开始录屏"}
-              title={
-                browser.recording.active
-                  ? "停止录屏并保存"
-                  : env?.ffmpegAvailable === false
-                    ? "开始录屏（需先安装 ffmpeg）"
-                    : "开始录制浏览器视频 (.webm)"
-              }
-              disabled={!connected || browser.recordingBusy}
-              onClick={() => void browser.toggleRecording()}
-            >
-              {browser.recording.active ? (
-                <SquareIcon className="size-3 fill-current" />
-              ) : (
-                <VideoIcon className="size-3.5" strokeWidth={1.8} />
-              )}
-            </Button>
-
-            <Button
-              size="icon-xs"
-              variant="ghost"
-              aria-pressed={drawerOpen}
-              type="button"
-              aria-label={drawerOpen ? "收起调试抽屉" : "展开调试抽屉"}
-              title={drawerOpen ? "收起调试抽屉" : "展开操作流 / 控制台 / 快照 / 网络 / 对比 / 诊断"}
-              disabled={!connected}
-              onClick={() => {
-                setMenu(false);
-                setDrawerOpen((v) => !v);
-              }}
-            >
-              {drawerOpen ? (
-                <PanelBottomCloseIcon className="size-3.5" strokeWidth={1.8} />
-              ) : (
-                <PanelBottomOpenIcon className="size-3.5" strokeWidth={1.8} />
-              )}
-              {!drawerOpen && issueCount > 0 && (
-                <span className="absolute top-0.5 right-0.5 size-1.5 rounded-pill bg-status-error" />
-              )}
-            </Button>
+        <div className="flex shrink-0 items-center gap-0.5 @max-lg/browser:ml-auto">
+          {!tab.browserIsolated && <Tool icon={Hand} label={automation.pause ? "交还浏览器控制权" : "接管浏览器"}
+            selected={!!automation.pause} disabled={!automation.state || automation.pending}
+            onClick={() => void automation.control(automation.pause ? "resume" : "pause")} />}
+          <Tool icon={ScanSearch} label="选取网页元素" selected={refs.picking}
+            disabled={!refs.canPick || !!refs.busy} onClick={() => void refs.capture("element")} />
+          <Button size="icon-sm" variant="ghost" type="button" aria-label="截图插入对话"
+            title="截图插入对话（按住 Shift 截取整页）" disabled={!refs.canCapture || !!refs.busy}
+            onClick={(event) => void refs.capture("screenshot", { fullPage: event.shiftKey })}>
+            <Camera className="size-3.5" />
+          </Button>
+          <Tool icon={ScanText} label="页面快照插入对话" disabled={!refs.canCapture || !!refs.busy}
+            onClick={() => void refs.capture("snapshot")} />
+          <Tool icon={page?.recording ? Square : Video} label={page?.recording ? "停止录屏" : "开始录屏"}
+            selected={!!page?.recording}
+            disabled={(!page?.recording && (!ready || denyActions.some(a =>
+              ["download", "snapshot", "read", "get"].includes(a)))) || tools.busy.some(name => name.startsWith("record"))}
+            onClick={() => void tools.run({ type: page?.recording ? "recordStop" : "recordStart" })} />
+          <Tool icon={TerminalSquare} label="展开调试抽屉" selected={tools.open && !settings}
+            disabled={!!refs.picking}
+            onClick={() => {
+              tools.setOpen(settings || !tools.open);
+              setSettings(false);
+            }} />
+          <Tool icon={Settings2} label="浏览器设置" selected={settings} disabled={!!refs.picking}
+            onClick={() => setSettings(!settings)} />
+        </div>
+      </form>
+      <BrowserHandoff automation={automation} />
+      {notice && <p role="status" className="border-b border-line-subtle px-3 py-2 wrap-anywhere">{notice}</p>}
+      {settings && (
+        <BrowserSettings isolated={!!tab.browserIsolated} url={url} ready={ready}
+          onCopy={() => void tools.copy(url, "网址")}
+          onClose={() => setSettings(false)}
+          onExport={() => {
+            setSettings(false);
+            void tools.run({ type: "exportPdf" });
+          }}
+          onNewTab={isolated => onNewBrowserTab("", isolated)}
+          onSave={config => {
+            setDenyActions(config.denyActions);
+            tools.reset();
+            setSettings(false);
+            setNotice("已更新浏览器安全设置");
+          }} />
+      )}
+      <div ref={viewport} data-native-viewport={pageId}
+        className={cn("relative min-h-0 flex-1 overflow-hidden", settings && "hidden")}>
+        {error && (
+          <div className="flex h-full flex-col items-center justify-center gap-3 p-4">
+            <p role="alert" className="wrap-anywhere text-status-error">{error}</p>
+            <Button size="sm" variant="secondary" onClick={() => failure ? setAttempt((n) => n + 1) : command("reload")}>重试</Button>
           </div>
         )}
-
-        <Tool
-          icon={menu ? XIcon : MoreHorizontalIcon}
-          label={menu ? "返回网页" : "浏览器菜单"}
-          selected={menu}
-          disabled={!envReady}
-          onClick={() => setMenu(!menu)}
-        />
-      </form>
-
+        <canvas ref={canvas} onClick={refs.pick} aria-label="点选网页元素"
+          className={cn("absolute inset-0 h-full w-full cursor-crosshair", !refs.pickingReady && "hidden")} />
+        {refs.hint}
+      </div>
+      {tools.open && !settings && <BrowserDevDrawer key={page?.documentId} denyActions={denyActions} {...tools.drawer} />}
       {refs.dialog}
-      <BrowserHandoff automation={automation} />
-      {!menu && connected && browser.navigationError && (
-        <div role="alert" className="flex items-center gap-2 border-b border-line-subtle px-3 py-2 text-caption">
-          <span className="min-w-0 flex-1 break-words text-status-error">
-            网页加载失败，{browser.navigationError.message}
-          </span>
-          <Button variant="outline" size="sm" disabled={browser.loading}
-            onClick={() => visit(browser.navigationError!.url)}>重新加载网页</Button>
-        </div>
-      )}
-      {!menu && connected && verificationPage(url) && (
-        <div role="status" className="border-b border-line-subtle px-3 py-2 text-caption text-content-secondary">
-          搜索网站要求验证。请在网页中完成验证，或在
-          <Button size="xs" variant="link" onClick={() => setMenu(true)}>浏览器菜单</Button>
-          更改默认搜索引擎。
-        </div>
-      )}
-      {browser.notice && (
-        <div role="status" className="border-b border-line-subtle px-3 py-1.5 text-content-secondary">
-          {browser.notice}
-        </div>
-      )}
-
-      {/* Main content area */}
-      {envLoading ? (
-        <div className="m-auto flex flex-col items-center gap-2.5 p-6 text-center text-content-secondary">
-          <Loader2Icon className="size-4 animate-spin" />
-          <span>正在检查浏览器环境…</span>
-        </div>
-      ) : !envReady ? (
-        <div className="m-auto w-full max-w-sm space-y-4 p-6">
-          <div className="space-y-1.5">
-            <div className="flex items-center gap-2 text-body font-medium text-content-primary">
-              <GlobeIcon className="size-4 text-content-secondary" />
-              <span>启用 agent-browser</span>
-            </div>
-            <p className="leading-5 text-content-secondary">
-              {!env?.installed
-                ? "右侧栏浏览器由 agent-browser 驱动，可与当前工作区的 Agent 共享同一浏览器会话并实时同步画面。"
-                : "已检测到 agent-browser，但尚未检测到可用的 Chrome 浏览器，请先下载内置 Chrome for Testing。"}
-            </p>
-            {env?.installed && (
-              <p className="font-mono text-meta text-content-tertiary">
-                {env.version ?? "agent-browser"} ·{" "}
-                {env.installSource === "isolated" ? "Sololab 隔离目录" : "系统全局"}
-              </p>
-            )}
-          </div>
-
-          {browser.error && (
-            <div className="rounded-card border border-status-error/30 bg-status-error/5 px-3 py-2 text-caption leading-relaxed text-status-error">
-              {browser.error}
-            </div>
-          )}
-
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              size="sm"
-              disabled={browser.installing}
-              onClick={() => void browser.install(true)}
-            >
-              {browser.installing ? (
-                <Loader2Icon className="size-3.5 animate-spin" />
-              ) : (
-                <DownloadIcon className="size-3.5" />
-              )}
-              {browser.installing
-                ? "正在安装（首次需下载 Chrome）…"
-                : !env?.installed
-                  ? "一键安装到隔离目录"
-                  : "下载 Chrome 浏览器"}
-            </Button>
-            {env?.installed && !env.chromeReady && (
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={browser.installing}
-                onClick={() => browser.setBypassChromeCheck(true)}
-              >
-                直接尝试启动
-              </Button>
-            )}
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={browser.installing}
-              onClick={() => void browser.refreshEnv()}
-            >
-              重新检测
-            </Button>
-          </div>
-          <p className="text-meta leading-5 text-content-tertiary">
-            将安装到 Sololab 隔离的 <code className="font-mono">adapters/</code> 目录，不会污染全局 npm；若你已通过 Homebrew 或 npm 全局安装，点击“重新检测”即可直接复用。
-          </p>
-        </div>
-      ) : menu ? (
-        <div className="min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto max-w-xl px-4 py-4">
-            <div className="mb-4 flex items-center justify-between gap-2 border-b border-line-subtle pb-3">
-              <span className="font-medium text-content-secondary">页面与会话操作</span>
-              <div className="flex items-center gap-1">
-                <Tool
-                  icon={CopyIcon}
-                  label="复制网址"
-                  disabled={!ready}
-                  onClick={async () => {
-                    try {
-                      await navigator.clipboard.writeText(displayUrl);
-                      browser.setNotice("网址已复制");
-                    } catch {
-                      browser.setNotice("无法复制网址");
-                    }
-                  }}
-                />
-                <Tool
-                  icon={FileDownIcon}
-                  label="导出为 PDF"
-                  disabled={!ready}
-                  onClick={() => {
-                    setMenu(false);
-                    void browser.exec({ type: "exportPdf" });
-                  }}
-                />
-                <Tool
-                  icon={PowerOffIcon}
-                  label="停止当前浏览器会话"
-                  disabled={!connected}
-                  onClick={() => {
-                    setMenu(false);
-                    void browser.closeSession();
-                  }}
-                />
-              </div>
-            </div>
-
-            <label className="mb-4 flex items-center justify-between gap-3 text-caption">
-              默认搜索引擎
-              <NativeSelect
-                fieldSize="sm"
-                aria-label="默认搜索引擎"
-                value={engine}
-                onChange={(event) => {
-                  const value = event.target.value as SearchEngine;
-                  try {
-                    saveSearchEngine(value);
-                    setEngine(value);
-                  } catch {
-                    browser.setNotice("无法保存搜索引擎设置");
-                  }
-                }}
-              >
-                {Object.keys(searchEngines).map((name) => <option key={name}>{name}</option>)}
-              </NativeSelect>
-            </label>
-
-            {/* Session mode switch */}
-            <div className="mb-4 flex items-center justify-between gap-2 rounded-card border border-line-subtle bg-surface-panel px-3 py-2.5">
-              <div className="min-w-0 space-y-0.5">
-                <div className="flex items-center gap-1.5 font-medium text-content-primary">
-                  <LayersIcon className="size-3.5 text-content-secondary" />
-                  <span>{props.privateSession ? "独立隔离会话" : "工作区共享会话"}</span>
-                </div>
-                <div className="truncate font-mono text-meta text-content-tertiary">
-                  AGENT_BROWSER_SESSION={browser.sessionName}
-                </div>
-              </div>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={browser.connecting}
-                onClick={async () => {
-                  if (props.privateSession && !(await browser.closeSession())) return;
-                  props.onChangeSession(props.privateSession ? null : `sololab-isolated-${crypto.randomUUID()}`);
-                  setMenu(false);
-                }}
-              >
-                {props.privateSession ? "切回工作区共享" : "新建独立会话"}
-              </Button>
-            </div>
-
-            {/* Security guardrails */}
-            <div className="mb-4 space-y-2.5 rounded-card border border-line-subtle bg-surface-panel px-3 py-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 font-medium text-content-primary">
-                  <ShieldIcon className="size-3.5 text-content-secondary" />
-                  <span>安全护栏（同步作用于右侧栏与 Agent）</span>
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <label className="block text-meta text-content-secondary">
-                  域名白名单（留空不限制，逗号分隔，如 localhost, *.example.com）
-                </label>
-                <Input
-                  fieldSize="sm"
-                  aria-label="允许访问的域名"
-                  type="text"
-                  placeholder="localhost, 127.0.0.1, *.example.com"
-                  value={secDomains}
-                  onChange={(e) => setSecDomains(e.target.value)}
-                />
-              </div>
-
-              <div className="flex flex-wrap items-center gap-3">
-                <label className="inline-flex cursor-pointer items-center gap-1.5 text-meta text-content-secondary select-none">
-                  <Switch
-                    checked={secBoundaries}
-                    onChange={(e) => setSecBoundaries(e.target.checked)}
-                  />
-                  <span>防注入内容边界标记</span>
-                </label>
-                <label className="inline-flex items-center gap-1.5 text-meta text-content-secondary">
-                  <span>输出字符上限</span>
-                  <Input
-                    fieldSize="xs"
-                    variant="code"
-                    type="number"
-                    min={1000}
-                    step={5000}
-                    placeholder="50000"
-                    className="w-20"
-                    value={secMaxOutput}
-                    onChange={(e) => setSecMaxOutput(e.target.value)}
-                  />
-                </label>
-              </div>
-
-              <div className="space-y-1">
-                <span className="block text-meta text-content-secondary">禁止危险操作类别</span>
-                <div className="flex flex-wrap gap-1.5">
-                  {(
-                    [
-                      ["eval", "脚本执行 (eval)"],
-                      ["download", "文件下载"],
-                      ["upload", "文件上传"],
-                      ["network", "网络篡改"],
-                      ["state", "状态写入"],
-                    ] as const
-                  ).map(([cat, label]) => {
-                    const active = secDenyActions.includes(cat);
-                    return (
-                      <Chip
-                        size="sm"
-                        selected={active}
-                        key={cat}
-                        type="button"
-                        onClick={() =>
-                          setSecDenyActions((prev) =>
-                            prev.includes(cat) ? prev.filter((x) => x !== cat) : [...prev, cat],
-                          )
-                        }
-                      >
-                        {label}
-                      </Chip>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={browser.securitySaving}
-                  onClick={() => {
-                    const parsedMax = Number.parseInt(secMaxOutput, 10);
-                    void browser.saveSecurity(
-                      {
-                        allowedDomains: secDomains
-                          .split(/[,\n]+/)
-                          .map((s) => s.trim())
-                          .filter(Boolean),
-                        contentBoundaries: secBoundaries,
-                        maxOutput: Number.isFinite(parsedMax) && parsedMax > 0 ? parsedMax : null,
-                        denyActions: secDenyActions,
-                      },
-                      false,
-                    );
-                  }}
-                >
-                  保存策略
-                </Button>
-                <Button
-                  size="sm"
-                  disabled={browser.securitySaving || !connected}
-                  onClick={() => {
-                    const parsedMax = Number.parseInt(secMaxOutput, 10);
-                    void browser.saveSecurity(
-                      {
-                        allowedDomains: secDomains
-                          .split(/[,\n]+/)
-                          .map((s) => s.trim())
-                          .filter(Boolean),
-                        contentBoundaries: secBoundaries,
-                        maxOutput: Number.isFinite(parsedMax) && parsedMax > 0 ? parsedMax : null,
-                        denyActions: secDenyActions,
-                      },
-                      true,
-                    );
-                    setMenu(false);
-                  }}
-                >
-                  保存并重启当前会话
-                </Button>
-              </div>
-            </div>
-          </div>
-        </div>
-      ) : browser.error ? (
-        <div className="m-auto max-w-sm space-y-3 p-6 text-center">
-          <p className="leading-relaxed text-content-secondary">{browser.error}</p>
-          <div className="flex justify-center gap-2">
-            <Button size="sm" variant="outline" onClick={browser.reconnect}>
-              重试连接
-            </Button>
-            <Button size="sm" variant="ghost" onClick={() => void browser.refreshEnv()}>
-              检查环境
-            </Button>
-          </div>
-        </div>
-      ) : (
-        <div
-          ref={browser.viewportHost}
-          className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-surface-muted/30"
-        >
-          {/* Hidden textarea captures keyboard shortcuts, CJK IME composition, and paste */}
-          <Textarea
-            ref={browser.imeInput}
-            aria-label="浏览器键盘输入"
-            tabIndex={-1}
-            autoComplete="off"
-            autoCorrect="off"
-            autoCapitalize="off"
-            spellCheck={false}
-            variant="capture"
-            onKeyDown={browser.handlers.onKeyDown}
-            onKeyUp={browser.handlers.onKeyUp}
-            onInput={browser.handlers.onInput}
-            onCompositionStart={browser.handlers.onCompositionStart}
-            onCompositionEnd={browser.handlers.onCompositionEnd}
-            onPaste={browser.handlers.onPaste}
-          />
-          <canvas
-            ref={browser.canvas}
-            className={cn(
-              "block shrink-0 select-none",
-              !browser.hasFrame && "opacity-0",
-              refs.picking && "cursor-crosshair",
-            )}
-            onContextMenu={(event) => event.preventDefault()}
-            onMouseDown={refs.picking ? event => event.preventDefault() : browser.handlers.onMouseDown}
-            onMouseUp={refs.picking ? undefined : browser.handlers.onMouseUp}
-            onMouseMove={refs.picking ? undefined : browser.handlers.onMouseMove}
-            onClick={refs.picking ? refs.pick : undefined}
-            onWheel={browser.handlers.onWheel}
-          />
-          {refs.hint}
-
-          {!connected && !connecting ? (
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-surface-base/85 p-6 text-center">
-              <WifiOffIcon className="size-4 text-content-tertiary" />
-              <p className="text-content-secondary">浏览器会话已停止或连接已断开</p>
-              <Button size="sm" variant="outline" onClick={browser.reconnect}>
-                重新连接会话
-              </Button>
-            </div>
-          ) : !browser.hasFrame ? (
-            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 text-content-secondary">
-              <Loader2Icon className="size-4 animate-spin" />
-              <span className="sr-only">正在打开浏览器</span>
-            </div>
-          ) : null}
-        </div>
-      )}
-
-      {envReady && !menu && !browser.error && drawerOpen && (
-        <BrowserDevDrawer
-          tab={drawerTab}
-          onSelectTab={setDrawerTab}
-          onClose={() => setDrawerOpen(false)}
-          connected={connected}
-          canReference={refs.enabled && !refs.busy}
-          activities={[...automation.entries, ...browser.activities].sort((a, b) => b.timestamp - a.timestamp)}
-          consoleLogs={browser.consoleLogs}
-          pageErrors={browser.pageErrors}
-          snapshotText={browser.snapshotText}
-          snapshotInteractive={browser.snapshotInteractive}
-          snapshotLoading={browser.snapshotLoading}
-          a11yReport={browser.a11yReport}
-          vitalsReport={browser.vitalsReport}
-          auditLoading={browser.auditLoading}
-          networkRequests={browser.networkRequests}
-          networkRoutes={browser.networkRoutes}
-          networkLoading={browser.networkLoading}
-          harRecording={browser.harRecording}
-          diffBaselineReady={browser.diffBaselineReady}
-          diffSnapshot={browser.diffSnapshot}
-          diffScreenshot={browser.diffScreenshot}
-          diffLoading={browser.diffLoading}
-          onToggleSnapshotInteractive={browser.setSnapshotInteractive}
-          onRefreshSnapshot={browser.captureSnapshot}
-          onHighlightRef={browser.highlightRef}
-          onCopyText={(text, label) => {
-            void navigator.clipboard
-              .writeText(text)
-              .then(() => browser.setNotice(label))
-              .catch(() => browser.setNotice("复制失败"));
-          }}
-          onRefreshErrors={browser.refreshPageErrors}
-          onClearLogs={browser.clearLogs}
-          onClearActivities={() => { browser.clearActivities(); void automation.control("clear"); }}
-          onSendSnapshotToChat={() => refs.capture("snapshot")}
-          onSendErrorsToChat={errorsOnly => void refs.capture("console", { errorsOnly })}
-          onRunA11y={browser.runA11yAudit}
-          onRunVitals={browser.runVitalsCheck}
-          onSendDiagnosticsToChat={browser.sendDiagnosticsToChat}
-          onRefreshNetwork={browser.refreshNetworkRequests}
-          onClearNetwork={browser.clearNetworkRequests}
-          onAddNetworkRoute={browser.addNetworkRoute}
-          onRemoveNetworkRoute={browser.removeNetworkRoute}
-          onToggleHar={browser.toggleHarRecording}
-          onSendNetworkToChat={filter => void refs.capture("network", { errorsOnly: false, filter })}
-          onCaptureDiffBaseline={browser.captureDiffBaseline}
-          onRunDiffSnapshot={browser.runDiffSnapshot}
-          onRunDiffScreenshot={browser.runDiffScreenshot}
-          onSendDiffToChat={browser.sendDiffToChat}
-        />
-      )}
     </div>
   );
 }

@@ -1,10 +1,8 @@
 import { conversationExport } from "./conversationExport";
 import { saveConversation } from "../bridge/tauriBridge";
 import { applyDocumentTheme } from "../theme";
-import { hasWorkspaceBrowserPage, onBrowserAction, type BrowserToolAction } from "../bridge/browser";
-import { bindNativeBrowser, chromiumMode, closeNativeBrowser, onNativeBrowser, type NativeEvent, type NativePage } from "../bridge/nativeBrowser";
-import { browserAction, completedBrowserAction, type BrowserAction } from "./browserReveal";
-import { syncBrowserTabs as reconcileBrowserTabs } from "./browserTabs";
+import { onBrowserAction, type BrowserToolAction } from "../bridge/browser";
+import { bindNativeBrowser, closeNativeBrowser, onNativeBrowser, type NativeEvent, type NativePage } from "../bridge/nativeBrowser";
 import { useSessionTitles } from "./useSessionTitles";
 import { streamFrames } from "./streamFrames";
 import { archiveTime, canArchive, setHidden } from "./sessionArchive";
@@ -98,14 +96,6 @@ export interface SessionViewModel {
 
 export type InspectorView = "terminal" | "browser" | "canvas" | "git" | "notes" | "launcher";
 
-export interface RemoteBrowserTab {
-  id: string;
-  label?: string | null;
-  url: string;
-  title: string;
-  active: boolean;
-}
-
 export interface InspectorTab {
   id: number;
   view: InspectorView;
@@ -117,20 +107,11 @@ export interface InspectorTab {
   browserSessionId?: string | null;
   browserActive?: boolean;
   browserIsolated?: boolean;
-  existingOnly?: boolean;
   workspaceId?: string | null;
 }
 
-interface BrowserProbe extends BrowserAction {
-  sessionId: string;
-  workspaceId: string | null;
-}
-
 interface WorkbenchState {
-  nativeBrowser: boolean;
   pendingCommands?: Map<string, AvailableCommandInfo[]>;
-  browserProbe?: BrowserProbe;
-  browserOwners?: Map<string | null, Record<string, string>>;
   loading: boolean;
   agents: AgentHealthStatus[];
   workspaces: WorkspaceProject[];
@@ -204,22 +185,12 @@ type Action =
   | { type: "SET_SESSION_AUTO_APPROVE"; sessionId: string; enabled: boolean }
   | { type: "DISMISS_NOTICE"; sessionId: string; noticeId: string }
   | { type: "SET_INSPECTOR_OPEN"; open: boolean }
-  | { type: "NEW_INSPECTOR_TAB"; browserUrl?: string }
-  | {
-      type: "SYNC_BROWSER_TABS";
-      workspaceId: string | null;
-      tabs: RemoteBrowserTab[];
-      resetBindings?: boolean;
-      isolated?: boolean;
-      focusActive?: boolean;
-    }
-  | { type: "BROWSER_OWNERS"; workspaceId: string | null; owners: Record<string, string> }
+  | { type: "NEW_INSPECTOR_TAB"; browserUrl?: string; isolated?: boolean }
   | { type: "SELECT_INSPECTOR_TAB"; id: number }
   | { type: "CLOSE_INSPECTOR_TAB"; id: number }
   | { type: "SET_INSPECTOR_VIEW"; view: InspectorView; browserUrl?: string }
   | { type: "NATIVE_BROWSER"; event: NativeEvent }
   | { type: "BROWSER_ACTION"; event: BrowserToolAction }
-  | { type: "BROWSER_PROBED"; probe: BrowserProbe; ready: boolean }
   | { type: "OPEN_BROWSER_IN_INSPECTOR" }
   | { type: "OPEN_GIT_IN_INSPECTOR" | "OPEN_NOTES_IN_INSPECTOR" }
   | { type: "SUBMIT_PERMISSION"; sessionId: string; approvalId: string; error?: string }
@@ -228,7 +199,6 @@ type Action =
   | { type: "ACP_EVENT"; event: WorkbenchEvent };
 
 export const initialState: WorkbenchState = {
-  nativeBrowser: !!chromiumMode?.active,
   loading: true,
   agents: [],
   workspaces: [],
@@ -363,26 +333,6 @@ function workspaceBrowsers(state: WorkbenchState) {
   return state.inspectorTabs.filter((tab) => tab.view === "browser" && tab.workspaceId === state.activeWorkspaceId);
 }
 
-function canRevealBrowser(state: WorkbenchState) {
-  return !workspaceBrowsers(state).some((tab) => tab.browserIsolated);
-}
-
-// Owner updates and tab snapshots arrive independently. Keep the association
-// when an agent disconnects so returning to its chat still selects its page.
-function bindBrowserOwners(state: WorkbenchState, workspaceId: string | null) {
-  const owners = state.browserOwners?.get(workspaceId);
-  if (!owners) return state;
-  let changed = false;
-  const inspectorTabs = state.inspectorTabs.map((tab) => {
-    if (tab.workspaceId !== workspaceId || !tab.browserTabId) return tab;
-    const owner = owners[tab.browserTabId];
-    if (!owner || tab.browserSessionId === owner) return tab;
-    changed = true;
-    return { ...tab, browserSessionId: owner };
-  });
-  return changed ? { ...state, inspectorTabs } : state;
-}
-
 function chatBrowser(state: WorkbenchState) {
   const owned = workspaceBrowsers(state).filter((tab) => tab.browserSessionId === state.activeSessionId);
   return owned.find((tab) => tab.id === state.activeInspectorTabId)
@@ -391,17 +341,6 @@ function chatBrowser(state: WorkbenchState) {
 
 function newBrowser(state: WorkbenchState, id: number): InspectorTab {
   return { id, view: "browser", workspaceId: state.activeWorkspaceId, browserSessionId: state.activeSessionId };
-}
-
-function requestBrowserReveal(state: WorkbenchState, sessionId: string, action: BrowserAction | null) {
-  if (state.nativeBrowser || !action || sessionId !== state.activeSessionId || !canRevealBrowser(state)) return state;
-  const session = state.sessions[sessionId];
-  if (!session.runningTurn || session.browserRevealMuted || session.workspaceId !== state.activeWorkspaceId) {
-    return state;
-  }
-  if (state.inspectorOpen && chatBrowser(state)?.id === state.activeInspectorTabId) return state;
-  if (state.browserProbe && state.browserProbe.session === action.session) return state;
-  return { ...state, browserProbe: { ...action, sessionId, workspaceId: session.workspaceId } };
 }
 
 function syncNativeBrowser(state: WorkbenchState, event: NativeEvent): WorkbenchState {
@@ -414,7 +353,7 @@ function syncNativeBrowser(state: WorkbenchState, event: NativeEvent): Workbench
 
   const { page } = event;
   const tab = state.inspectorTabs.find((t) => t.view === "browser" &&
-    t.workspaceId === page.workspaceId &&
+    t.workspaceId === page.workspaceId && !!t.browserIsolated === !!page.isolated &&
     (event.type === "bound" ? t.browserSessionId === null : t.browserSessionId === page.sessionId) &&
     (t.browserTabId ? t.browserTabId === page.id : t.id === page.inspectorId));
   if (event.type === "closed") {
@@ -430,6 +369,7 @@ function syncNativeBrowser(state: WorkbenchState, event: NativeEvent): Workbench
     nativePage: page,
     workspaceId: page.workspaceId,
     browserSessionId: page.sessionId,
+    browserIsolated: page.isolated,
     browserTabId: page.id,
     browserUrl: page.url === "about:blank" ? undefined : page.url,
     browserTitle: page.title === "about:blank" ? undefined : page.title || undefined,
@@ -439,13 +379,9 @@ function syncNativeBrowser(state: WorkbenchState, event: NativeEvent): Workbench
   return { ...state, inspectorTabs: [...state.inspectorTabs, next], nextInspectorTabId: next.id + 1 };
 }
 
-function focusOrOpenBrowserInspector(state: WorkbenchState, existingOnly = false): WorkbenchState {
+function focusOrOpenBrowserInspector(state: WorkbenchState): WorkbenchState {
   const activeTab = state.inspectorTabs.find((t) => t.id === state.activeInspectorTabId);
-  // An agent creates its own remote page. Never issue an extra newTab for that reveal.
-  const tabs = workspaceBrowsers(state);
-  const existingBrowser = chatBrowser(state) ?? (existingOnly
-    ? tabs.find((tab) => tab.browserActive) ?? tabs[0]
-    : undefined);
+  const existingBrowser = chatBrowser(state);
   if (existingBrowser) {
     return {
       ...state,
@@ -459,7 +395,7 @@ function focusOrOpenBrowserInspector(state: WorkbenchState, existingOnly = false
       ...state,
       inspectorOpen: true,
       inspectorTabs: state.inspectorTabs.map((t) =>
-        t.id === activeTab.id ? { ...newBrowser(state, activeTab.id), existingOnly } : t,
+        t.id === activeTab.id ? newBrowser(state, activeTab.id) : t,
       ),
     };
   }
@@ -468,7 +404,7 @@ function focusOrOpenBrowserInspector(state: WorkbenchState, existingOnly = false
   return {
     ...state,
     inspectorOpen: true,
-    inspectorTabs: [...state.inspectorTabs, { ...newBrowser(state, id), existingOnly }],
+    inspectorTabs: [...state.inspectorTabs, newBrowser(state, id)],
     activeInspectorTabId: id,
     nextInspectorTabId: id + 1,
   };
@@ -691,11 +627,7 @@ function reduceAcpEvent(
         });
       }
       const timeline = linkEditChanges(tl, session.fileChanges, currentTurnId(tl), mergedTool);
-      const nextState = updateSession({ timeline });
-      if (!replay && !(prevTool && completedBrowserAction(prevTool))) {
-        return requestBrowserReveal(nextState, event.sessionId, completedBrowserAction(mergedTool));
-      }
-      return nextState;
+      return updateSession({ timeline });
     }
 
     case "plan_updated": {
@@ -863,9 +795,6 @@ function reduceAcpEvent(
           },
         },
       });
-      if (!replay && !finished && event.exitStatus?.exitCode === 0 && !event.exitStatus.signal) {
-        return requestBrowserReveal(nextState, event.sessionId, browserAction(event.command));
-      }
       return nextState;
     }
 
@@ -1029,29 +958,6 @@ function restoreHistory(
   };
 }
 
-function cancelsBrowserProbe(probe: BrowserProbe, action: Action): boolean {
-  switch (action.type) {
-    case "APPEND_USER_TURN":
-      return action.sessionId === probe.sessionId;
-    case "SELECT_INSPECTOR_TAB":
-    case "NEW_INSPECTOR_TAB":
-    case "OPEN_BROWSER_IN_INSPECTOR":
-    case "SET_INSPECTOR_VIEW":
-    case "SET_INSPECTOR_OPEN":
-    case "CLOSE_INSPECTOR_TAB":
-      return true;
-    case "ACP_EVENT": {
-      const event = action.event;
-      return event.sessionId === probe.sessionId && (
-        event.type === "session_closed" || event.type === "session_error" ||
-        (event.type === "turn_completed" && event.stopReason === "cancelled")
-      );
-    }
-    default:
-      return false;
-  }
-}
-
 export function reducer(state: WorkbenchState, action: Action): WorkbenchState {
   let next = reduceWorkbench(state, action);
   // Only follow a chat with an existing preview. Leave other inspector tools alone.
@@ -1061,7 +967,7 @@ export function reducer(state: WorkbenchState, action: Action): WorkbenchState {
     if (preview) next = { ...next, activeInspectorTabId: preview.id };
   }
 
-  if (next.nativeBrowser && next.activeInspectorTabId !== state.activeInspectorTabId) {
+  if (next.activeInspectorTabId !== state.activeInspectorTabId) {
     const selected = next.inspectorTabs.find((t) => t.id === next.activeInspectorTabId);
     if (selected?.view === "browser") {
       next = { ...next, inspectorTabs: next.inspectorTabs.map((t) =>
@@ -1079,17 +985,10 @@ export function reducer(state: WorkbenchState, action: Action): WorkbenchState {
     const session = { ...next.sessions[id], browserRevealMuted: true };
     return {
       ...next,
-      browserProbe: undefined,
       sessions: { ...next.sessions, [id]: session },
     };
   }
 
-  // Discard late probe results when the user changes context during IPC.
-  const probe = next.browserProbe;
-  if (probe && (probe.sessionId !== next.activeSessionId || probe.workspaceId !== next.activeWorkspaceId ||
-      !canRevealBrowser(next) || cancelsBrowserProbe(probe, action))) {
-    return { ...next, browserProbe: undefined };
-  }
   return next;
 }
 
@@ -1541,7 +1440,7 @@ function reduceWorkbench(state: WorkbenchState, action: Action): WorkbenchState 
         };
       }
       const closing = state.inspectorTabs[index];
-      const sibling = state.nativeBrowser && closing.view === "browser" ? tabs.filter((tab) =>
+      const sibling = closing.view === "browser" ? tabs.filter((tab) =>
         tab.view === "browser" && tab.workspaceId === closing.workspaceId &&
         tab.browserSessionId === closing.browserSessionId).at(-1) : undefined;
       return {
@@ -1576,40 +1475,20 @@ function reduceWorkbench(state: WorkbenchState, action: Action): WorkbenchState 
     }
 
     case "NATIVE_BROWSER":
-      return state.nativeBrowser ? syncNativeBrowser(state, action.event) : state;
-
-    case "SYNC_BROWSER_TABS":
-      return bindBrowserOwners(reconcileBrowserTabs(state, action), action.workspaceId);
-
-    case "BROWSER_OWNERS": {
-      if (state.nativeBrowser) return state;
-      const browserOwners = new Map(state.browserOwners);
-      if (Object.keys(action.owners).length) browserOwners.set(action.workspaceId, action.owners);
-      else browserOwners.delete(action.workspaceId);
-      return bindBrowserOwners({ ...state, browserOwners }, action.workspaceId);
-    }
+      return syncNativeBrowser(state, action.event);
 
     case "BROWSER_ACTION": {
       const { event } = action;
       const session = state.sessions[event.sessionId];
-      if (!event.reveal || !canRevealBrowser(state) ||
+      if (state.inspectorOpen && state.inspectorTabs.some((t) =>
+        t.id === state.activeInspectorTabId && t.browserIsolated)) return state;
+      if (!event.reveal || !event.tabId || event.phase === "failed" || event.phase === "started" ||
           event.sessionId !== state.activeSessionId || event.workspaceId !== state.activeWorkspaceId ||
           !session?.runningTurn || session.readOnly || session.browserRevealMuted ||
           session.workspaceId !== state.activeWorkspaceId) return state;
-      if (state.nativeBrowser) {
-        if (!event.tabId || event.phase === "failed" || event.phase === "started") return state;
-        const tab = workspaceBrowsers(state).find((t) =>
-          t.nativePage?.id === event.tabId && t.browserSessionId === event.sessionId);
-        return tab ? { ...state, inspectorOpen: true, activeInspectorTabId: tab.id } : state;
-      }
-      if (event.phase !== "started") return state;
-      return focusOrOpenBrowserInspector({ ...state, browserProbe: undefined }, true);
-    }
-
-    case "BROWSER_PROBED": {
-      if (state.browserProbe !== action.probe) return state;
-      const next = { ...state, browserProbe: undefined };
-      return action.ready ? focusOrOpenBrowserInspector(next, true) : next;
+      const tab = workspaceBrowsers(state).find((t) =>
+        !t.browserIsolated && t.nativePage?.id === event.tabId && t.browserSessionId === event.sessionId);
+      return tab ? { ...state, inspectorOpen: true, activeInspectorTabId: tab.id } : state;
     }
 
     case "OPEN_BROWSER_IN_INSPECTOR":
@@ -1643,8 +1522,8 @@ function reduceWorkbench(state: WorkbenchState, action: Action): WorkbenchState 
     }
 
     case "NEW_INSPECTOR_TAB": {
-      if (action.browserUrl) {
-        const existing = workspaceBrowsers(state).find((tab) =>
+      if (action.browserUrl && !action.isolated) {
+        const existing = workspaceBrowsers(state).find((tab) => !tab.browserIsolated &&
           tab.browserSessionId === state.activeSessionId && tab.browserUrl === action.browserUrl,
         );
         if (existing) return { ...state, inspectorOpen: true, activeInspectorTabId: existing.id };
@@ -1652,7 +1531,7 @@ function reduceWorkbench(state: WorkbenchState, action: Action): WorkbenchState 
       const id = state.nextInspectorTabId;
       const tab: InspectorTab = action.browserUrl === undefined
         ? { id, view: "launcher" }
-        : { ...newBrowser(state, id), browserUrl: action.browserUrl || undefined };
+        : { ...newBrowser(state, id), browserIsolated: action.isolated, browserUrl: action.browserUrl || undefined };
       return {
         ...state,
         inspectorOpen: true,
@@ -1698,24 +1577,8 @@ function reduceWorkbench(state: WorkbenchState, action: Action): WorkbenchState 
 
 export function useWorkbenchController(bridge: HostBridge) {
   const [state, dispatch] = useReducer(reducer, initialState);
-  useEffect(() => {
-    if (state.nativeBrowser) return onNativeBrowser((event) => dispatch({ type: "NATIVE_BROWSER", event }));
-  }, [state.nativeBrowser]);
+  useEffect(() => onNativeBrowser((event) => dispatch({ type: "NATIVE_BROWSER", event })), []);
   useEffect(() => onBrowserAction((event) => dispatch({ type: "BROWSER_ACTION", event })), []);
-  useEffect(() => {
-    const probe = state.browserProbe;
-    if (!probe) return;
-    let cancelled = false;
-    // Coalesce the tool and terminal notifications of a single command.
-    const timer = window.setTimeout(async () => {
-      const ready = await hasWorkspaceBrowserPage(probe.workspaceId, probe.session).catch(() => false);
-      if (!cancelled) dispatch({ type: "BROWSER_PROBED", probe, ready });
-    }, 100);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [state.browserProbe]);
 
   const options = useChatOptions(bridge, state.agents);
   const navigation = useRef(0);
@@ -2129,9 +1992,9 @@ export function useWorkbenchController(bridge: HostBridge) {
   // A new conversation has no session ID until its first message. Only the
   // still-selected, unassigned preview may follow that newly created session.
   const draftPreview = useRef<InspectorTab | undefined>(undefined);
-  draftPreview.current = state.nativeBrowser && state.inspectorOpen && !state.activeSessionId
+  draftPreview.current = state.inspectorOpen && !state.activeSessionId
     ? state.inspectorTabs.find(t => t.id === state.activeInspectorTabId && t.view === "browser" &&
-      t.workspaceId === state.activeWorkspaceId && t.browserSessionId === null)
+      !t.browserIsolated && t.workspaceId === state.activeWorkspaceId && t.browserSessionId === null)
     : undefined;
 
   const sendPrompt = useCallback(
@@ -2434,8 +2297,8 @@ export function useWorkbenchController(bridge: HostBridge) {
     [],
   );
 
-  const openBrowserTab = useCallback((browserUrl = "") => {
-    dispatch({ type: "NEW_INSPECTOR_TAB", browserUrl });
+  const openBrowserTab = useCallback((browserUrl = "", isolated = false) => {
+    dispatch({ type: "NEW_INSPECTOR_TAB", browserUrl, isolated });
   }, []);
 
   const openBrowserInInspector = useCallback(() => {
@@ -2466,7 +2329,7 @@ export function useWorkbenchController(bridge: HostBridge) {
   latestTabs.current = state.inspectorTabs;
   const closeInspectorTab = useCallback((id: number) => {
     const tab = latestTabs.current.find((t) => t.id === id);
-    if (chromiumMode?.active && tab?.view === "browser") {
+    if (tab?.view === "browser") {
       void closeNativeBrowser(tab.workspaceId ?? null, id, tab.browserTabId)
         .catch((error) => console.warn("关闭原生标签页失败", error));
     }
@@ -2480,24 +2343,6 @@ export function useWorkbenchController(bridge: HostBridge) {
   const clearBannerError = useCallback(() => {
     dispatch({ type: "SET_BANNER_ERROR", message: null });
   }, []);
-
-  const syncBrowserOwners = useCallback((workspaceId: string | null, owners: Record<string, string>) => {
-    dispatch({ type: "BROWSER_OWNERS", workspaceId, owners });
-  }, []);
-
-  const syncBrowserTabs = useCallback(
-    (workspaceId: string | null, tabs: RemoteBrowserTab[], options?: { resetBindings?: boolean; focusActive?: boolean; isolated?: boolean }) => {
-      dispatch({
-        type: "SYNC_BROWSER_TABS",
-        workspaceId,
-        tabs,
-        resetBindings: options?.resetBindings,
-        isolated: options?.isolated,
-        focusActive: options?.focusActive,
-      });
-    },
-    [],
-  );
 
   const rollbackChange = useCallback(
     async (sessionId: string, changeId: string) => {
@@ -2662,8 +2507,6 @@ export function useWorkbenchController(bridge: HostBridge) {
     openBrowserInInspector,
     openGitInInspector,
     openNotesInInspector,
-    syncBrowserTabs,
-    syncBrowserOwners,
     rollbackChange,
     setInspectorOpen,
     newInspectorTab,

@@ -1,13 +1,34 @@
+#include "include/capi/cef_app_capi.h"
+
+static bool enableCdp;
+static void configureLab(cef_command_line_t *cmd) {
+    if (enableCdp) {
+        cef_string_t key{}, value{};
+        const char *flag = "remote-debugging-port";
+        cef_string_from_utf8(flag, strlen(flag), &key);
+        cef_string_from_utf8("0", 1, &value);
+        cmd->append_switch_with_value(cmd, &key, &value);
+        cef_string_clear(&value);
+        cef_string_clear(&key);
+    }
+}
+
+#define SOLOLAB_CHROMIUM_LAB
 #include "runtime.hpp"
 
 static bool verifying;
-extern "C" void lab_prepare() { chromium_prepare(); }
+extern "C" void lab_prepare() {
+    @autoreleasepool {
+        [NSUserDefaults.standardUserDefaults registerDefaults:@{@"ApplePersistenceIgnoreState": @YES}];
+    }
+}
 extern "C" bool lab_can_exit() { return chromium_can_exit(); }
 extern "C" void lab_stop() { chromium_stop(); }
 
 extern "C" bool lab_start(void *native, unsigned short port, const char *root, bool verify, bool cdp) {
     verifying = verify;
-    if (!chromium_start(native, root, nullptr, verify && cdp)) return false;
+    enableCdp = verify && cdp;
+    if (!chromium_start(native, root, nullptr)) return false;
     for (int i = 0; i < 2; ++i) {
         auto url = [NSString stringWithFormat:@"http://127.0.0.1:%u/%c", port, 'a' + i];
         if (!chromium_create(i, i, url.UTF8String)) return false;
