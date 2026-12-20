@@ -48,6 +48,7 @@ function installBrowserHost() {
   };
   let next = 0;
   window.commands = [];
+  window.startup = [];
   window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
   window.__TAURI_INTERNALS__ = {
     transformCallback: fn => { callbacks.set(++next, fn); return next; },
@@ -58,9 +59,17 @@ function installBrowserHost() {
           if (args.event === "sololab://browser-action") listeners.add(args.handler);
           return args.handler;
         case "browser_resolve_session": return "test";
-        case "browser_env_status": return { installed: true, chromeReady: true };
+        case "browser_env_status":
+          window.startup.push("check");
+          return { installed: !window.missingBrowser, chromeReady: !window.missingBrowser };
+        case "browser_install":
+          window.missingBrowser = false;
+          return { installed: true, chromeReady: true };
         case "browser_get_security": return { allowedDomains: [], denyActions: [] };
         case "browser_attach": {
+          window.startup.push("attach");
+          if (window.missingBrowser) throw Error("missing browser");
+          if (window.delayAttach) await new Promise(resolve => { window.finishAttach = resolve; });
           const emit = args.onEvent.onmessage;
           window.emitBrowser = emit;
           emit({ type: "frame", seq: 1, data, metadata: { deviceWidth: 400, deviceHeight: 300 } });
@@ -102,6 +111,46 @@ function installBrowserHost() {
 }
 
 for (const engine of [chromium, webkit]) {
+  test(engine.name() + " opens directly, accepts early addresses and diagnoses only failed starts", async t => {
+    const browser = await engine.launch();
+    t.after(() => browser.close());
+    for (const missing of [false, true]) {
+      const page = await browser.newPage({ reducedMotion: "reduce", colorScheme: missing ? "dark" : "light" });
+      page.setDefaultTimeout(10000);
+      await page.goto("http://127.0.0.1:" + server.httpServer.address().port);
+      await page.getByRole("button", { name: "打开右侧扩展工作台" }).click();
+      await page.evaluate(installBrowserHost);
+      await page.evaluate(flag => {
+        window.missingBrowser = flag;
+        window.delayAttach = !flag;
+      }, missing);
+      await page.getByRole("group", { name: "打开工具" }).getByRole("button", { name: "浏览器" }).click();
+      if (missing) {
+        await page.getByRole("button", { name: "一键安装到隔离目录" }).click();
+        await page.waitForFunction(() => window.startup.length === 3);
+        assert.deepEqual(await page.evaluate(() => window.startup), ["attach", "check", "attach"]);
+      } else {
+        await page.waitForFunction(() => window.finishAttach !== undefined);
+        const address = page.getByLabel("浏览器地址栏");
+        await address.fill("localhost:3000");
+        await address.press("Enter");
+        assert.equal(await page.evaluate(() => window.commands.some(c => c.type === "navigate")), false);
+        await page.evaluate(() => window.finishAttach());
+        await page.waitForFunction(() => window.commands.some(c => c.type === "navigate"));
+        assert.deepEqual(await page.evaluate(() => window.commands.filter(c => c.type === "navigate").map(c => c.url)),
+          ["http://localhost:3000/"]);
+        assert.deepEqual(await page.evaluate(() => window.startup), ["attach"]);
+        await page.getByRole("button", { name: "关闭Demo" }).click();
+        await page.evaluate(() => { window.delayAttach = false; });
+        await page.getByRole("button", { name: "打开右侧扩展工作台" }).click();
+        await page.getByRole("group", { name: "打开工具" }).getByRole("button", { name: "浏览器" }).click();
+        await page.getByRole("button", { name: "关闭Demo" }).waitFor();
+        assert.deepEqual(await page.evaluate(() => window.startup), ["attach", "attach"]);
+      }
+      await page.close();
+    }
+  });
+
   test(engine.name() + " browser takeover, point selection and explicit @ references", async t => {
     const browser = await engine.launch();
     const page = await browser.newPage({ reducedMotion: "reduce", viewport: { width: 1120, height: 780 } });

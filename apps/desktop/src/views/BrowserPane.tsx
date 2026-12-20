@@ -109,7 +109,7 @@ function BrowserSession(props: BrowserProps & {
 
   useEffect(() => {
     if (!props.active) return;
-    if (envReady && !displayUrl && !connecting) address.current?.focus();
+    if (envReady && !displayUrl) address.current?.focus();
     const shortcut = (event: KeyboardEvent) => {
       if (event.isComposing || event.defaultPrevented || document.querySelector('[role="dialog"]')) return;
       if (matchesKey("address", event)) {
@@ -128,7 +128,7 @@ function BrowserSession(props: BrowserProps & {
     };
     window.addEventListener("keydown", shortcut, true);
     return () => window.removeEventListener("keydown", shortcut, true);
-  }, [props.active, props.onNewBrowserTab, envReady, displayUrl, connecting]);
+  }, [props.active, props.onNewBrowserTab, envReady, displayUrl]);
 
   function visit(value: string) {
     setMenu(false);
@@ -410,7 +410,7 @@ function BrowserSession(props: BrowserProps & {
       {envLoading ? (
         <div className="m-auto flex flex-col items-center gap-2.5 p-6 text-center text-content-secondary">
           <Loader2Icon className="size-4 animate-spin" />
-          <span>正在检测 agent-browser 运行环境…</span>
+          <span>正在检查浏览器环境…</span>
         </div>
       ) : !envReady ? (
         <div className="m-auto w-full max-w-sm space-y-4 p-6">
@@ -752,7 +752,7 @@ function BrowserSession(props: BrowserProps & {
           ) : !browser.hasFrame ? (
             <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 text-content-secondary">
               <Loader2Icon className="size-4 animate-spin" />
-              <span>{connecting ? "正在启动 agent-browser 会话…" : "等待浏览器首帧画面…"}</span>
+              <span className="sr-only">正在打开浏览器</span>
             </div>
           ) : null}
         </div>

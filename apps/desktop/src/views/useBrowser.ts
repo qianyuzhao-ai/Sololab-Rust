@@ -144,13 +144,13 @@ export function useBrowser(
   const pendingAckRef = useRef<number | null>(null);
   const lastMoveRafRef = useRef<number | null>(null);
   const pendingMoveRef = useRef<{ x: number; y: number; modifiers: number } | null>(null);
-  const consumedInitialUrlRef = useRef(false);
+  const pendingVisit = useRef<{ id: number; url: string } | null>(null);
   const consoleSeqRef = useRef(0);
   const switchingTargetRef = useRef<string | null>(null);
   const creatingForInspectorIdRef = useRef<number | null>(null);
 
   const [env, setEnv] = useState<AgentBrowserEnvStatus | null>(null);
-  const [envLoading, setEnvLoading] = useState(true);
+  const [envLoading, setEnvLoading] = useState(false);
   const [installing, setInstalling] = useState(false);
   const [bypassChromeCheck, setBypassChromeCheck] = useState(false);
 
@@ -159,7 +159,7 @@ export function useBrowser(
   const [attachGeneration, setAttachGeneration] = useState(0);
 
   const [connected, setConnected] = useState(false);
-  const [connecting, setConnecting] = useState(false);
+  const [connecting, setConnecting] = useState(true);
   const [screencasting, setScreencasting] = useState(false);
   const [hasFrame, setHasFrame] = useState(false);
   const [url, setUrl] = useState("");
@@ -233,12 +233,11 @@ export function useBrowser(
   }, []);
 
   useEffect(() => {
-    void refreshEnv();
     if (!isTauriRuntime()) return;
     getBrowserSecurityConfig()
       .then(setSecurity)
       .catch(() => {});
-  }, [refreshEnv]);
+  }, []);
 
   // Resolve workspace-shared session name (or isolated session).
   useEffect(() => {
@@ -253,7 +252,9 @@ export function useBrowser(
         if (!cancelled) setSessionName(resolved);
       })
       .catch((reason) => {
-        if (!cancelled) setError(String(reason));
+        if (cancelled) return;
+        setConnecting(false);
+        setError(String(reason));
       });
     return () => {
       cancelled = true;
@@ -319,7 +320,8 @@ export function useBrowser(
     }
   }, [connected, isVisible]);
 
-  const envReady = Boolean(env?.installed && (env.chromeReady || bypassChromeCheck));
+  // A successful attach is sufficient. Only block on a confirmed setup problem.
+  const envReady = !env || (env.installed && (env.chromeReady || bypassChromeCheck));
 
   const applyTabs = useCallback((incoming: BrowserTabInfo[]) => {
     if (!mounted.current || closed.current || !incoming.length) return;
@@ -357,7 +359,7 @@ export function useBrowser(
     if (selected) {
       setUrl(selected.url);
       setTitle(selected.title);
-      if (changed) setDraft(null);
+      if (changed && prior) setDraft(null);
     }
     setTabs(next);
     if (!focusPopup) onSyncTabs(next, { focusActive: changed });
@@ -409,8 +411,7 @@ export function useBrowser(
         : null;
 
     let normalizedInitial: string | null = null;
-    if (!consumedInitialUrlRef.current && initialUrlRef.current.trim()) {
-      consumedInitialUrlRef.current = true;
+    if (initialUrlRef.current.trim()) {
       try {
         normalizedInitial = browserAddress(initialUrlRef.current);
       } catch {
@@ -574,6 +575,7 @@ export function useBrowser(
       .then((res) => {
         if (cancelled || !mounted.current) return;
         attached = true;
+        initialUrlRef.current = "";
         setConnected(!disconnected);
         setConnecting(false);
         if (startingRevision === revision.current) applyTabs(res.tabs);
@@ -582,8 +584,12 @@ export function useBrowser(
         setHarRecording(res.harRecording);
         setDiffBaselineReady(res.hasDiffBaseline);
       })
-      .catch((reason) => {
+      .catch(async (reason) => {
         if (cancelled) return;
+        // Diagnose failed launches only. Keep the original error if diagnostics fail.
+        const status = await getBrowserEnvStatus().catch(() => null);
+        if (cancelled) return;
+        if (status) setEnv(status);
         setConnecting(false);
         setConnected(false);
         setError(String(reason));
@@ -748,7 +754,7 @@ export function useBrowser(
 
   const navigate = useCallback(
     async (input: string) => {
-      if (!sessionName || !input.trim() || !isTauriRuntime()) return;
+      if (!input.trim() || !isTauriRuntime()) return;
       let target: string;
       try {
         target = browserAddress(input);
@@ -760,6 +766,15 @@ export function useBrowser(
       if (activeTab && activeTab.browserSessionId !== sessionId) {
         setDraft(null);
         onNewBrowserTab(target);
+        return;
+      }
+      if (!sessionName || connecting) {
+        // Before attach, use the submitted address as the launch URL. During
+        // attach, defer the latest submission instead of racing a second open.
+        if (!sessionName) initialUrlRef.current = target;
+        else if (activeTab) pendingVisit.current = { id: activeTab.id, url: target };
+        setUrl(target);
+        setDraft(null);
         return;
       }
       const owner = remoteId.current;
@@ -788,8 +803,15 @@ export function useBrowser(
         if (seq === navigationSeq.current) setLoading(false);
       }
     },
-    [activeTab, applyTabs, clearFailure, connected, onNewBrowserTab, sessionId, sessionName],
+    [activeTab, applyTabs, clearFailure, connected, connecting, onNewBrowserTab, sessionId, sessionName],
   );
+
+  useEffect(() => {
+    const pending = pendingVisit.current;
+    if (!pending || !connected) return;
+    pendingVisit.current = null;
+    if (pending.id === activeTab?.id) void navigate(pending.url);
+  }, [activeTab, connected, navigate]);
 
   const install = useCallback(async (installChrome: boolean) => {
     setInstalling(true);
@@ -872,12 +894,16 @@ export function useBrowser(
 
   const toggleRecording = useCallback(async () => {
     if (!sessionName || !connected || recordingBusy) return;
-    if (!recording.active && env && !env.ffmpegAvailable) {
-      setNotice("录屏需要系统安装 ffmpeg（例如运行 brew install ffmpeg）");
-      return;
-    }
     setRecordingBusy(true);
     try {
+      if (!recording.active) {
+        const status = env ?? await getBrowserEnvStatus().catch(() => null);
+        if (!mounted.current) return;
+        if (status && !status.ffmpegAvailable) {
+          setNotice("录屏需要系统安装 ffmpeg（例如运行 brew install ffmpeg）");
+          return;
+        }
+      }
       await exec({ type: recording.active ? "recordStop" : "recordStart" });
     } finally {
       setRecordingBusy(false);
