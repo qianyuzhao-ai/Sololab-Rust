@@ -23,6 +23,11 @@ pub const DEFAULT_BROWSER_SESSION: &str = "sololab-default";
 pub const STREAM_QUALITY: &str = "92";
 pub const STREAM_MAX_WIDTH: &str = "3840";
 pub const STREAM_MAX_HEIGHT: &str = "3840";
+// Headless Chrome otherwise produces ~60 Hz even on ProMotion. The stream
+// caps delivery at 120 and the sidebar acknowledges frames on display ticks.
+#[cfg(target_os = "macos")]
+pub const STREAM_RETINA_ARGS: &str = "--force-device-scale-factor=2,--disable-frame-rate-limit";
+#[cfg(not(target_os = "macos"))]
 pub const STREAM_RETINA_ARGS: &str = "--force-device-scale-factor=2";
 
 #[cfg(unix)]
@@ -196,11 +201,14 @@ pub fn apply_managed_browser_env(
         .or_insert_with(|| STREAM_MAX_HEIGHT.to_string());
     env.entry(AGENT_BROWSER_ARGS_ENV.to_string())
         .and_modify(|existing| {
-            if !existing.contains("--force-device-scale-factor") {
-                if !existing.is_empty() {
-                    existing.push(' ');
+            for arg in STREAM_RETINA_ARGS.split(',') {
+                let flag = arg.split('=').next().unwrap();
+                if !existing.contains(flag) {
+                    if !existing.is_empty() {
+                        existing.push(',');
+                    }
+                    existing.push_str(arg);
                 }
-                existing.push_str(STREAM_RETINA_ARGS);
             }
         })
         .or_insert_with(|| STREAM_RETINA_ARGS.to_string());

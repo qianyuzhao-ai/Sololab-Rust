@@ -27,6 +27,7 @@ import {
   type BrowserVitalsReport,
   type FrameMetadata,
 } from "../bridge/browser";
+import { browserFrames } from "./browserFrames";
 import { browserAddress } from "../bridge/browserAddress";
 import { mergeTitles, newPopup, placeholderTitle, type PopupIntent } from "./browserSync";
 import { isTauriRuntime } from "../bridge/tauriBridge";
@@ -70,15 +71,6 @@ export interface BrowserConsoleEntry {
   level: string;
   text: string;
   timestamp: number;
-}
-
-function decodeBase64ToBlob(base64: string): Blob {
-  const binary = atob(base64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return new Blob([bytes], { type: "image/jpeg" });
 }
 
 function modifierBitmask(event: {
@@ -148,10 +140,6 @@ export function useBrowser(
   const frameMetaRef = useRef<FrameMetadata | null>(null);
   const activeRef = useRef(active && !covered);
   const pendingAckRef = useRef<number | null>(null);
-  const drawingRef = useRef(false);
-  const queuedFrameRef = useRef<{ seq: number; data: string; metadata: FrameMetadata } | null>(
-    null,
-  );
   const lastMoveRafRef = useRef<number | null>(null);
   const pendingMoveRef = useRef<{ x: number; y: number; modifiers: number } | null>(null);
   const consumedInitialUrlRef = useRef(false);
@@ -288,75 +276,37 @@ export function useBrowser(
     return () => window.clearTimeout(timer);
   }, [notice]);
 
-  const drawFrame = useCallback(
-    async (frame: { seq: number; data: string; metadata: FrameMetadata }) => {
-      if (drawingRef.current) {
-        queuedFrameRef.current = frame;
-        return;
+  const paintFrame = useCallback((bitmap: ImageBitmap, metadata: FrameMetadata) => {
+    const el = canvas.current;
+    if (!el) return;
+    frameMetaRef.current = metadata;
+    const ctx = el.getContext("2d");
+    if (ctx) {
+      if (el.width !== bitmap.width || el.height !== bitmap.height) {
+        el.width = bitmap.width;
+        el.height = bitmap.height;
       }
-      drawingRef.current = true;
-      let current: typeof frame | null = frame;
-      try {
-        while (current) {
-          const item = current;
-          const owner = streamId.current;
-          queuedFrameRef.current = null;
-          frameMetaRef.current = item.metadata;
-          const el = canvas.current;
-          if (el) {
-            try {
-              const blob = decodeBase64ToBlob(item.data);
-              const bitmap = await createImageBitmap(blob);
-              if (!mounted.current || owner !== streamId.current) {
-                bitmap.close();
-                current = queuedFrameRef.current;
-                continue;
-              }
-              const ctx = el.getContext("2d");
-              if (ctx) {
-                if (el.width !== bitmap.width || el.height !== bitmap.height) {
-                  el.width = bitmap.width;
-                  el.height = bitmap.height;
-                }
-                const cssBaseW = item.metadata.deviceWidth || bitmap.width;
-                const cssBaseH = item.metadata.deviceHeight || bitmap.height;
-                const hostRect = viewportHost.current?.getBoundingClientRect();
-                const fit =
-                  hostRect && hostRect.width > 0 && hostRect.height > 0
-                    ? Math.min(1, hostRect.width / cssBaseW, hostRect.height / cssBaseH)
-                    : 1;
-                el.style.width = `${Math.round(cssBaseW * fit * 100) / 100}px`;
-                el.style.height = `${Math.round(cssBaseH * fit * 100) / 100}px`;
-                ctx.imageSmoothingEnabled = true;
-                ctx.imageSmoothingQuality = "high";
-                ctx.drawImage(bitmap, 0, 0);
-              }
-              bitmap.close();
-              setHasFrame(true);
-            } catch {
-              // Ignore transient decode errors on torn frames
-            }
-          }
-          if (activeRef.current) {
-            pendingAckRef.current = null;
-            void sendBrowserInput(streamId.current, { type: "ack", seq: item.seq }).catch(() => {});
-          } else {
-            pendingAckRef.current = item.seq;
-          }
-          current = queuedFrameRef.current;
-        }
-      } finally {
-        drawingRef.current = false;
-      }
-    },
-    [],
-  );
+      const cssBaseW = metadata.deviceWidth || bitmap.width;
+      const cssBaseH = metadata.deviceHeight || bitmap.height;
+      const hostRect = viewportHost.current?.getBoundingClientRect();
+      const fit =
+        hostRect && hostRect.width > 0 && hostRect.height > 0
+          ? Math.min(1, hostRect.width / cssBaseW, hostRect.height / cssBaseH)
+          : 1;
+      el.style.width = `${Math.round(cssBaseW * fit * 100) / 100}px`;
+      el.style.height = `${Math.round(cssBaseH * fit * 100) / 100}px`;
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(bitmap, 0, 0);
+    }
+    setHasFrame(true);
+  }, []);
 
   // Resume ack pacing & maxFps when tab visibility changes.
   useEffect(() => {
     if (!connected) return;
     if (isVisible) {
-      void sendBrowserInput(streamId.current, { type: "config", maxFps: 30, pacing: "ack" }).catch(() => {});
+      void sendBrowserInput(streamId.current, { type: "config", maxFps: 120, pacing: "ack" }).catch(() => {});
       if (pendingAckRef.current !== null) {
         const seq = pendingAckRef.current;
         pendingAckRef.current = null;
@@ -433,7 +383,13 @@ export function useBrowser(
     streamId.current = id;
     closed.current = false;
     pendingAckRef.current = null;
-    queuedFrameRef.current = null;
+    const frames = browserFrames(paintFrame, (seq) => {
+      if (activeRef.current) {
+        void sendBrowserInput(id, { type: "ack", seq }).catch(() => {});
+      } else {
+        pendingAckRef.current = seq;
+      }
+    });
     const startingRevision = ++revision.current;
     setConnected(false);
     setConnecting(true);
@@ -525,7 +481,7 @@ export function useBrowser(
           }
           break;
         case "frame":
-          void drawFrame(event);
+          void frames.receive(event);
           break;
         case "url":
           setUrl(event.url);
@@ -637,6 +593,7 @@ export function useBrowser(
 
     return () => {
       cancelled = true;
+      frames.dispose();
       streamId.current = "";
       popupIntent.current = null;
       requestRefresh.current = () => {};
@@ -647,7 +604,7 @@ export function useBrowser(
       }
       void detachBrowserStream(id).catch(() => {});
     };
-  }, [applyTabs, attachGeneration, drawFrame, envReady, onSyncTabs, sessionName]);
+  }, [applyTabs, attachGeneration, paintFrame, envReady, onSyncTabs, sessionName]);
 
   // Keep viewport synced with container size.
   useEffect(() => {

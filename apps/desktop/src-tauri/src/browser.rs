@@ -1165,7 +1165,7 @@ pub async fn browser_attach(
         let _ = apply_viewport(&manager, &session_name, vp).await;
     }
 
-    let ws_url = format!("ws://127.0.0.1:{port}/?pacing=ack&maxFps=30");
+    let ws_url = format!("ws://127.0.0.1:{port}/?pacing=ack&maxFps=120");
     let (ws_stream, _) = connect_async(&ws_url)
         .await
         .map_err(|e| format!("连接浏览器实时流失败 ({ws_url}): {e}"))?;
@@ -2494,11 +2494,11 @@ mod tests {
 
         let parsed_cfg: BrowserInput = serde_json::from_value(json!({
             "type": "config",
-            "maxFps": 30,
+            "maxFps": 120,
             "pacing": "ack"
         }))
         .unwrap();
-        assert_eq!(parsed_cfg.to_wire_json()["maxFps"], 30);
+        assert_eq!(parsed_cfg.to_wire_json()["maxFps"], 120);
 
         let parsed_cmd: BrowserCommand = serde_json::from_value(json!({
             "type": "screenshot",
