@@ -6,6 +6,8 @@ type Presentation = "command" | "web" | "review" | "mcp" | "subagent" | "tool";
 
 export interface TimelineAdapter {
   planTitle: string;
+  groupSubagents?: boolean;
+  dockedPlan?: boolean;
   toolTitle: (tool: ToolCallSnapshot) => string | null | undefined;
   classify: (tool: ToolCallSnapshot) => Presentation;
   preserve: (reply: Reply) => boolean;
@@ -86,6 +88,8 @@ export function reviewReason(review?: AutoReviewBadgeInfo | null) {
 
 const agy: TimelineAdapter = {
   planTitle: "任务清单",
+  groupSubagents: true,
+  dockedPlan: true,
   toolTitle(tool) {
     const input = toolInput(tool);
     if (tool.toolName === "invoke_subagent") {
@@ -128,11 +132,12 @@ export function timelineAdapter(provider?: AgentProviderId) {
   return provider === "codex" ? codex : provider === "agy" ? agy : standard;
 }
 
-// Group only consecutive, successful local lookups. Failed, multimedia and
-// reviewed actions need their own visible status and must retain their order.
+// Group consecutive successful local lookups, and (for adapters that opt in)
+// consecutive parallel subagent invocations into a single wave.
 export function activityRuns(steps: ExecutionStep[], adapter: TimelineAdapter) {
   const runs: ExecutionStep[][] = [];
   let lookups: ExecutionStep[] | undefined;
+  let subagents: ExecutionStep[] | undefined;
   for (const step of steps) {
     const tool = step.kind === "tool" ? step.toolCall : undefined;
     if (
@@ -143,13 +148,22 @@ export function activityRuns(steps: ExecutionStep[], adapter: TimelineAdapter) {
       !tool.autoReview &&
       adapter.classify(tool) === "tool"
     ) {
+      subagents = undefined;
       if (!lookups) {
         lookups = [];
         runs.push(lookups);
       }
       lookups.push(step);
+    } else if (adapter.groupSubagents && tool?.toolName === "invoke_subagent") {
+      lookups = undefined;
+      if (!subagents) {
+        subagents = [];
+        runs.push(subagents);
+      }
+      subagents.push(step);
     } else {
       lookups = undefined;
+      subagents = undefined;
       runs.push([step]);
     }
   }

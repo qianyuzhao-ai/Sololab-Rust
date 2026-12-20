@@ -1,5 +1,10 @@
 import { resolveLocalVideoLinkPath, resolveLocalImageLinkPath, toolImages } from "../src/components/message/toolImages.ts";
 import { activityRuns, replacementInput, timelineAdapter } from "../src/components/message/adapters.ts";
+import {
+  extractLatestTurnPlan,
+  parseAgySubagent,
+  summarizePlanEntries,
+} from "../src/components/message/agyStream.ts";
 import { commandState, inlineChanges, findChange, groupResults, linkEditChanges } from "../src/components/message/results.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -794,4 +799,116 @@ test("resolveLocalImageLinkPath recognizes local image links and ignores web or 
   assert.equal(resolveLocalImageLinkPath("/tmp/report.md"), undefined);
   assert.equal(resolveLocalImageLinkPath("streamdown://file//project/src/App.tsx#L10"), undefined);
   assert.equal(resolveLocalImageLinkPath("#sololab-note-1.png"), undefined);
+});
+
+test("agy groups consecutive invoke_subagent calls into parallel waves while preserving order", () => {
+  const agy = timelineAdapter("agy");
+  const codex = timelineAdapter("codex");
+  const subagentStep = (id, status, role) => ({
+    id,
+    kind: "tool",
+    toolCall: {
+      toolCallId: id,
+      toolName: "invoke_subagent",
+      title: `子代理 ${role}`,
+      kind: "other",
+      status,
+      locations: [],
+      rawInput: { TypeName: "image-generator", Role: role, Prompt: `Generate ${role}` },
+    },
+  });
+  const thought = { id: "th1", kind: "thought", text: "中间总结", streaming: false };
+  const steps = [
+    subagentStep("s1", "completed", "Harbor Photo"),
+    subagentStep("s2", "in_progress", "Cat Photo"),
+    subagentStep("s3", "failed", "Night Street"),
+    thought,
+    subagentStep("s4", "pending", "Bistro Photo"),
+  ];
+
+  assert.deepEqual(
+    activityRuns(steps, agy).map((run) => run.map((s) => s.id)),
+    [["s1", "s2", "s3"], ["th1"], ["s4"]],
+  );
+  assert.deepEqual(
+    activityRuns(steps, codex).map((run) => run.map((s) => s.id)),
+    [["s1"], ["s2"], ["s3"], ["th1"], ["s4"]],
+  );
+});
+
+test("parseAgySubagent extracts structured metadata and stopped state", () => {
+  const parsed = parseAgySubagent("s1", {
+    toolCallId: "s1",
+    toolName: "invoke_subagent",
+    title: "子代理 Harbor Photo",
+    kind: "other",
+    status: "in_progress",
+    durationMs: 8400,
+    textOutput: "正在渲染…",
+    locations: [{ path: "public/harbor.webp" }, { path: "public/harbor.webp" }],
+    rawInput: {
+      TypeName: "image-generator",
+      Role: "Harbor Photo Generator",
+      Model: "inherit",
+      Workspace: "branch",
+      Prompt: "Generate harbor dusk photo",
+    },
+  });
+  assert.equal(parsed.role, "Harbor Photo Generator");
+  assert.equal(parsed.typeLabel, "图像生成");
+  assert.equal(parsed.typeBadgeVariant, "purple");
+  assert.equal(parsed.model, undefined);
+  assert.equal(parsed.workspace, "branch");
+  assert.equal(parsed.status, "running");
+  assert.equal(parsed.locations.length, 1);
+
+  const stopped = parseAgySubagent("s2", {
+    toolCallId: "s2",
+    toolName: "invoke_subagent",
+    title: "子代理",
+    kind: "other",
+    status: "pending",
+    locations: [],
+    rawInput: { TypeName: "research", Model: "flash" },
+  }, true);
+  assert.equal(stopped.role, "research");
+  assert.equal(stopped.typeLabel, "调研");
+  assert.equal(stopped.typeBadgeVariant, "blue");
+  assert.equal(stopped.model, "flash");
+  assert.equal(stopped.status, "cancelled");
+});
+
+test("extractLatestTurnPlan only reads the latest turn plan and summarizePlanEntries counts statuses", () => {
+  const oldPlan = { id: "p1", kind: "plan", entries: [{ content: "Old", status: "done" }] };
+  const newPlan = {
+    id: "p2",
+    kind: "plan",
+    entries: [
+      { content: "Step 1", status: "completed" },
+      { content: "Step 2", status: "in_progress" },
+      { content: "Step 3", status: "failed" },
+      { content: "Step 4", status: "skipped" },
+      { content: "Step 5", status: "pending" },
+    ],
+  };
+
+  assert.equal(extractLatestTurnPlan([user("u1"), oldPlan, user("u2")]), null);
+  assert.deepEqual(
+    extractLatestTurnPlan([user("u1"), oldPlan, user("u2"), newPlan]),
+    { id: "p2", entries: newPlan.entries },
+  );
+
+  const summary = summarizePlanEntries(newPlan.entries);
+  assert.equal(summary.total, 5);
+  assert.equal(summary.done, 1);
+  assert.equal(summary.failed, 1);
+  assert.equal(summary.skipped, 1);
+  assert.equal(summary.active?.content, "Step 2");
+  assert.equal(summary.allDone, false);
+
+  const finished = summarizePlanEntries([
+    { content: "A", status: "done" },
+    { content: "B", status: "skipped" },
+  ]);
+  assert.equal(finished.allDone, true);
 });

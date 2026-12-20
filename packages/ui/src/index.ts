@@ -55,6 +55,8 @@ export * from "./components/QuestionFormCard";
 export * from "./components/StreamNoticeBanner";
 export * from "./components/UnifiedDiffViewer";
 export * from "./components/message/MessageStream";
+export { AgyTaskDock, type AgyTaskDockProps } from "./components/message/AgyTaskDock";
+export { extractLatestTurnPlan, summarizePlanEntries } from "./components/message/agyStream";
 export * from "./components/message/turns";
 export type { StreamPermission } from "./components/message/Approval";
 export { linkEditChanges, type StreamChange, type TerminalLiveOutput } from "./components/message/results";

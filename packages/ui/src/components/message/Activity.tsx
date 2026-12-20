@@ -34,6 +34,8 @@ import {
 import { TextActions } from "./TextActions";
 import { ImagePreview } from "./MessageImage";
 import { toolImages } from "./toolImages";
+import { AgySubagentCluster } from "./AgySubagentCluster";
+import { isAgySubagentTool } from "./agyStream";
 import { activityRuns, commandInput, replacementInput, reviewReason, type TimelineAdapter } from "./adapters";
 import { memo, useMemo, type ReactNode } from "react";
 import type { ExecutionStep } from "./turns";
@@ -207,6 +209,20 @@ export const Activity = memo(function Activity(props: ActivityProps) {
   return (
     <div className="relative flex min-w-0 flex-col gap-1 before:absolute before:inset-y-4 before:left-2 before:border-l before:border-line-subtle">
       {runs.map((run) => {
+        const isSubagentWave =
+          props.adapter.groupSubagents &&
+          run.every((s) => s.kind === "tool" && isAgySubagentTool(s.toolCall));
+        if (isSubagentWave) {
+          return (
+            <div key={run[0].id} className="relative min-w-0">
+              <AgySubagentCluster
+                steps={run as Extract<ExecutionStep, { kind: "tool" }>[]}
+                stopped={props.stopped}
+                loadImage={props.loadImage}
+              />
+            </div>
+          );
+        }
         const searches = run.filter(
           (s) => s.kind === "tool" && s.toolCall.kind === "search",
         ).length;

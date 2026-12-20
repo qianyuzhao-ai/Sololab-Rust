@@ -23,8 +23,10 @@ import {
   XIcon,
 } from "lucide-react";
 import {
+  AgyTaskDock,
   binding,
   Button,
+  extractLatestTurnPlan,
   formatKeys,
   getKeys,
   PromptComposer,
@@ -354,6 +356,15 @@ export function SessionStage({
     }
     return null;
   }, [composer.pending, composer.error, composer.recovery, isLiveSession]);
+
+  const latestAgyPlan = useMemo(
+    () =>
+      activeSession?.provider === "agy"
+        ? extractLatestTurnPlan(activeSession.timeline)
+        : null,
+    [activeSession?.provider, activeSession?.timeline],
+  );
+
   return (
     <main className="sl-session-stage flex min-h-0 min-w-95 flex-1 flex-col bg-surface-base">
       <header
@@ -526,6 +537,15 @@ export function SessionStage({
           )}
 
           <div className="@container shrink-0 overflow-x-clip pt-3 pb-4">
+            {latestAgyPlan && activeSession && (
+              <AgyTaskDock
+                key={activeSession.id}
+                planId={latestAgyPlan.id}
+                entries={latestAgyPlan.entries}
+                running={activeSession.runningTurn}
+                stopped={activeSession.stopReason === "cancelled"}
+              />
+            )}
             {activeSession?.readOnly ? (
               <div className={cn(
                 conversationColumn,

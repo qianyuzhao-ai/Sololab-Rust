@@ -17,6 +17,7 @@ import { ReadingTools } from "./ReadingTools";
 import { SubagentList } from "../SubagentList";
 import { timelineAdapter, type TimelineAdapter } from "./adapters";
 import { Activity } from "./Activity";
+import { AgyPlanMilestone } from "./AgyTaskDock";
 import { ExecutionProcess, PlanCard } from "./ExecutionProcess";
 import { extractTurnNavItems } from "./CodingTurnNav";
 
@@ -184,7 +185,14 @@ const TurnSection = memo(function TurnSection({
     const e = group.entry;
     switch (e.kind) {
       case "plan":
-        return (
+        return adapter.dockedPlan ? (
+          <AgyPlanMilestone
+            key={e.id}
+            entries={e.entries}
+            running={live}
+            docked={latest}
+          />
+        ) : (
           <PlanCard
             key={e.id}
             title={adapter.planTitle}
