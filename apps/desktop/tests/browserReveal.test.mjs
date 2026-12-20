@@ -220,3 +220,75 @@ test("agent tab assignments survive disconnection and may arrive before the page
   const detached = reducer(attached, { ...owners, owners: {} });
   assert.equal(current(select(detached, "b")).browserTitle, "B");
 });
+
+const native = { ...base, nativeBrowser: true };
+const info = { id: "t1", workspaceId: "w", inspectorId: 0, sessionId: "a", revision: 0,
+  title: "A", url: "http://localhost:3000/" };
+const receivePage = (state, patch = {}, type = "opened") =>
+  reducer(state, { type: "NATIVE_BROWSER", event: { type, page: { ...info, ...patch } } });
+const revealNative = (state, patch) => reducer(state, { type: "BROWSER_ACTION", event: {
+  phase: "completed", tabId: "t1", tool: "browser_open", sessionId: "a", workspaceId: "w", reveal: true, ...patch,
+} });
+
+test("Chromium only binds the originating chat's still-open placeholder", () => {
+  const pending = show(native);
+  assert.equal(receivePage(pending, { sessionId: "b" }), pending);
+  assert.equal(receivePage(pending, { workspaceId: "other" }), pending);
+  const open = receivePage(pending);
+  const updated = receivePage(open, { title: "new", revision: 2 }, "updated");
+  assert.equal(receivePage(updated, { title: "old", revision: 1 }, "updated"), updated);
+  assert.equal(receivePage(updated, { id: "t2", revision: 3 }, "updated"), updated);
+  const closed = reducer(updated, { type: "CLOSE_INSPECTOR_TAB", id: 0 });
+  assert.equal(receivePage(closed), closed);
+  assert.equal(receivePage(closed, { revision: 3 }, "updated"), closed);
+  const classic = show(base);
+  assert.equal(receivePage(classic), classic);
+});
+
+test("Chromium does not reveal other chats on an agent action or shell event", () => {
+  const a = receivePage(show(native));
+  const b = receivePage(a, { id: "t2", inspectorId: null, sessionId: "b", title: "B" });
+  assert.equal(current(b).browserTitle, "A");
+  assert.equal(revealNative(b, { tabId: "t2", sessionId: "b" }), b);
+  assert.equal(revealNative(b, { tabId: "t2" }), b);
+  assert.equal(revealNative(b, { phase: "started" }), b);
+  assert.equal(send(tool(open), b).browserProbe, undefined);
+  const switched = select(b, "b");
+  assert.equal(current(switched).browserTitle, "B");
+  assert.equal(current(receivePage(switched, { revision: 1 }, "updated")).browserTitle, "B");
+  const closed = receivePage(switched, {}, "closed");
+  assert.equal(current(closed).browserTitle, "B");
+  assert.equal(receivePage(closed, { revision: 2 }, "updated"), closed);
+});
+
+test("Chromium remembers last selected popup per chat without reviving a hidden inspector", () => {
+  const first = receivePage(show(native));
+  const popup = receivePage(first, { id: "t2", inspectorId: null });
+  const opened = reducer(popup, { type: "NATIVE_BROWSER", event: { type: "popup", source: "t1", id: "t2" } });
+  assert.equal(current(opened).browserTabId, "t2");
+  const sibling = receivePage(opened, { id: "t3", inspectorId: null, sessionId: "b" });
+  assert.equal(current(select(select(sibling, "b"), "a")).browserTabId, "t2");
+  const hidden = reducer(sibling, { type: "SET_INSPECTOR_OPEN", open: false });
+  assert.equal(revealNative(hidden, {}), hidden);
+  assert.equal(revealNative(hidden, { phase: "waiting" }), hidden);
+});
+
+test("only the unassigned native preview can bind to a first chat message", () => {
+  const pending = show({ ...native, activeSessionId: null });
+  const open = receivePage(pending, { sessionId: null });
+  assert.equal(current(open).browserSessionId, null);
+  const owned = receivePage(open, { revision: 2 }, "bound");
+  assert.equal(current(owned).browserSessionId, "a");
+  assert.equal(receivePage(owned, { revision: 3, sessionId: "b" }, "bound"), owned);
+  assert.equal(receivePage(owned, { revision: 3, sessionId: null }, "updated"), owned);
+  assert.equal(receivePage(open, { workspaceId: "other", revision: 4 }, "bound"), open);
+});
+
+test("closing a Chromium popup returns to its chat even with other projects in between", () => {
+  const one = receivePage(show(native));
+  const two = receivePage(one, { id: "t2", workspaceId: "other", sessionId: "b", inspectorId: null });
+  const three = receivePage(two, { id: "t3", inspectorId: null });
+  const selected = reducer(three, { type: "NATIVE_BROWSER", event: { type: "popup", source: "t1", id: "t3" } });
+  assert.equal(current(selected).browserTabId, "t3");
+  assert.equal(current(receivePage(selected, { id: "t3", inspectorId: null }, "closed")).browserTabId, "t1");
+});

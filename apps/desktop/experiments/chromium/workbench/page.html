@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>项目 __PROJECT__</title>
+<style>
+  :root {color-scheme:light dark; --paper:light-dark(#f7f8fa,#16181b); --ink:light-dark(#152532,#f6f6fa);
+    --accent:light-dark(#14624a,#88dfba); --muted:light-dark(#606c79,#acbbc5); --line:light-dark(#dce2e6,#333941)}
+  body {margin:0; padding:clamp(20px,6vw,50px); min-height:160vh; background:var(--paper);color:var(--ink);
+    font:15px/1.6 system-ui,sans-serif}
+  body[data-project="B"] {--accent:light-dark(#354e9b,#a5bcff)}
+  header,form,section {display:flex;align-items:center;justify-content:space-between;gap:10px}
+  header {color:var(--accent);border-bottom:1px solid var(--line);padding-bottom:18px;font-weight:600}
+  h1 {font-size:28px;margin:30px 0 6px;letter-spacing:-.5px}
+  p,small {color:var(--muted)}
+  input,button {box-sizing:border-box;font:inherit;border-radius:8px;padding:9px 14px}
+  input {border:1px solid var(--line);flex:1;min-width:0}
+  button {background:var(--accent);color:var(--paper);border:0;cursor:pointer}
+  section {margin-top:28px;padding:18px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+  a {color:var(--accent)}
+</style>
+<body data-project="__PROJECT__">
+<header><span>项目 __PROJECT__</span><small>本地预览</small></header>
+<h1 id="name"></h1>
+<p id="description"></p>
+<form><input id="field" aria-label="备注" value="原有内容"><button id="save">保存备注</button></form>
+<section><span id="note">暂无备注</span><strong id="count">保存 0 次</strong></section>
+<p id="store"></p>
+<a id="popup" href="/C" target="_blank">查看详情</a>
+<script>
+  const project = document.body.dataset.project;
+  const title = project === "A" ? "今日订单" : project === "B" ? "仓库库存" : "商品详情";
+  document.querySelector("#name").textContent = title;
+  document.title = title;
+  document.querySelector("#description").textContent = project === "A" ? "核对待发货订单并添加备注。" : "记录本次盘点需要跟进的事项。";
+  const from = localStorage.getItem("project");
+  if (!from) localStorage.setItem("project", project);
+  document.querySelector("#store").textContent = "当前工作区 " + localStorage.getItem("project");
+  let count = 0;
+  document.querySelector("form").onsubmit = event => {
+    event.preventDefault();
+    document.querySelector("#note").textContent = document.querySelector("#field").value;
+    document.querySelector("#count").textContent = "保存 " + (++count) + " 次";
+    console.error("本地诊断 " + project);
+    console.log("token=do-not-retain");
+    fetch("/missing?secret=do-not-retain");
+  };
+  window.addEventListener("scroll", () => {
+    document.title = window.scrollY > 0 ? "已滚动" : title;
+  });
+</script>
+</body></html>

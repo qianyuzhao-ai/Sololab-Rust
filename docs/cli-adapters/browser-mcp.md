@@ -2,6 +2,8 @@
 
 桌面端在 macOS 等 Unix 平台的可写会话中提供 `sololab-browser`。打开或恢复会话时，宿主通过 ACP 的 `session/new` 或 `session/load` 传入 stdio MCP 服务。模型预览、历史预读和只读回放不启用浏览器操作。升级后请重新连接已有 CLI 会话。
 
+下文介绍常规版的 agent-browser 引擎。[原生 Chromium 试用包](../experiments/chromium-workbench.md)沿用相同的 13 个 MCP 工具，直接操作工作台中的页面。原生模式下，Agent 只看得到当前聊天的标签，控制台和网络诊断仅覆盖绑定的标签。
+
 ## 从对话使用浏览器
 
 安装好 `agent-browser` 和 Chrome 后，可以请 Agent 打开网页、填写普通表单或排查页面错误。当前对话首次打开网页时会使用自己的标签页。如果当前页是未绑定的空白页，可以直接复用。对话也能通过 `browser_tabs` 选择一个尚未绑定的现有标签页。

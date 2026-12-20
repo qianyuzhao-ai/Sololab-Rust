@@ -6,6 +6,8 @@
 
 pub mod automation;
 mod context;
+#[cfg(sololab_chromium)]
+pub(crate) mod native;
 
 use crate::commands::DesktopHostState;
 use futures_util::{SinkExt, StreamExt};
@@ -87,6 +89,9 @@ impl AgentBrowserManager {
             let mut guard = self.managed_sessions.lock().unwrap();
             guard.drain().collect()
         };
+        if sessions.is_empty() && active_recordings.is_empty() {
+            return;
+        }
         let Some(binary) = resolve_agent_browser_binary() else {
             return;
         };
@@ -943,6 +948,10 @@ pub async fn browser_has_active_page(
     session_name: String,
 ) -> Result<bool, String> {
     require_session_name(&session_name)?;
+    #[cfg(sololab_chromium)]
+    if let Some(engine) = native::engine() {
+        return Ok(engine.has_page(&session_name));
+    }
     manager.sync_security_env(&state);
     Ok(matches!(
         tokio::time::timeout(
@@ -1115,6 +1124,10 @@ pub fn browser_set_security(
     manager: State<'_, AgentBrowserManager>,
     config: BrowserSecurityConfig,
 ) -> Result<BrowserSecurityConfig, String> {
+    #[cfg(sololab_chromium)]
+    if native::engine().is_some() {
+        return Err("请先关闭原生 Chromium 并重新启动应用，再修改浏览器安全策略".into());
+    }
     let saved = {
         let mut store = state
             .store

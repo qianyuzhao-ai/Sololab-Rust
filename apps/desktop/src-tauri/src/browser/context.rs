@@ -26,7 +26,7 @@ pub(super) fn safe_title(title: &str) -> String {
     log_line(title).chars().take(160).collect()
 }
 
-fn log_line(raw: &str) -> String {
+pub(super) fn log_line(raw: &str) -> String {
     static SENSITIVE: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(
         r#"(?i)\b(?:authorization|cookie|set-cookie|bearer|password|passwd|secret|(?:access[_-]?|refresh[_-]?)?token|api[_-]?key)\b|(?:\bhttps?://|/)[^\s]*[?@#]"#
@@ -151,16 +151,7 @@ pub(super) async fn inspect(
     point: Option<Point>,
     page: &Page,
 ) -> Result<Value, String> {
-    if let Some(p) = &point {
-        if !(0.0..1.0).contains(&p.x) || !(0.0..1.0).contains(&p.y) {
-            return Err("点选位置超出页面范围".into());
-        }
-    }
-    let script = format!(
-        "{}({})",
-        include_str!("inspect.js").trim_end(),
-        json!(point)
-    );
+    let script = inspect_script(point)?;
     let response = on_page(
         manager,
         session,
@@ -168,11 +159,27 @@ pub(super) async fn inspect(
         run_cli_json(manager, session, &["eval", &script]),
     )
     .await?;
-    let mut element = response["result"].clone();
+    element_result(response["result"].clone(), &page.url)
+}
+
+pub(super) fn inspect_script(point: Option<Point>) -> Result<String, String> {
+    if let Some(p) = &point {
+        if !(0.0..1.0).contains(&p.x) || !(0.0..1.0).contains(&p.y) {
+            return Err("点选位置超出页面范围".into());
+        }
+    }
+    Ok(format!(
+        "{}({})",
+        include_str!("inspect.js").trim_end(),
+        json!(point)
+    ))
+}
+
+pub(super) fn element_result(mut element: Value, url: &str) -> Result<Value, String> {
     if !element["selector"].is_string() || element.to_string().len() > 16 * 1024 {
         return Err("未能获取元素，请重新点选或先在网页中聚焦控件".into());
     }
-    element["url"] = json!(safe_url(&page.url));
+    element["url"] = json!(safe_url(url));
     element["untrusted"] = json!(true);
     Ok(element)
 }

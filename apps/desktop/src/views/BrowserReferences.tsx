@@ -44,14 +44,14 @@ function elementText(element: BrowserElement) {
   return reference(element.url, element.html, details, [selector + " {", ...css, "}"].join("\n"));
 }
 
-function diagnosticText({ entries }: BrowserDiagnostics) {
+function diagnosticText({ scope, entries }: BrowserDiagnostics) {
   const lines = entries.map(entry => {
     if ("level" in entry) return `[${entry.level}] ${entry.text}`;
     const status = entry.error || entry.status || "等待响应";
     const duration = entry.durationMs == null ? "" : `${entry.durationMs} ms`;
     return [`[${status}]`, entry.method, entry.url, entry.resourceType, duration].filter(Boolean).join("  ");
   });
-  return reference("来源为当前浏览器会话的所有标签页。", lines.join("\n"));
+  return reference(scope === "current tab" ? "来源为当前标签页。" : "来源为当前浏览器会话的所有标签页。", lines.join("\n"));
 }
 
 function cropElement(canvas: HTMLCanvasElement | null, element: BrowserElement) {
@@ -124,10 +124,18 @@ function ReferenceDialog({ preview, close, insert }: {
 
 export function useBrowserReferences(
   props: BrowserProps,
-  browser: ReturnType<typeof useBrowser>,
+  browser: Pick<ReturnType<typeof useBrowser>,
+    "sessionName" | "url" | "connected" | "canvas" | "setNotice" | "hasFrame" | "snapshotInteractive"
+  > & {
+    tabs: { id: string; active: boolean }[];
+    security: { denyActions: string[] };
+    documentId?: number;
+    runReference?: typeof runBrowserCommand;
+    preparePick?: () => Promise<void>;
+  },
   visible: boolean,
 ) {
-  const { sessionName, url, connected, canvas, setNotice } = browser;
+  const { sessionName, url, connected, canvas, setNotice, runReference = runBrowserCommand } = browser;
   const { sessionId, readOnly, onReferences } = props.chat;
   const tabId = browser.tabs.find(tab => tab.active)?.id;
   const enabled = !!(connected && visible && tabId && !readOnly && /^https?:\/\//i.test(url));
@@ -141,7 +149,7 @@ export function useBrowserReferences(
     setPreview(undefined);
     setBusy(undefined);
     return () => { generation.current++; };
-  }, [sessionId, sessionName, enabled, canPick, tabId, url]);
+  }, [sessionId, sessionName, enabled, canPick, tabId, url, browser.documentId]);
 
   async function capture(kind: Kind, {
     point, focus, fullPage = false, errorsOnly = true, filter,
@@ -149,7 +157,18 @@ export function useBrowserReferences(
     if (!enabled || !tabId || busy || preview) return;
     if (kind === "element" && !canPick) return;
     if (kind === "element" && !point && !focus) {
-      setPicking(!picking);
+      if (!picking && browser.preparePick) {
+        const current = ++generation.current;
+        setBusy(kind);
+        try {
+          await browser.preparePick();
+          if (generation.current === current) setPicking(true);
+        } catch (error) {
+          if (generation.current === current) setNotice(String(error));
+        } finally {
+          if (generation.current === current) setBusy(undefined);
+        }
+      } else setPicking(!picking);
       return;
     }
     setPicking(false);
@@ -161,7 +180,7 @@ export function useBrowserReferences(
     try {
       let result: Preview;
       if (kind === "element") {
-        const { element } = await runBrowserCommand(sessionName, { type: "inspectElement", point, page });
+        const { element } = await runReference(sessionName, { type: "inspectElement", point, page });
         if (generation.current !== current) return;
         if (!element) throw Error("未找到元素，请重新点选");
         result = {
@@ -169,17 +188,17 @@ export function useBrowserReferences(
           text: elementText(element), image: cropElement(canvas.current, element),
         };
       } else if (kind === "screenshot") {
-        const { screenshot } = await runBrowserCommand(sessionName, { type: "screenshot", fullPage, page });
+        const { screenshot } = await runReference(sessionName, { type: "screenshot", fullPage, page });
         if (!screenshot) throw Error("未能截取页面");
         result = { fileName, title, image: { data: screenshot.data, mimeType: screenshot.mimeType } };
       } else if (kind === "snapshot") {
-        const { snapshot } = await runBrowserCommand(sessionName, {
+        const { snapshot } = await runReference(sessionName, {
           type: "snapshot", interactive: browser.snapshotInteractive, compact: true, page,
         });
         if (!snapshot?.trim()) throw Error("页面暂无快照内容");
         result = { fileName, title, text: reference(pageAddress(url), snapshot) };
       } else if (kind === "console" || kind === "network") {
-        const { diagnostics } = await runBrowserCommand(sessionName, { type: "diagnostics", source: kind, errorsOnly, filter });
+        const { diagnostics } = await runReference(sessionName, { type: "diagnostics", source: kind, errorsOnly, filter });
         if (!diagnostics?.entries.length) throw Error("当前浏览器会话暂无" + title);
         result = { fileName, title: title + " · " + diagnostics.entries.length + " 条", text: diagnosticText(diagnostics) };
       } else return;
@@ -217,7 +236,7 @@ export function useBrowserReferences(
   }, [picking]);
 
   return {
-    picking: picking || busy === "element", busy, capture, enabled, canPick,
+    picking: picking || busy === "element", pickingReady: picking, busy, capture, enabled, canPick,
     pick(event: React.MouseEvent<HTMLCanvasElement>) {
       const rect = event.currentTarget.getBoundingClientRect();
       void capture("element", {

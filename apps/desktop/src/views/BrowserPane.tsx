@@ -26,7 +26,6 @@ import {
   VideoIcon,
   WifiOffIcon,
   XIcon,
-  type LucideIcon,
 } from "lucide-react";
 import { Button, Chip, cn, Input, NativeSelect, Switch, Textarea } from "@sololab/ui";
 import { isTauriRuntime } from "../bridge/tauriBridge";
@@ -35,37 +34,17 @@ import { useBrowserAutomation } from "./useBrowserAutomation";
 import { useBrowserReferences } from "./BrowserReferences";
 import { useBrowser, type BrowserProps } from "./useBrowser";
 
-function Tool({
-  icon: Icon,
-  label,
-  onClick,
-  disabled,
-  selected,
-}: {
-  icon: LucideIcon;
-  label: string;
-  onClick: () => void;
-  disabled?: boolean;
-  selected?: boolean;
-}) {
-  return (
-    <Button
-      aria-label={label}
-      title={label}
-      type="button"
-      size="icon-sm"
-      variant="ghost"
-      aria-pressed={selected}
-      disabled={disabled}
-      onClick={onClick}
-    >
-      <Icon className="size-3.5" strokeWidth={1.8} />
-    </Button>
-  );
-}
+import { chromiumMode } from "../bridge/nativeBrowser";
+import { BrowserHandoff, Tool } from "./BrowserControls";
+import { NativeBrowserPane } from "./NativeBrowserPane";
 
 export function BrowserPane(props: BrowserProps) {
   const [privateSession, setPrivateSession] = useState<string | null>(null);
+  if (chromiumMode?.active) {
+    return props.active && props.activeTab
+      ? <NativeBrowserPane key={props.activeTab.id} {...props} tab={props.activeTab} />
+      : null;
+  }
   return (
     <BrowserSession
       key={privateSession ?? "shared"}
@@ -370,20 +349,7 @@ function BrowserSession(props: BrowserProps & {
       </form>
 
       {refs.dialog}
-      {automation.pause && (
-        <div className="flex flex-wrap items-center gap-2 border-b border-line-subtle bg-status-warning-subtle px-3 py-2">
-          <div className="min-w-32 flex-1 wrap-anywhere text-status-warning" role="status">
-            <div className="font-medium">{automation.owner ? automation.owner + " 请求你接管浏览器" : "你已接管浏览器"}</div>
-            {automation.pause.reason && <div>{automation.pause.reason}</div>}
-            <div className="text-meta">已暂停工作区内的浏览器工具和托管命令。</div>
-          </div>
-          {automation.stop && <Button variant="outline" size="xs" disabled={automation.pending}
-            onClick={() => void automation.stop?.()}>停止任务</Button>}
-          <Button size="xs" disabled={automation.pending} onClick={() => void automation.control("resume")}>
-            交还控制权
-          </Button>
-        </div>
-      )}
+      <BrowserHandoff automation={automation} />
       {!menu && connected && browser.navigationError && (
         <div role="alert" className="flex items-center gap-2 border-b border-line-subtle px-3 py-2 text-caption">
           <span className="min-w-0 flex-1 break-words text-status-error">

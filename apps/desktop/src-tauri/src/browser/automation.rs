@@ -100,6 +100,15 @@ impl Drop for Workspace {
 }
 
 impl Workspace {
+    #[cfg(sololab_chromium)]
+    pub(super) fn remove_tab(&self, id: &str) {
+        self.bindings
+            .lock()
+            .unwrap()
+            .owners
+            .retain(|_, owner| owner.tab_id != id);
+    }
+
     pub(super) fn sync_tabs(&self, tabs: &[BrowserTabInfo]) {
         if tabs.iter().any(|tab| tab.target_id.is_none()) {
             return;

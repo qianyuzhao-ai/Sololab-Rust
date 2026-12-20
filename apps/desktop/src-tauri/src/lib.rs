@@ -34,6 +34,11 @@ use tauri::{Emitter, Manager};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(all(sololab_chromium, feature = "chromium-smoke"))]
+    if !browser::native::smoke::isolated() {
+        eprintln!("Run the smoke bundle only via its isolated verifier");
+        return;
+    }
     let _ = tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
@@ -46,6 +51,8 @@ pub fn run() {
     #[cfg(not(unix))]
     let builder = tauri::Builder::default();
     let host_state = DesktopHostState::default();
+    #[cfg(sololab_chromium)]
+    let builder = builder.plugin(browser::native::plugin(&host_state));
     let session_mgr_for_events = Arc::clone(&host_state.session_manager);
     let session_mgr_for_exit = Arc::clone(&host_state.session_manager);
 
@@ -101,6 +108,8 @@ pub fn run() {
                 && matches!(payload.event(), tauri::webview::PageLoadEvent::Started)
             {
                 webview.state::<terminal::Terminals>().close_all();
+                #[cfg(sololab_chromium)]
+                browser::native::reset();
                 #[cfg(target_os = "macos")]
                 let _ = webview.run_on_main_thread(|| {
                     voice::reset_composer();
@@ -126,22 +135,30 @@ pub fn run() {
                     }
                 })?;
             }
-            #[cfg(target_os = "macos")]
-            voice::install(app.handle());
-            #[cfg(target_os = "macos")]
-            screenshot::install(app.handle());
-            #[cfg(target_os = "macos")]
-            if let Err(error) = usage_tray::setup(app) {
-                tracing::warn!(%error, "Could not create usage tray");
-            } else {
-                usage::prefetch(app.handle());
+            #[cfg(all(sololab_chromium, feature = "chromium-smoke"))]
+            browser::native::smoke::start(app)?;
+            #[cfg(all(
+                target_os = "macos",
+                not(all(sololab_chromium, feature = "chromium-smoke"))
+            ))]
+            {
+                voice::install(app.handle());
+                screenshot::install(app.handle());
+                if let Err(error) = usage_tray::setup(app) {
+                    tracing::warn!(%error, "Could not create usage tray");
+                } else {
+                    usage::prefetch(app.handle());
+                }
             }
             let app_handle = app.handle().clone();
             let mut rx = session_mgr_for_events.subscribe();
             tauri::async_runtime::spawn(async move {
                 forward_acp_events(&mut rx, |event| {
                     let _ = app_handle.emit_to("main", "sololab://acp-event", event);
-                    #[cfg(target_os = "macos")]
+                    #[cfg(all(
+                        target_os = "macos",
+                        not(all(sololab_chromium, feature = "chromium-smoke"))
+                    ))]
                     notifications::on_event(event);
                 })
                 .await;
@@ -164,6 +181,12 @@ pub fn run() {
             usage::hide_usage_panel,
             #[cfg(unix)]
             canvas_mcp::canvas_mcp_reply,
+            #[cfg(sololab_chromium)]
+            browser::native::commands::native_browser,
+            #[cfg(sololab_chromium)]
+            browser::native::commands::native_browser_layout,
+            #[cfg(sololab_chromium)]
+            browser::native::commands::native_browser_preference,
             browser::browser_env_status,
             browser::browser_install,
             browser::browser_resolve_session,
@@ -245,6 +268,16 @@ pub fn run() {
                 if !unsafe { sololab_install_dock_icon() } {
                     eprintln!("Could not load DockDark.icns, keeping the default Dock icon");
                 }
+            }
+            #[cfg(sololab_chromium)]
+            match &event {
+                // The notes close handler may still veto window close. Drain
+                // Chromium only once the application itself requests exit.
+                tauri::RunEvent::ExitRequested { api, .. } if browser::native::prevent_exit() => {
+                    api.prevent_exit()
+                }
+                tauri::RunEvent::Exit => browser::native::shutdown(),
+                _ => {}
             }
             if let tauri::RunEvent::Exit = event {
                 #[cfg(target_os = "macos")]

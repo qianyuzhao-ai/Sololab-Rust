@@ -1,4 +1,6 @@
 use super::{tools, Action, Bindings, Owner, Pause, Workspace};
+#[cfg(sololab_chromium)]
+use crate::browser::native;
 use crate::browser::{
     connected_stream_port, context, parse_snapshot_text, parse_tab_list, run_cli_json, screenshot,
     AgentBrowserManager, BrowserTabInfo as Tab,
@@ -159,6 +161,17 @@ impl Bindings {
     }
 }
 
+fn native_enabled() -> bool {
+    #[cfg(sololab_chromium)]
+    {
+        native::engine().is_some()
+    }
+    #[cfg(not(sololab_chromium))]
+    {
+        false
+    }
+}
+
 impl Connection {
     fn set_refs_ready(&self, ready: bool) {
         let mut bindings = self.workspace.bindings.lock().unwrap();
@@ -189,6 +202,12 @@ impl Connection {
     }
 
     async fn tabs(&self, manager: &AgentBrowserManager) -> Result<Vec<Tab>, String> {
+        #[cfg(sololab_chromium)]
+        if let Some(engine) = native::engine() {
+            // This list is scoped to one conversation. Never prune bindings
+            // for other conversations with a partial list.
+            return Ok(engine.tabs(&self.name, self.workspace_id.as_deref(), &self.session));
+        }
         let tabs = parse_tab_list(&run_cli_json(manager, &self.name, &["tab"]).await?);
         if tabs.is_empty() {
             return Err("无法读取标签页，请检查 agent-browser 版本".into());
@@ -225,6 +244,14 @@ impl Connection {
         {
             return Err("该标签页已绑定其他对话".into());
         }
+        if native_enabled() {
+            let changed = self.tab_id().as_deref() != Some(&tab.id);
+            self.workspace.bindings.lock().unwrap().select(self, tab)?;
+            if changed {
+                self.set_refs_ready(false);
+            }
+            return Ok(());
+        }
         if !tab.active {
             let switched = run_cli_json(manager, &self.name, &["tab", key]).await?;
             if switched["targetId"] != key {
@@ -239,6 +266,25 @@ impl Connection {
         manager: &AgentBrowserManager,
         url: Option<&str>,
     ) -> Result<Vec<Tab>, String> {
+        #[cfg(sololab_chromium)]
+        if let Some(engine) = native::engine() {
+            let id = engine
+                .open(
+                    &self.name,
+                    self.workspace_id.clone(),
+                    Some(self.session.clone()),
+                    None,
+                    url,
+                )
+                .await?;
+            let tabs = self.tabs(manager).await?;
+            let tab = tabs.iter().find(|t| t.id == id).ok_or(GONE)?;
+            self.focus(manager, tab).await?;
+            if url.is_some() {
+                engine.wait_loaded(&id).await?;
+            }
+            return self.tabs(manager).await;
+        }
         let mut command = vec!["tab", "new"];
         if let Some(url) = url {
             command.push(url);
@@ -282,6 +328,12 @@ impl Connection {
                     if tabs.len() == 1 {
                         return Err("请保留最后一个标签页".into());
                     }
+                    #[cfg(sololab_chromium)]
+                    if let Some(engine) = native::engine() {
+                        engine.close(&tab.id).await?;
+                        self.workspace.remove_tab(&tab.id);
+                        return Ok(self.list(&self.tabs(manager).await?));
+                    }
                     run_cli_json(manager, &self.name, &["tab", "close", key]).await?;
                 }
                 self.tabs(manager).await?
@@ -301,6 +353,12 @@ impl Connection {
         let mut pause = self.workspace.pause.subscribe();
         let lock = self.workspace.serial.lock().await;
         if tool == "browser_status" {
+            #[cfg(sololab_chromium)]
+            if let Some(engine) = native::engine() {
+                return Ok(json!({"installed":true,"engine":"chromium",
+                    "connected":!engine.tabs(&self.name,self.workspace_id.as_deref(),&self.session).is_empty(),
+                    "paused":pause.borrow().is_some(),"boundTabId":self.tab_id()}));
+            }
             return Ok(
                 json!({"installed":sololab_env::browser::resolve_agent_browser_binary().is_some(),
                 "connected":connected_stream_port(manager,&self.name).await.is_some(),
@@ -318,7 +376,9 @@ impl Connection {
             return Err(RESUMED.into());
         }
 
-        manager.track_session(&self.name);
+        if !native_enabled() {
+            manager.track_session(&self.name);
+        }
         let tabs = self.tabs(manager).await?;
         if pause.borrow().is_some() {
             return Err(PAUSED.into());
@@ -340,7 +400,7 @@ impl Connection {
                 tabs.iter().find(|t| {
                     t.active
                         && bindings.available(self.id, t)
-                        && (tool != "browser_open" || t.url == "about:blank")
+                        && (native_enabled() || tool != "browser_open" || t.url == "about:blank")
                 })
             })
         };
@@ -410,6 +470,13 @@ impl Connection {
         if tool == "browser_open" {
             self.set_refs_ready(false);
         }
+        #[cfg(sololab_chromium)]
+        if let Some(engine) = native::engine() {
+            if tool == "browser_snapshot" {
+                return self.snapshot(manager, args["interactive"] == true).await;
+            }
+            return engine.action(&tab.id, tool, args).await;
+        }
         let pixels = args["pixels"].as_u64().unwrap_or(600).to_string();
         let command = match tool {
             "browser_open" => vec!["open", args["url"].as_str().unwrap()],
@@ -465,19 +532,26 @@ impl Connection {
         manager: &AgentBrowserManager,
         interactive: bool,
     ) -> Result<Value, String> {
+        #[cfg(sololab_chromium)]
+        if let Some(engine) = native::engine() {
+            let id = self.tab_id().ok_or(GONE)?;
+            let tree = engine.snapshot(&id, interactive, true).await?;
+            return Ok(self.snapshot_result(&tree));
+        }
         let args: &[&str] = if interactive {
             &["snapshot", "-i", "-c"]
         } else {
             &["snapshot", "-c"]
         };
         let result = run_cli_json(manager, &self.name, args).await?;
-        let tree = parse_snapshot_text(&result);
+        Ok(self.snapshot_result(&parse_snapshot_text(&result)))
+    }
+
+    fn snapshot_result(&self, tree: &str) -> Value {
         self.set_refs_ready(true);
         let mut chars = tree.chars();
         let text: String = chars.by_ref().take(48000).collect();
-        Ok(
-            json!({"tabId":self.tab_id(),"snapshot":text,"truncated":chars.next().is_some(),"untrusted":true}),
-        )
+        json!({"tabId":self.tab_id(),"snapshot":text,"truncated":chars.next().is_some(),"untrusted":true})
     }
 }
 

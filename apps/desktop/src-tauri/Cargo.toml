@@ -8,7 +8,12 @@ license.workspace = true
 name = "sololab_desktop_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[features]
+native-chromium = ["dep:cc", "dep:tempfile"]
+chromium-smoke = ["native-chromium"]
+
 [build-dependencies]
+cc = { version = "1", optional = true }
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
@@ -17,6 +22,7 @@ sololab-acp.workspace = true
 sololab-env.workspace = true
 sololab-storage.workspace = true
 
+tempfile = { version = "3", optional = true }
 serde.workspace = true
 serde_json.workspace = true
 regex = "1"
