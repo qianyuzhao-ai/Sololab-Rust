@@ -115,7 +115,8 @@ fn main() {
         .tempdir()
         .expect("temporary CEF profile");
     let path = profile.path().to_owned();
-    let status = tauri::Builder::default()
+    let mut profile = Some(profile);
+    tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![layout])
         .setup(move |app| {
             let window = app.get_webview_window("main").unwrap();
@@ -135,7 +136,7 @@ fn main() {
         })
         .build(tauri::generate_context!())
         .expect("cannot build lab")
-        .run_return(|_, event| match event {
+        .run(move |_, event| match event {
             RunEvent::WindowEvent {
                 event: WindowEvent::CloseRequested { api, .. },
                 ..
@@ -149,9 +150,16 @@ fn main() {
                     api.prevent_exit()
                 }
             }
-            RunEvent::Exit => unsafe { lab_stop() },
+            RunEvent::Exit => {
+                unsafe { lab_stop() }
+                // AppKit can exit directly after applicationWillTerminate.
+                // Rust code following the event loop may never run in that path.
+                if let Some(profile) = profile.take() {
+                    if let Err(error) = profile.close() {
+                        eprintln!("Could not remove temporary CEF profile: {error}");
+                    }
+                }
+            }
             _ => {}
         });
-    drop(profile);
-    std::process::exit(status);
 }

@@ -292,7 +292,11 @@ try {
     await verify();
   } finally {
     const closed = await Promise.allSettled([...sessions].map(session => cli("--session", session, "close")));
-    if (host.exitCode === null && !host.signalCode) host.stdin.end("quit\n");
+    if (host.exitCode === null && !host.signalCode) {
+      // Exercise both Apple-menu termination and the Tauri window close path.
+      if (nativeOnly && layout) send("app-quit");
+      else host.stdin.end("quit\n");
+    }
     const timeout = setTimeout(() => host.kill("SIGKILL"), 12000);
     const status = await exit;
     clearTimeout(timeout);

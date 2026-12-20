@@ -338,7 +338,9 @@ extern "C" void lab_probe(const char *command) {
     NSString *action = [NSString stringWithUTF8String:command];
     static NSPoint drag;
     double x, y, delta;
-    if ([action isEqual:@"drop-b"] && selected == 0) {
+    if ([action isEqual:@"app-quit"]) {
+        dispatch_async(dispatch_get_main_queue(), ^{ [NSApp terminate:nil]; });
+    } else if ([action isEqual:@"drop-b"] && selected == 0) {
         detach(pages[1]);
     } else if ([action isEqual:@"state"]) {
         int owner = -1;
