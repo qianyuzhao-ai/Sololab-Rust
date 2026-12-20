@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { NotesIndex } from "@sololab/shared-types";
 import { Button, NavigationItem, SegmentedControl } from "@sololab/ui";
 import {
@@ -64,22 +64,34 @@ export default function Notebook({ store, space, onCapture, onExpand, onWorkbenc
   const [dialog, setDialog] = useState<{ kind: Panel; parentId?: string }>();
   const [nav, setNav] = useState(true);
   const [drawer, setDrawer] = useState(false);
-  const navOpen = space ? nav : drawer;
-  const toggleNav = () => space ? setNav(v => !v) : setDrawer(v => !v);
+  const root = useRef<HTMLDivElement>(null);
+  const [wide, setWide] = useState(false);
+  useEffect(() => {
+    if (space) return;
+    const observer = new ResizeObserver(([entry]) => {
+      // Allow 248px for the library and at least 320px for the compact editor.
+      setWide(entry.contentRect.width >= 248 + 320);
+    });
+    observer.observe(root.current!);
+    return () => observer.disconnect();
+  }, [space]);
+  const docked = space || wide;
+  const navOpen = docked ? nav : drawer;
+  const toggleNav = () => docked ? setNav(v => !v) : setDrawer(v => !v);
   const active = location?.id ?? "";
   const tree = useMemo(() => pageTree(index?.pages.map(p => p.id === current?.id
     ? { ...p, title: current.title, favorite: current.favorite, parentId: current.parentId } : p) ?? []),
     [index, current?.id, current?.title, current?.favorite, current?.parentId]);
 
-  useEffect(() => { setDrawer(false); }, [space]);
+  useEffect(() => { setDrawer(false); }, [docked]);
   useEffect(() => {
-    if (!drawer || space || dialog) return;
+    if (!drawer || docked || dialog) return;
     function escape(e: KeyboardEvent) {
       if (e.key === "Escape" && !e.defaultPrevented && !e.isComposing) setDrawer(false);
     }
     window.addEventListener("keydown", escape);
     return () => window.removeEventListener("keydown", escape);
-  }, [drawer, space, dialog]);
+  }, [drawer, docked, dialog]);
 
   const open: OpenPage = (id, blockId) => {
     setDrawer(false);
@@ -98,10 +110,10 @@ export default function Notebook({ store, space, onCapture, onExpand, onWorkbenc
   const recent = index?.pages.filter(p => p.id !== "journal")
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 5) ?? [];
 
-  return <div className="sl-notes" data-compact={!space} data-navigation={navOpen}>
-    {index && navOpen && <Navigation compact={!space} {...{ store, tree, index, active, query, open, panel, today, onCapture, onBack }}
+  return <div ref={root} className="sl-notes" data-docked={docked} data-compact={!space} data-navigation={navOpen}>
+    {index && navOpen && <Navigation compact={!space} drawer={!docked} {...{ store, tree, index, active, query, open, panel, today, onCapture, onBack }}
       close={toggleNav} setQuery={filter} />}
-    <div className="note-viewport" inert={!space && navOpen}>
+    <div className="note-viewport" inert={!docked && navOpen}>
       {error && <div className="note-error" role="alert">
         <span>{error}</span>
         {dirty && <Button size="sm" variant="outline" onClick={() => run(store.saveCopy())}>另存草稿</Button>}
@@ -115,7 +127,7 @@ export default function Notebook({ store, space, onCapture, onExpand, onWorkbenc
       </div> : current ?
         <PageEditor key={editorKey} page={current} compact={!space} jump={location}
           {...{ store, tree, open, panel, onExpand, onWorkbench, navOpen, toggleNav, saveState }}
-          search={q => { filter(q); if (space) setNav(true); else setDrawer(true); }} />
+          search={q => { filter(q); if (docked) setNav(true); else setDrawer(true); }} />
         : <main className="paper">
           <header className="bar" data-tauri-drag-region>
             <Tool icon={PanelLeft} label="切换笔记导航" pressed={navOpen} onClick={toggleNav} />
@@ -149,7 +161,7 @@ export default function Notebook({ store, space, onCapture, onExpand, onWorkbenc
         </main>}
       {busy && <span className="sr-only" role="status">正在处理笔记</span>}
     </div>
-    {!space && navOpen && <div className="note-scrim" aria-hidden="true" onClick={() => setDrawer(false)} />}
+    {!docked && navOpen && <div className="note-scrim" aria-hidden="true" onClick={() => setDrawer(false)} />}
     {dialog && <Panels {...dialog} {...{ store, tree }} page={current} close={() => { setDialog(undefined); filter(""); }} />}
   </div>;
 }

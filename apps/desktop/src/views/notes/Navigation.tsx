@@ -11,6 +11,7 @@ import type { NotesStore } from "./store";
 
 interface Props {
   compact: boolean;
+  drawer: boolean;
   store: NotesStore;
   tree: PageTree;
   index: NotesIndex;
@@ -26,15 +27,15 @@ interface Props {
 }
 
 export function Navigation({
-  compact, tree, index, active, query, setQuery, open, store, panel, today, onBack, onCapture, close,
+  compact, drawer, tree, index, active, query, setQuery, open, store, panel, today, onBack, onCapture, close,
 }: Props) {
   const [hits, setHits] = useState<NoteSearchHit[]>([]);
   const [error, setError] = useState("");
-  const [closed, setClosed] = useState<Set<string>>(() => new Set());
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
   const list = useRef<HTMLUListElement>(null);
   const favorites = index.pages.filter(p => p.favorite);
   const key = query.trim();
-  const hidden = tree.ancestors(active).some(p => closed.has(p.id));
+  const hidden = tree.ancestors(active).some(p => !expandedIds.has(p.id));
   const parentId = tree.byId.get(active)?.parentId;
   useEffect(() => {
     if (!key) return;
@@ -49,17 +50,12 @@ export function Navigation({
 
   useEffect(() => {
     if (key) return;
-    setClosed(prev => {
-      const next = new Set(prev);
-      for (const p of tree.ancestors(active)) next.delete(p.id);
-      return next;
-    });
     const frame = requestAnimationFrame(() => list.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest" }));
     return () => cancelAnimationFrame(frame);
   }, [active, key, parentId]);
 
   function toggle(id: string) {
-    setClosed(prev => {
+    setExpandedIds(prev => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id); else next.add(id);
       return next;
@@ -77,7 +73,7 @@ export function Navigation({
 
   function branch(page: NotePage, depth: number): React.ReactNode {
     const children = tree.childrenOf(page.id);
-    const expanded = !closed.has(page.id);
+    const expanded = expandedIds.has(page.id);
     const Arrow = expanded ? ChevronDown : ChevronRight;
     return <li key={page.id}>
       <div className="page-row" style={{ "--depth": Math.min(depth, 5) } as CSSProperties}>
@@ -103,7 +99,7 @@ export function Navigation({
       {compact && <Tool label="收起笔记导航" icon={X} onClick={close} />}
     </header>
     <div className="library-search">
-      <SearchField autoFocus={compact} aria-label="搜索笔记" placeholder="搜索笔记和标签" value={query} onValueChange={setQuery} />
+      <SearchField autoFocus={drawer} aria-label="搜索笔记" placeholder="搜索笔记和标签" value={query} onValueChange={setQuery} />
     </div>
     <nav className="nav" aria-label="笔记页面">
       {key ? <>

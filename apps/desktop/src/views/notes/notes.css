@@ -46,10 +46,12 @@
   &[data-compact=false] .library-head, &[data-compact=false][data-navigation=false] .paper > .bar {
     padding-left: var(--sidebar-toggle-inset, 16px);
   }
-  &[data-compact=true] {
+  &[data-docked=false] {
     .library { position: absolute; z-index: var(--z-drawer); inset: 0 auto 0 0; box-shadow: var(--shadow-floating); }
-    .bar { padding-inline: 8px; gap: 4px; height: 40px; }
     .note-scrim { position: absolute; inset: 0; z-index: 1; background: var(--color-overlay); }
+  }
+  &[data-compact=true] {
+    .bar { padding-inline: 8px; gap: 4px; height: 40px; }
     .task-list { padding-inline: 22px; }
     article { padding-top: 18px; }
   }

@@ -71,6 +71,9 @@ export function notesTests({ open, workspace, checkAccessibility, engine }) {
     assert.ok(await row.locator('[data-slot="navigation-item"] svg').isVisible());
     await row.hover();
     assert.equal(await row.locator('[data-slot="navigation-item"] svg').isVisible(), false);
+    assert.equal(await button(child, tree).count(), 0);
+    await button("展开「" + parent + "」的子页面").click();
+    await button(child, tree).waitFor();
     await button("收起「" + parent + "」的子页面").click();
     assert.equal(await button(child, tree).count(), 0);
     assert.equal(await label("笔记标题").inputValue(), child);
@@ -85,10 +88,25 @@ export function notesTests({ open, workspace, checkAccessibility, engine }) {
     const pane = await page.locator(".sl-notes .paper").boundingBox();
     assert.ok(pane.width >= 319 && pane.width <= 320); // 320px including the divider
     assert.ok(await page.locator(".sl-notes .paper").evaluate(el => el.scrollWidth === el.clientWidth));
+    await button("切换笔记导航").click();
+    await page.locator(".note-scrim").waitFor();
+    assert.equal(await button(child, tree).count(), 0);
+    await button("收起笔记导航").click();
     await button("撤销").click();
     assert.equal((await body.innerText()).trim(),"");
     await button("重做").click();
     assert.equal(await body.innerText(),"读懂一段代码");
+    await page.setViewportSize({ width: 1600, height: 800 });
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.getByRole("separator", {name: "调整右侧栏宽度"}).press("End");
+    await tree.waitFor();
+    assert.equal(await page.locator(".note-scrim").count(), 0);
+    const library = await page.locator(".sl-notes .library").boundingBox();
+    assert.ok((await page.locator(".sl-notes .paper").boundingBox()).x >= library.x + library.width);
+    await button("展开「" + parent + "」的子页面").press("Enter");
+    await button(child, tree).click();
+    await tree.waitFor();
+    await page.emulateMedia({ colorScheme: "light" });
     await button("回到独立笔记空间").click();
     assert.ok(await page.evaluate(() => window.originalEditor === document.querySelector(".bn-editor")));
     await body.click();
