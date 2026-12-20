@@ -658,6 +658,7 @@ pub async fn send_acp_prompt(
     window: tauri::Window,
     session_id: String,
     mut text: String,
+    prepared: tauri::ipc::Channel<String>,
     attachments: Option<Vec<PromptContentBlock>>,
     notes: Option<Vec<sololab_protocol::notes::NoteReference>>,
     state: State<'_, DesktopHostState>,
@@ -670,6 +671,8 @@ pub async fn send_acp_prompt(
     let mut context = crate::memory::prompt_context(&state, &session_id, &text).await;
     context.suffix = selected + &context.suffix;
     text.push_str(&context.suffix);
+    // Capture the final text before the CLI runs. Attachments already live on the turn.
+    let _ = prepared.send(text.clone());
     if !text.trim().is_empty() {
         blocks.push(PromptContentBlock::Text { text });
     }

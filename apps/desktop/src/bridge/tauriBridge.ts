@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type {
   ActiveSessionSummary,
@@ -177,8 +177,12 @@ export const tauriBridge: HostBridge = {
     text: string,
     attachments: PromptAttachment[] = [],
     notes?: NoteReference[],
+    onPrepared?: (text: string) => void,
   ): Promise<PromptResult> {
+    const prepared = new Channel<string>();
+    prepared.onmessage = text => onPrepared?.(text);
     return invoke<PromptResult>("send_acp_prompt", {
+      prepared,
       sessionId,
       text,
       attachments: attachments.map((a) => a.content),
@@ -284,4 +288,13 @@ export function listProjectProcesses(workspaceId: string) {
 
 export function stopProjectProcess(workspaceId: string, id: string) {
   return invoke<void>("stop_project_process", { workspaceId, id });
+}
+
+export async function saveConversation(json: string) {
+  if (isTauriRuntime()) return invoke<void>("export_conversation", { json });
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([json], { type: "application/json" }));
+  link.download = "SoloLab-" + Date.now() + ".json";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }

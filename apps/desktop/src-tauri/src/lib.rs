@@ -6,6 +6,7 @@ mod canvas_files;
 #[cfg(unix)]
 pub mod canvas_mcp;
 pub mod commands;
+mod conversation_export;
 #[cfg(target_os = "macos")]
 mod fullscreen;
 mod git;
@@ -204,6 +205,7 @@ pub fn run() {
             set_agy_plan_preference,
             start_acp_session,
             send_acp_prompt,
+            conversation_export::export_conversation,
             notes::notes_request,
             memory::memory_request,
             memory::open_memory_folder,

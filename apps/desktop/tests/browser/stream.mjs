@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { readFile } from "node:fs/promises";
 
 // Exercise the real desktop controller and stream. Only the host is simulated.
 const host = `
@@ -59,6 +60,77 @@ export function streamTests({ open, workspace, checkAccessibility, focused }) {
     await page.waitForFunction(() => window.liveSession);
     return page;
   }
+
+  test("conversation JSON reads unopened history without changing the active session", async t => {
+    const page = await open(t, "/", page => workspace(page, host + `
+      tauriBridge.listSessions = async () => Array.from({ length: 6 }, (_, i) => ({
+        sessionId: String(i), cwd: "/elsewhere", title: "会话 " + i,
+        updatedAt: "2026-01-0" + (6 - i) + "T00:00:00Z",
+      }));
+      tauriBridge.loadSession = async (provider, sessionId, acpSessionId, cwd, preview) => {
+        if (!preview) window.liveSession = acpSessionId;
+        return { summary: { provider, sessionId, acpSessionId, cwd }, history: [
+          { sessionId, type: "user_message_delta", text: "内容 " + acpSessionId },
+        ] };
+      };
+    `));
+    const row = i => page.getByRole("button", { name: "会话 " + i, exact: true });
+    await row(0).click();
+    await page.waitForFunction(() => window.liveSession === "0");
+    await row(5).press("Shift+F10");
+    const download = page.waitForEvent("download");
+    await page.getByRole("menuitem", { name: "导出为 JSON…" }).click();
+    const file = await download;
+    const data = JSON.parse(await readFile(await file.path(), "utf8"));
+    assert.equal(data.turns[0].input.replayText, "内容 5");
+    assert.equal(data.session.acpSessionId, "5");
+    assert.equal(await row(0).getAttribute("aria-current"), "page");
+    assert.equal(await page.evaluate(() => window.liveSession), "0");
+  });
+
+  test("conversation JSON preserves replay context and live ACP input in turn order", async t => {
+    const page = await open(t, "/", page => workspace(page, host + String.raw`
+      tauriBridge.loadSession = async (provider, sessionId, acpSessionId, cwd, preview) => {
+        if (!preview) window.liveSession = sessionId;
+        return { summary: { provider, sessionId, acpSessionId, cwd }, history: [
+          { sessionId, type: "user_message_delta", text: "旧消息" + "\n\n" +
+            ["<sololab-memory-context>", "memory", '[{"memoryId":"m","text":"历史记忆"}]', "</sololab-memory-context>"].join("\n") },
+          { sessionId, type: "message_delta", text: "第一轮回复" },
+        ] };
+      };
+      tauriBridge.sendPrompt = async (_, text, files, notes, prepared) => {
+        prepared(text + "\n\n" +
+          ["<sololab-note-context>", "notes", '[{"pageId":"p","text":"发送时的笔记"}]', "</sololab-note-context>"].join("\n"));
+        window.emit({ type: "message_delta", text: "第二轮回复" });
+        window.emit({ type: "turn_completed", stopReason: "end_turn", turnTokens: { inputTokens: 42 } });
+      };
+    `));
+    const row = page.getByRole("button", { name: "示例会话", exact: true });
+    await row.click();
+    await page.waitForFunction(() => window.liveSession);
+    const input = page.getByRole("textbox", { name: "输入消息" });
+    await input.click();
+    await page.keyboard.insertText("新消息");
+    await page.keyboard.press("Enter");
+    await page.getByText("第二轮回复", { exact: true }).first().waitFor();
+    await row.click({ button: "right" });
+    const download = page.waitForEvent("download");
+    await page.getByRole("menuitem", { name: "导出为 JSON…" }).click();
+    const file = await download;
+    assert.match(file.suggestedFilename(), /[.]json$/);
+    const data = JSON.parse(await readFile(await file.path(), "utf8"));
+    assert.equal(data.turns.length, 2);
+    const [first, second] = data.turns;
+    assert.equal(first.input.source, "history_replay");
+    assert.equal(first.input.text, "旧消息");
+    assert.equal(first.input.contextSections[0].items[0].text, "历史记忆");
+    assert.equal(first.entries[0].text, "第一轮回复");
+    assert.equal(second.input.request.params.sessionId, "test");
+    assert.match(second.input.request.params.prompt[0].text, /发送时的笔记/);
+    assert.equal(second.input.contextSections[0].items[0].pageId, "p");
+    assert.equal(second.input.turnTokens.inputTokens, 42);
+    assert.equal(second.entries[0].text, "第二轮回复");
+  });
 
   test("background replies stay unread across pinning until opened", async (t) => {
     const page = await chat(t);

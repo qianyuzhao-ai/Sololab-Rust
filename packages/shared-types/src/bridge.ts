@@ -90,6 +90,7 @@ export interface HostBridge {
     text: string,
     attachments?: PromptAttachment[],
     notes?: NoteReference[],
+    onPrepared?: (text: string) => void,
   ): Promise<PromptResult>;
   cancelPrompt(sessionId: string): Promise<void>;
   setMode(sessionId: string, modeId: string): Promise<void>;

@@ -1,5 +1,7 @@
 import type {
   AgentProviderId,
+  ContextUsageSnapshot,
+  PendingPermissionRequest,
   ToolCallSnapshot,
   MessagePhase,
   PlanEntry,
@@ -10,12 +12,18 @@ import type {
   SubagentProgressInfo,
 } from "@sololab/shared-types";
 export type TimelineEntry =
-  | { id: string; kind: "approval"; approvalId: string; decision?: string }
+  | { id: string; kind: "approval"; approvalId: string; request?: PendingPermissionRequest; decision?: string }
   | {
       id: string;
       kind: "user";
       text: string;
       noteIds?: string[];
+      preparedText?: string;
+      replayText?: string;
+      stopReason?: string;
+      turnTokens?: ContextUsageSnapshot["turnTokens"];
+      contextUsage?: ContextUsageSnapshot;
+      modelId?: string;
       attachments?: (string | { name: string; imageUrl: string })[];
       createdAt: string;
       files?: PromptAttachment[];

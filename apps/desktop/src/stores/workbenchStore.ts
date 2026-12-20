@@ -1,3 +1,5 @@
+import { conversationExport } from "./conversationExport";
+import { saveConversation } from "../bridge/tauriBridge";
 import { applyDocumentTheme } from "../theme";
 import { hasWorkspaceBrowserPage, onBrowserAction, type BrowserToolAction } from "../bridge/browser";
 import { browserAction, completedBrowserAction, type BrowserAction } from "./browserReveal";
@@ -181,12 +183,14 @@ type Action =
   | { type: "LOAD_FAILED"; sessionId: string; message: string }
   | {
       type: "APPEND_USER_TURN";
+      turnId: string;
       sessionId: string;
       text: string;
       noteIds?: string[];
       files?: PromptAttachment[];
       attachments?: Extract<TimelineEntry, { kind: "user" }>["attachments"];
     }
+  | { type: "PROMPT_PREPARED"; sessionId: string; turnId: string; text: string }
   | { type: "SET_TURN_RUNNING"; sessionId: string; running: boolean }
   | { type: "SWITCHING_MODE"; sessionId: string; pending: boolean }
   | { type: "SET_SESSION_MODE"; sessionId: string; modeId: string }
@@ -396,11 +400,15 @@ function focusOrOpenBrowserInspector(state: WorkbenchState, existingOnly = false
 
 // Outputs can arrive before the corresponding tool, or without a tool at all.
 // Store the original turn on first receipt, not on each stdout update.
-function currentTurnId(entries: TimelineEntry[]) {
+function currentTurnIndex(entries: TimelineEntry[]) {
   for (let i = entries.length - 1; i >= 0; i--) {
-    if (entries[i].kind === "user") return entries[i].id;
+    if (entries[i].kind === "user") return i;
   }
-  return entries[0]?.id;
+  return -1;
+}
+
+function currentTurnId(entries: TimelineEntry[]) {
+  return entries[currentTurnIndex(entries)]?.id ?? entries[0]?.id;
 }
 
 function reduceAcpEvent(
@@ -569,9 +577,11 @@ function reduceAcpEvent(
           (!event.messageId &&
             (image || (!last.text && last.attachments?.length))))
       ) {
+        const replayText = (last.replayText ?? last.text) + event.text;
         timeline[timeline.length - 1] = {
           ...last,
-          ...replayedPrompt(last.text + event.text),
+          replayText,
+          ...replayedPrompt(replayText),
           attachments: image
             ? [...(last.attachments ?? []), image]
             : last.attachments,
@@ -580,6 +590,7 @@ function reduceAcpEvent(
         timeline.push({
           id,
           kind: "user",
+          replayText: event.text,
           ...replayedPrompt(event.text),
           createdAt: "",
           attachments: image ? [image] : undefined,
@@ -663,6 +674,7 @@ function reduceAcpEvent(
             id: "approval-" + event.request.approvalId,
             kind: "approval",
             approvalId: event.request.approvalId,
+            request: event.request,
           },
         ],
         pendingPermissions: [
@@ -781,8 +793,14 @@ function reduceAcpEvent(
       return nextState;
     }
 
-    case "usage_updated":
-      return updateSession({ contextUsage: event.usage });
+    case "usage_updated": {
+      const index = currentTurnIndex(session.timeline);
+      const input = session.timeline[index];
+      if (input?.kind !== "user") return updateSession({ contextUsage: event.usage });
+      const timeline = writableTimeline(session.timeline);
+      timeline[index] = { ...input, contextUsage: event.usage };
+      return updateSession({ contextUsage: event.usage, timeline });
+    }
 
     case "session_title_updated":
       return updateSession({ title: event.title });
@@ -806,6 +824,12 @@ function reduceAcpEvent(
           };
           break;
         }
+      }
+      const index = currentTurnIndex(timeline);
+      const input = timeline[index];
+      if (input?.kind === "user") {
+        if (timeline === stopped) timeline = writableTimeline(stopped);
+        timeline[index] = { ...input, stopReason: event.stopReason, turnTokens: event.turnTokens };
       }
       const finished = completedAt !== undefined && session.runningTurn && event.stopReason !== "cancelled";
       return updateSession({
@@ -1276,7 +1300,8 @@ function reduceWorkbench(state: WorkbenchState, action: Action): WorkbenchState 
             timeline: [
               ...s.timeline,
               {
-                id: crypto.randomUUID(),
+                id: action.turnId,
+                modelId: s.models?.currentModelId,
                 kind: "user",
                 text: action.text,
                 noteIds: action.noteIds,
@@ -1290,6 +1315,14 @@ function reduceWorkbench(state: WorkbenchState, action: Action): WorkbenchState 
           },
         },
       };
+    }
+
+    case "PROMPT_PREPARED": {
+      const s = state.sessions[action.sessionId];
+      if (!s) return state;
+      const timeline = s.timeline.map(entry => entry.kind === "user" && entry.id === action.turnId
+        ? { ...entry, preparedText: action.text } : entry);
+      return { ...state, sessions: { ...state.sessions, [s.id]: { ...s, timeline } } };
     }
 
     case "SET_TURN_RUNNING": {
@@ -2074,8 +2107,10 @@ export function useWorkbenchController(bridge: HostBridge) {
         }
       }
 
+      const turnId = crypto.randomUUID();
       dispatch({
         type: "APPEND_USER_TURN",
+        turnId,
         sessionId: targetSessionId,
         text,
         noteIds: notes?.map(item => item.pageId),
@@ -2084,7 +2119,10 @@ export function useWorkbenchController(bridge: HostBridge) {
       });
 
       try {
-        await bridge.sendPrompt(targetSessionId, wirePrompt(text), files, notes);
+        const id = targetSessionId;
+        await bridge.sendPrompt(id, wirePrompt(text), files, notes, prepared => {
+          dispatch({ type: "PROMPT_PREPARED", sessionId: id, turnId, text: prepared });
+        });
         syncProvider(provider, targetSessionId);
         return true;
       } catch (err) {
@@ -2346,6 +2384,22 @@ export function useWorkbenchController(bridge: HostBridge) {
   );
 
   const { displaySession, renameSession, hasCustomTitle } = useSessionTitles();
+  const exportSession = useCallback(async (id: string) => {
+    try {
+      let session = latestSessions.current[id];
+      if (!session || session.starting) throw new Error("请在会话加载完成后重试");
+      if (!session.runningTurn && (session.stale || (!session.timeline.length && !session.live))) {
+        const result = await bridge.loadSession(session.provider, id, session.acpSessionId, session.cwd, true);
+        const base = { ...initialState, sessions: { [id]: { ...session, starting: true } } };
+        session = restoreHistory(base, result, true).sessions[id];
+      }
+      if (!session.timeline.length) throw new Error("没有可导出的对话记录");
+      const snapshot = conversationExport(displaySession(session));
+      await saveConversation(JSON.stringify(snapshot, null, 2));
+    } catch (error) {
+      dispatch({ type: "SET_BANNER_ERROR", message: "导出会话失败：" + String(error) });
+    }
+  }, [bridge, displaySession]);
   const sessionListCacheRef = useRef<{
     sessionMetas: Record<string, SessionViewModel>;
     orderedSessions: SessionViewModel[];
@@ -2441,6 +2495,7 @@ export function useWorkbenchController(bridge: HostBridge) {
     activeWorkspace,
     activeSession: activeSession && displaySession(activeSession),
     renameSession,
+    exportSession,
     hasCustomTitle,
     sessionMetas,
     orderedSessions,

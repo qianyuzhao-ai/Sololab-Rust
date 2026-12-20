@@ -30,6 +30,7 @@ import {
   XIcon,
   RefreshCwIcon,
   CopyIcon,
+  FileJsonIcon,
   EyeIcon,
   ListIcon,
   Trash2Icon,
@@ -75,6 +76,7 @@ export interface SidebarProps {
   onRequestArchiveWorkspace: (workspace: WorkspaceProject) => void;
   onRequestRemoveWorkspace: (workspace: WorkspaceProject) => void;
   onCreateSession: (workspaceId: string) => void;
+  onExportSession: (id: string) => void;
   onRenameSession: (session: SessionViewModel) => void;
   onSelectSession: (sessionId: string | null) => void;
   onRefresh: () => void;
@@ -175,6 +177,7 @@ export const Sidebar = memo(function Sidebar({
   onCreateSession,
   onSelectSession,
   onRenameSession,
+  onExportSession,
   onRefresh,
   syncing,
   syncError,
@@ -358,6 +361,11 @@ export const Sidebar = memo(function Sidebar({
         children: ["复制深度链接", "复制为 Markdown", "复制工作目录"].map(
           (label) => ({ label, icon: CopyIcon }),
         ),
+      },
+      {
+        label: "导出为 JSON…",
+        icon: FileJsonIcon,
+        action: session.starting ? undefined : () => onExportSession(session.id),
       },
       null,
       archiveSessionItem(session),

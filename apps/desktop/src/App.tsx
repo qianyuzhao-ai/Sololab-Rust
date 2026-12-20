@@ -284,6 +284,7 @@ export function App() {
             onRequestArchiveWorkspace={handleRequestArchiveWorkspace}
             onRequestRemoveWorkspace={handleRequestRemoveWorkspace}
             onSelectSession={wb.selectSession}
+            onExportSession={wb.exportSession}
             onRenameSession={setRenaming}
             onStartNewChat={handleStartNewChat}
             onOpenBrowser={wb.openBrowserInInspector}
