@@ -39,8 +39,7 @@ if (process.argv.includes("--dev")) {
   try {
     await server.listen();
     const devUrl = "http://127.0.0.1:" + server.httpServer.address().port;
-    const target = process.argv.includes("--intel") ? ["--target", "x86_64-apple-darwin"] : [];
-    await run("cargo", ["build", "-p", "sololab-desktop", "--features", "chromium-smoke", ...target], {
+    await run("cargo", ["build", "-p", "sololab-desktop", "--features", "chromium-smoke"], {
       TAURI_CONFIG: JSON.stringify({ identifier: "com.sololab.chromium-smoke", build: { devUrl } }),
     });
     await run(process.execPath, ["tests/chromium/verify.mjs", ...process.argv.slice(2)]);

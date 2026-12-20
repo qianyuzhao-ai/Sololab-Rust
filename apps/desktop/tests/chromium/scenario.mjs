@@ -156,8 +156,7 @@ async function scenario({ bridge }) {
   controller.newChat("A", agent.provider);
   await until(() => state().activeWorkspaceId === "A" && controller.options.provider.custom === "fixture");
   dispatch("OPEN_BROWSER_IN_INSPECTOR");
-  // A first translated Intel run may have to prepare the entire CEF binary.
-  await until(() => active().nativePage && document.querySelector('[aria-label="浏览器地址栏"]'), 90000);
+  await until(() => active().nativePage && document.querySelector('[aria-label="浏览器地址栏"]'), 60000);
   const first = active().browserTabId;
   assert(active().nativePage.url === "about:blank", "Expected blank tab");
   phase("address", { first });

@@ -70,7 +70,7 @@ macOS 桌面应用直接使用 Chromium Embedded Framework（CEF）。工作台�
 
 ## 开发和打包
 
-目标系统为 macOS 13.0 或更高版本。需要 Xcode 或命令行工具、Rust、Python 3、Node.js 24+ 和仓库指定的 pnpm。Apple Silicon 和 Intel 使用各自的构建产物。
+桌面端仅构建 Apple Silicon（arm64）版本，支持 macOS 13.0 或更高版本。需要 Xcode 或命令行工具、Rust、Python 3、Node.js 24+ 和仓库指定的 pnpm。
 
 ```sh
 pnpm install
@@ -79,7 +79,7 @@ pnpm dev
 pnpm build:desktop
 ```
 
-[构建脚本](../../apps/desktop/src-tauri/chromium/bundle.py)首次编译 macOS 宿主时下载并校验对应架构的 [CEF minimal SDK](https://cef-builds.spotifycdn.com/index.html)，锁定 CEF 156.0.35 和 Chromium 156.0.8078.149。归档大小约 101 MiB（arm64）或 112 MiB（x86_64），缓存位于 `target/chromium/<arch>/`。升级时应同步更新两种架构的归档和 SHA-256，复核最低系统版本、签名及辅助进程。
+[构建脚本](../../apps/desktop/src-tauri/chromium/bundle.py)首次编译 macOS 宿主时下载并校验 [CEF macOS arm64 minimal SDK](https://cef-builds.spotifycdn.com/index.html)，锁定 CEF 156.0.35 和 Chromium 156.0.8078.149。归档大小约 101 MiB，缓存位于 `target/chromium/aarch64/`。升级时应同步更新归档和 SHA-256，复核最低系统版本、签名及辅助进程。
 
 开发模式使用带有框架和辅助进程的本地应用目录，保留 Tauri 热更新和 Chromium 沙箱。发行构建由 Tauri 将版本化框架、五个 Helper、CEF 许可和第三方声明放入应用包。嵌套组件沿用 macOS 签名配置。首次打开网页才初始化 CEF。发布前需按分发渠道独立完成签名、公证和验收。
 
@@ -89,13 +89,12 @@ pnpm build:desktop
 pnpm test:chromium
 pnpm test:chromium --dev
 pnpm test:chromium --release
-pnpm test:chromium --release --intel
 pnpm test:chromium --capture
 ```
 
 [联调脚本](../../apps/desktop/tests/chromium/run.sh)构建带测试驱动的桌面包。驱动只用于隔离测试，不切换浏览器引擎。[验证程序](../../apps/desktop/tests/chromium/verify.mjs)在同一个临时 HOME 下连续启动应用三次，用环回 HTTP 服务提供两个项目、三条聊天的测试页面。首次运行保存登录标记和书签，第二次检查恢复后清除其中一个项目，第三次核对清除范围。下载会发出与正式应用相同的「另存为」请求。测试在文件选择回调中指定临时目录或模拟取消，正式应用使用系统对话框。[本地 ACP 进程](../../apps/desktop/tests/chromium/agent.mjs)通过真实的 stdio MCP 调用全部 13 个工具，无需模型或登录。标准桌面构建不包含此测试入口。
 
-默认运行调试包，`--dev` 启动独立 Vite 服务，验证开发二进制、应用目录启动流程和 React 严格模式，`--release` 检查发行包签名和运行。交叉编译 `--intel` 需要 `x86_64-apple-darwin` Rust 目标，在 Apple Silicon 运行还需要 Rosetta。`--capture` 仅截取测试窗口并检查不同项目和浅深模式的实际像素，需 macOS 截屏权限。截图位于 `target/desktop-chromium/smoke/evidence/`。默认验证检查 AppKit 视图挂载，无需截屏权限。
+默认运行调试包，`--dev` 启动独立 Vite 服务，验证开发二进制、应用目录启动流程和 React 严格模式，`--release` 检查发行包签名和运行。`--capture` 仅截取测试窗口并检查不同项目和浅深模式的实际像素，需 macOS 截屏权限。截图位于 `target/desktop-chromium/smoke/evidence/`。默认验证检查 AppKit 视图挂载，无需截屏权限。
 
 | 场景 | 通过条件 |
 | --- | --- |
@@ -109,4 +108,4 @@ pnpm test:chromium --capture
 | 调试与导出 | 请求模拟与阻断、敏感字段过滤、快照与图像差异、审计、性能和三种文件格式通过检查 |
 | 权限与退出 | 域名限制覆盖导航、子资源和重定向，Agent 遵守读取限制，退出后测试进程正常结束，全程未调用外部浏览器命令 |
 
-本地联调采用 Apple Silicon 和 Rosetta。真实 Intel 硬件、系统保存面板和访达操作、跨域 iframe、复杂第三方登录、长时间多标签能耗和外部模型对任意网站的操作成功率仍需另行验证。早期的[独立实验](chromium.md)用于单独检查输入和焦点行为。
+本地联调在 Apple Silicon Mac 上运行。系统保存面板和访达操作、跨域 iframe、复杂第三方登录、长时间多标签能耗和外部模型对任意网站的操作成功率仍需另行验证。早期的[独立实验](chromium.md)用于单独检查输入和焦点行为。

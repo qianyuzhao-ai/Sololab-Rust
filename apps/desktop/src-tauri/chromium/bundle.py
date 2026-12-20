@@ -13,15 +13,14 @@ from pathlib import Path
 sources = Path(__file__).resolve().parent
 target = sources.parents[3] / "target"
 root = target / "chromium"
-arch, mode = sys.argv[1:]
-platform, clang_arch, digest = {
-    "aarch64": ("macosarm64", "arm64", "0e5581353f2afa0dcc514a11e64a69e3b168da04d5e85d92b8c820b69847d6fd"),
-    "x86_64": ("macosx64", "x86_64", "a07feffbbd3ad136cdb3e088868ee222d852898b7d1c6c8165f4bb432fd0cc35"),
-}[arch]
-cache = root / arch
+if len(sys.argv) != 2 or sys.argv[1] not in ("desktop", "lab", "lab-app"):
+    raise SystemExit("Usage: bundle.py {desktop|lab|lab-app}")
+mode = sys.argv[1]
+cache = root / "aarch64"
 cef = cache / "cef"
 framework = "Chromium Embedded Framework"
-archive = "cef_binary_156.0.35%2Bgee5e2fa%2Bchromium-156.0.8078.149_" + platform + "_minimal.tar.xz"
+archive = "cef_binary_156.0.35%2Bgee5e2fa%2Bchromium-156.0.8078.149_macosarm64_minimal.tar.xz"
+digest = "0e5581353f2afa0dcc514a11e64a69e3b168da04d5e85d92b8c820b69847d6fd"
 helper = cache / "helper"
 axe = sources.parents[1] / "node_modules/axe-core"
 
@@ -71,7 +70,7 @@ def compile_helper():
     ):
         return
     wrapper = cef / "libcef_dll/wrapper"
-    run("xcrun", "clang++", "-std=c++20", "-arch", clang_arch, "-mmacosx-version-min=13.0",
+    run("xcrun", "clang++", "-std=c++20", "-arch", "arm64", "-mmacosx-version-min=13.0",
         "-DWRAPPING_CEF_SHARED", "-I", cef, sources / "helper.cc",
         wrapper / "libcef_dll_dylib.cc", wrapper / "cef_scoped_library_loader_mac.mm",
         wrapper / "cef_scoped_sandbox_context_mac.mm", "-framework", "Foundation",

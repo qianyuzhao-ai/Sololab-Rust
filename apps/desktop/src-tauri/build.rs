@@ -15,10 +15,6 @@ fn build_macos() {
     println!("cargo:rerun-if-changed=macos");
     println!("cargo:rerun-if-changed=screenshot");
     let out = env::var("OUT_DIR").unwrap();
-    let arch = match env::var("CARGO_CFG_TARGET_ARCH").unwrap().as_str() {
-        "aarch64" => "arm64",
-        _ => "x86_64",
-    };
     let swift = Command::new("xcrun")
         .args(["--find", "swiftc"])
         .output()
@@ -32,7 +28,7 @@ fn build_macos() {
         .arg("swiftc")
         .args([
             "-target",
-            &format!("{arch}-apple-macosx13.0"),
+            "arm64-apple-macosx13.0",
             "-emit-library",
             "-static",
             "-O",

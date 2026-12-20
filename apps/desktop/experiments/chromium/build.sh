@@ -9,4 +9,4 @@ mkdir -p "$out"
 ../../node_modules/.bin/tsc -p tsconfig.json
 ../../node_modules/.bin/vite build --logLevel error
 cargo build --locked
-python3 ../../src-tauri/chromium/bundle.py aarch64 lab-app
+python3 ../../src-tauri/chromium/bundle.py lab-app

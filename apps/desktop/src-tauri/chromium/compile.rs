@@ -1,21 +1,24 @@
 use std::{env, path::Path};
 
 pub fn compile(sources: &Path, entry: &Path) {
+    let arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap();
+    assert!(
+        arch == "aarch64",
+        "SoloLab for macOS requires an Apple Silicon (arm64) target, got {arch}"
+    );
     println!("cargo:rerun-if-env-changed=APPLE_SIGNING_IDENTITY");
     println!("cargo:rerun-if-changed={}", sources.display());
     println!("cargo:rerun-if-changed={}", entry.display());
-    let arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap();
     let lab = env::var("CARGO_PKG_NAME").unwrap() == "sololab-chromium-lab";
     let script = sources.join("bundle.py").canonicalize().unwrap();
     let target = script.ancestors().nth(5).unwrap().join("target/chromium");
     let status = std::process::Command::new("python3")
         .arg(&script)
-        .arg(&arch)
         .arg(if lab { "lab" } else { "desktop" })
         .status()
         .expect("Chromium requires Python 3");
-    assert!(status.success(), "Failed to prepare Chromium for {arch}");
-    let cef = target.join(&arch).join("cef");
+    assert!(status.success(), "Failed to prepare Chromium");
+    let cef = target.join("aarch64/cef");
     println!(
         "cargo:rerun-if-changed={}",
         cef.join("README.txt").display()

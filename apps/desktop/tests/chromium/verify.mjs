@@ -13,8 +13,7 @@ import { setTimeout as pause } from "node:timers/promises";
 
 const out = resolve(import.meta.dirname, "../../../../target/desktop-chromium/smoke");
 const release = process.argv.includes("--release");
-const target = process.argv.includes("--intel") ? "x86_64-apple-darwin" : "";
-const profile = resolve(out, "../cargo", target, release ? "release" : "debug");
+const profile = resolve(out, "../cargo", release ? "release" : "debug");
 assert.ok(!(release && process.argv.includes("--dev")), "Use --dev with the debug build");
 const binary = process.argv.includes("--dev") ? join(profile, "sololab-desktop") :
   join(profile, "bundle/macos/Sololab.app/Contents/MacOS/sololab-desktop");
@@ -129,7 +128,7 @@ async function run(expected) {
     ]);
   };
   try {
-    const deadline = Date.now() + (target ? 210000 : 95000);
+    const deadline = Date.now() + 95000;
     while (Date.now() < deadline && child.exitCode == null && child.signalCode == null) {
       child.stdin.write("status\n");
       await pause(120);

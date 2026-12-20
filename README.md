@@ -83,7 +83,7 @@ SoloLab 通过各 CLI 的 ACP 接口列出、恢复和继续会话。聊天内�
 
 ## 本地开发与构建
 
-macOS 桌面端从 13.0 起支持 Apple Silicon 和 Intel 架构。开发环境需要 Xcode 或命令行工具、Rust、Python 3、Node.js 24+ 和 pnpm。首次编译桌面宿主会自动下载并校验对应架构的 CEF SDK，缓存在 `target/chromium/`。纯前端开发和测试可独立运行。
+macOS 桌面端仅支持运行 macOS 13.0 或更高版本的 Apple Silicon Mac。开发环境需要 Xcode 或命令行工具、Rust、Python 3、Node.js 24+ 和 pnpm。首次编译桌面宿主会自动下载并校验 arm64 版 CEF SDK，缓存在 `target/chromium/aarch64/`。纯前端开发和测试可独立运行。
 
 ```bash
 # 安装前端工作区依赖
