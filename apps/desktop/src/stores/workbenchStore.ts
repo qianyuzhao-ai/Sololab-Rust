@@ -120,6 +120,7 @@ interface BrowserProbe extends BrowserAction {
 }
 
 interface WorkbenchState {
+  pendingCommands?: Map<string, AvailableCommandInfo[]>;
   browserProbe?: BrowserProbe;
   browserIsolated?: boolean;
   activeBrowserTabId?: string;
@@ -409,7 +410,22 @@ function reduceAcpEvent(
   mutateInPlace = false,
 ): WorkbenchState {
   const session = state.sessions[event.sessionId];
-  if (!session) return state;
+  if (!session) {
+    // A CLI can publish commands before startSession resolves. Preview sessions
+    // also emit events, so discard closed entries and bound abandoned starts.
+    if (event.type === "available_commands_updated") {
+      const pendingCommands = new Map(state.pendingCommands);
+      pendingCommands.set(event.sessionId, event.commands);
+      if (pendingCommands.size > 32) pendingCommands.delete(pendingCommands.keys().next().value!);
+      return { ...state, pendingCommands };
+    }
+    if (event.type === "session_closed" && state.pendingCommands?.has(event.sessionId)) {
+      const pendingCommands = new Map(state.pendingCommands);
+      pendingCommands.delete(event.sessionId);
+      return { ...state, pendingCommands };
+    }
+    return state;
+  }
 
   const updateSession = (patch: Partial<SessionViewModel>): WorkbenchState => {
     if (mutateInPlace) {
@@ -1212,7 +1228,7 @@ function reduceWorkbench(state: WorkbenchState, action: Action): WorkbenchState 
         modes: action.summary.modes ?? existing?.modes ?? null,
         models: action.summary.models ?? existing?.models ?? null,
         speed: action.summary.speed ?? existing?.speed ?? null,
-        availableCommands: existing?.availableCommands ?? [],
+        availableCommands: state.pendingCommands?.get(id) ?? existing?.availableCommands ?? [],
         timeline: existing?.timeline ?? [],
         terminals: existing?.terminals ?? {},
         pendingPermissions: existing?.pendingPermissions ?? [],
@@ -1224,8 +1240,11 @@ function reduceWorkbench(state: WorkbenchState, action: Action): WorkbenchState 
       // A background list may already have observed session/new.
       delete sessions[providerKey(vm.provider) + ":" + vm.acpSessionId];
       sessions[id] = vm;
+      const pendingCommands = new Map(state.pendingCommands);
+      pendingCommands.delete(id);
       return {
         ...state,
+        pendingCommands,
         sessions,
         activeSessionId: action.focus ? id : state.activeSessionId,
         activeWorkspaceId: action.focus

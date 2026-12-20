@@ -192,6 +192,55 @@ for (const engine of [chromium, webkit]) {
       });
     }
 
+    test("slash menu scrolls through skills and inserts CLI syntax before sending", async t => {
+      const page = await open(t, "/", page => workspace(page, `
+        tauriBridge.subscribeEvents = async listener => {
+          window.emit = event => listener({ sessionId: "fresh", ...event });
+          return () => {};
+        };
+        tauriBridge.startSession = async ({ provider, preview }) => {
+          if (!preview) window.emit({
+            type: "available_commands_updated",
+            commands: [...Array.from({length: 20}, (_, i) => ({name: "$design-" + i})), {name: "compact"}],
+          });
+          return { provider, sessionId: preview ? "preview" : "fresh", acpSessionId: "new", cwd: "/sample" };
+        };
+        window.prompts = [];
+        tauriBridge.sendPrompt = async (_, text) => {
+          window.prompts.push(text);
+          window.emit({ type: "turn_completed", stopReason: "end_turn" });
+        };
+      `));
+      await page.emulateMedia({ colorScheme: engine === webkit ? "dark" : "light" });
+      const input = page.getByRole("textbox", { name: "输入消息" });
+      await input.click();
+      await page.keyboard.insertText("hello");
+      await page.keyboard.press("Enter");
+      await page.waitForFunction(() => window.prompts.length);
+      await input.click();
+      await page.keyboard.insertText("/");
+      const menu = page.getByRole("listbox", { name: "指令" });
+      await menu.getByText("压缩上下文").waitFor();
+      assert.equal(await menu.getByRole("option").count(), 21);
+      await page.keyboard.press("ArrowUp");
+      assert.ok(await menu.evaluate(el => el.scrollTop > 0 && el.scrollWidth <= el.clientWidth));
+      await page.keyboard.press("Tab");
+      assert.equal((await input.innerText()).trim(), "$design-19");
+      await page.keyboard.insertText("check");
+      await page.keyboard.press("Enter");
+      await page.waitForFunction(() => window.prompts.length === 2);
+      assert.equal(await page.evaluate(() => window.prompts[1]), "$design-19 check");
+      await input.click();
+      await page.keyboard.insertText("/压缩");
+      await page.keyboard.press("Enter");
+      assert.equal((await input.innerText()).trim(), "/compact");
+      assert.equal(await page.evaluate(() => window.prompts.length), 2);
+      await focused(input);
+      await page.keyboard.press("Enter");
+      await page.waitForFunction(() => window.prompts.length === 3);
+      assert.equal(await page.evaluate(() => window.prompts[2].trim()), "/compact");
+    });
+
     streamTests({ open, workspace, checkAccessibility, focused });
     notesTests({ open, workspace, checkAccessibility, engine });
     canvasTests({ open, checkAccessibility, workspace, focused });

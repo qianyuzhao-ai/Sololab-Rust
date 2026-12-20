@@ -8,7 +8,7 @@ import {
 } from "react";
 import type { AvailableCommandInfo, NoteSuggestion } from "@sololab/shared-types";
 import type { PromptReferenceAction } from "../PromptComposer";
-import { Brain, Command, FileText, Globe, Maximize2, Minimize2, NotebookPen, Shapes } from "lucide-react";
+import { Brain, Command, WandSparkles, FileText, Globe, Maximize2, Minimize2, NotebookPen, Shapes } from "lucide-react";
 import {
   matchingNotes,
   matchingTools,
@@ -29,6 +29,7 @@ import {
   pastePrompt,
   serializePrompt,
 } from "./promptMarkdown";
+import { slashGroups } from "./slashCommands";
 import { Button } from "../../ui/button";
 import { NavigationItem } from "../../ui/navigation-item";
 import { ScrollShadow } from "../../ui/scroll-shadow";
@@ -201,30 +202,14 @@ export function PromptEditor({
     label: string;
     title?: string;
     detail?: string | null;
-    hint?: string | null;
+    skill?: boolean;
     note?: NoteSuggestion;
     tool?: BuiltinMcpTool;
     select?: () => void;
   };
   const slash = token?.startsWith("/");
   const needle = token?.slice(1).toLowerCase();
-  const commandItems: SuggestionOption[] =
-    token && slash && needle !== undefined
-      ? commands
-          .filter((c) =>
-            [c.name, c.description].some((value) =>
-              value?.toLowerCase().includes(needle),
-            ),
-          )
-          .slice(0, 6)
-          .map((c) => ({
-            key: "/" + c.name,
-            label: "/" + c.name,
-            title: "/" + c.name,
-            detail: c.description,
-            hint: c.inputHint,
-          }))
-      : [];
+  const commandGroups = slash ? slashGroups(commands, needle ?? "") : [];
   const toolItems: SuggestionOption[] =
     token && !slash && needle !== undefined
       ? matchingTools(needle).map((tool) => ({
@@ -260,12 +245,12 @@ export function PromptEditor({
     { id: "prompt-group-notes", label: "笔记页面", items: noteItems },
     { id: "prompt-group-actions", label: "浏览器引用", items: actionItems },
   ].filter((group) => group.items.length > 0);
-  const options: SuggestionOption[] =
-    !token || needle === undefined
-      ? []
-      : slash
-        ? commandItems
-        : [...toolItems, ...noteItems, ...actionItems];
+  const groups: { id: string; label: string; items: SuggestionOption[] }[] =
+    slash ? commandGroups : mentionGroups;
+  const options = groups.flatMap(group => group.items);
+  useLayoutEffect(() => {
+    if (slash) document.getElementById("prompt-options")?.scrollTo(0, 0);
+  }, [slash, token]);
   const index = active % Math.max(1, options.length);
   useLayoutEffect(() => {
     const el = editor.current?.view.dom;
@@ -336,7 +321,7 @@ export function PromptEditor({
       (matchesKey("complete", event) || matchesKey("choose", event))
     ) {
       choose(index);
-    } else if (token && !slash && matchesKey("choose", event)) {
+    } else if (token && (!slash || token === "/") && matchesKey("choose", event)) {
       // An empty or still loading list should not submit an incomplete reference.
       dismissed.current = current.state.selection.from - token.length;
       setToken(undefined);
@@ -358,6 +343,7 @@ export function PromptEditor({
     event.stopPropagation();
   }
   function optionIcon(o: SuggestionOption) {
+    if (o.skill) return <WandSparkles aria-hidden="true" />;
     if (slash) return <Command aria-hidden="true" />;
     if (o.tool) {
       if (o.tool.server === "sololab-browser") return <Globe aria-hidden="true" />;
@@ -386,7 +372,7 @@ export function PromptEditor({
           {o.label}
         </span>
         <span className="max-w-2/5 truncate text-caption text-content-secondary">
-          {o.hint || o.detail}
+          {o.detail}
         </span>
       </NavigationItem>
     );
@@ -403,43 +389,36 @@ export function PromptEditor({
           aria-label={slash ? "指令" : "内置工具与笔记"}
           className="absolute bottom-full left-0 z-(--z-dropdown) mb-2 max-h-72 w-101 max-w-full overflow-y-auto rounded-group border bg-surface-raised p-1.5 text-ui shadow-floating"
         >
-          {slash && (
-            <div aria-hidden="true" className="px-2.5 py-1.5 text-caption text-content-secondary">
-              命令与工作流
-            </div>
-          )}
           {!options.length && (
             <div role="option" aria-disabled="true" aria-selected="false" className="px-2.5 py-2 text-content-secondary">
-              没有匹配项 · {formatKeys(binding("collapse"))} 关闭
+              {slash && !commands.length ? "当前会话尚未提供命令" : "没有匹配项"} · {formatKeys(binding("collapse"))} 关闭
             </div>
           )}
-          {slash
-            ? commandItems.map((o, i) => renderOption(o, i))
-            : mentionGroups.map((group, groupIndex) => {
-                const start = optionCursor;
-                optionCursor += group.items.length;
-                return (
-                  <Fragment key={group.id}>
-                    {groupIndex > 0 && (
-                      <div
-                        role="presentation"
-                        aria-hidden="true"
-                        className="mx-1.5 my-1 h-px bg-line-subtle"
-                      />
-                    )}
-                    <div role="group" aria-labelledby={group.id}>
-                      <div
-                        id={group.id}
-                        role="presentation"
-                        className="px-2.5 pt-1 pb-1 text-meta text-content-tertiary"
-                      >
-                        {group.label}
-                      </div>
-                      {group.items.map((o, i) => renderOption(o, start + i))}
+          {groups.map((group, groupIndex) => {
+              const start = optionCursor;
+              optionCursor += group.items.length;
+              return (
+                <Fragment key={group.id}>
+                  {groupIndex > 0 && (
+                    <div
+                      role="presentation"
+                      aria-hidden="true"
+                      className="mx-1.5 my-1 h-px bg-line-subtle"
+                    />
+                  )}
+                  <div role="group" aria-labelledby={group.id}>
+                    <div
+                      id={group.id}
+                      role="presentation"
+                      className="px-2.5 pt-1 pb-1 text-meta text-content-tertiary"
+                    >
+                      {group.label}
                     </div>
-                  </Fragment>
-                );
-              })}
+                    {group.items.map((o, i) => renderOption(o, start + i))}
+                  </div>
+                </Fragment>
+              );
+            })}
         </div>
       )}
       <div className="relative min-w-0 flex-1">

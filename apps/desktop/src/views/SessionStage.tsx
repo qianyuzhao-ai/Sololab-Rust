@@ -101,6 +101,12 @@ export interface SessionStageProps {
   } | null;
 }
 
+// Only offer adapter commands known before a new session publishes its ACP list.
+const draftCommands = {
+  codex: ["skills", "plan", "review"].map(name => ({ name })),
+  pi: [{ name: "autocompact", inputHint: "on|off|toggle" }],
+};
+
 export function SessionStage({
   notes,
   onOpenNote,
@@ -206,6 +212,17 @@ export function SessionStage({
   }, []);
 
   const effectiveProvider = activeSession?.provider ?? options.provider;
+  const availableCommands = useMemo(() => {
+    if (activeSession) return activeSession.availableCommands;
+    const source = activeWorkspace && Object.values(sessions).find(session =>
+      session.live && session.cwd === activeWorkspace.rootPath &&
+      providerKey(session.provider) === providerKey(effectiveProvider) &&
+      session.availableCommands.length > 0,
+    );
+    if (source) return source.availableCommands;
+    return effectiveProvider === "codex" || effectiveProvider === "pi"
+      ? draftCommands[effectiveProvider] : [];
+  }, [activeSession, activeWorkspace, sessions, effectiveProvider]);
   const effectiveEffort =
     activeSession?.thinkingEffort ?? defaultThinkingEffort;
 
@@ -558,7 +575,7 @@ export function SessionStage({
                 interruptingDraft={composer.interruptingDraft ?? null}
                 onCancelInterrupt={handleCancelInterrupt}
                 agents={agents}
-                availableCommands={activeSession?.availableCommands}
+                availableCommands={availableCommands}
                 contextUsage={activeSession?.contextUsage}
                 switchingMode={activeSession?.switchingMode}
                 currentModeId={
