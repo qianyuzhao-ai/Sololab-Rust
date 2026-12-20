@@ -1,0 +1,18 @@
+[package]
+name = "sololab-chromium-lab"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# Keep the host and the CEF SDK out of normal workspace builds.
+[workspace]
+
+[build-dependencies]
+cc = "1"
+tauri-build = "2"
+
+[dependencies]
+serde_json = "1"
+tauri = { version = "2", features = ["macos-private-api"] }
+tempfile = "3"
+tiny_http = "0.12"

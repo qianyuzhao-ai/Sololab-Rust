@@ -1,0 +1,15 @@
+{
+  "productName": "SoloLab Chromium Lab",
+  "version": "0.1.0",
+  "identifier": "com.sololab.chromium-lab",
+  "build": { "frontendDist": "dist" },
+  "app": {
+    "macOSPrivateApi": true,
+    "windows": [{
+      "title": "SoloLab · Chromium 实验",
+      "width": 1120, "height": 720, "minWidth": 800, "minHeight": 500,
+      "dragDropEnabled": false
+    }]
+  },
+  "bundle": { "active": false, "icon": ["../../src-tauri/icons/32x32.png"] }
+}

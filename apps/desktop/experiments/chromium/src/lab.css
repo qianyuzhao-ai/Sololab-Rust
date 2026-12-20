@@ -1,0 +1,8 @@
+@import "@sololab/ui/tokens.css";
+@import "../../../src/desktop.css";
+@source "./lab.tsx";
+
+.selectable {
+  user-select: text;
+  -webkit-user-select: text;
+}
