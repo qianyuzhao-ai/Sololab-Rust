@@ -46,7 +46,8 @@ interface ContentProps {
   notesHost: (element: HTMLDivElement | null) => void;
   canvasSessionId?: string;
   activeWorkspaceId: string | null;
-  activeWorkspaceName: string | null;
+  browserWorkspaceId: string | null;
+  browserWorkspaceName: string | null;
   gitFocusRequest?: GitFocusRequest | null;
   gitRefreshSignal?: number;
   onSyncBrowserTabs: (
@@ -285,9 +286,8 @@ export const Inspector = memo(function Inspector({
             active={isBrowserActive}
             activeTab={activeTab?.view === "browser" ? activeTab : null}
             browserTabCount={browserTabs.length}
-            workspaceId={content.activeWorkspaceId}
-            workspaceName={content.activeWorkspaceName}
-            key={content.activeWorkspaceId ?? "default"}
+            workspaceId={content.browserWorkspaceId}
+            workspaceName={content.browserWorkspaceName}
             onSyncTabs={content.onSyncBrowserTabs}
             onNewBrowserTab={content.onNewBrowserTab}
             onInsertIntoChat={content.onInsertIntoChat}

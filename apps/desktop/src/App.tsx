@@ -353,7 +353,8 @@ export function App() {
             canvasSessionId={!settings && !notes.space && wb.activeSession?.live && !wb.activeSession.readOnly &&
               wb.activeSession.runningTurn ? wb.activeSession.id : undefined}
             activeWorkspaceId={wb.activeWorkspaceId}
-            activeWorkspaceName={wb.activeWorkspace?.name ?? null}
+            browserWorkspaceId={wb.browserWorkspaceId ?? null}
+            browserWorkspaceName={wb.workspaces.find((w) => w.id === wb.browserWorkspaceId)?.name ?? null}
             gitFocusRequest={gitFocusRequest}
             gitRefreshSignal={gitRefreshSignal}
             browserChat={browserChat}

@@ -173,3 +173,34 @@ test("live MCP actions reveal only their foreground workspace, once per user dis
   const closed = reducer(opened, { type: "SET_INSPECTOR_OPEN", open: false });
   assert.equal(receive({}, closed).inspectorOpen, false);
 });
+
+test("switching chats keeps the open browser until its final tab closes", () => {
+  const start = { ...base, sessions: { ...base.sessions, b: { ...session, id: "b", workspaceId: "other" } } };
+  const first = reducer(start, { type: "NEW_INSPECTOR_TAB", browserUrl: "https://example.org" });
+  const bound = reducer(first, { type: "SYNC_BROWSER_TABS", tabs: [
+    { id: "one", title: "One", url: "https://example.org", active: false },
+    { id: "two", title: "Two", url: "https://example.org/two", active: true },
+  ], focusActive: true });
+  const switched = reducer(bound, { type: "SELECT_SESSION", sessionId: "b" });
+  assert.equal(switched.activeWorkspaceId, "other");
+  assert.equal(switched.browserWorkspaceId, "w");
+  assert.equal(switched.inspectorTabs, bound.inspectorTabs);
+  assert.equal(switched.activeInspectorTabId, bound.activeInspectorTabId);
+  const hidden = reducer(switched, { type: "SET_INSPECTOR_OPEN", open: false });
+  const event = { sessionId: "b", workspaceId: "other", phase: "started", reveal: true, tool: "browser_open" };
+  assert.equal(reducer(hidden, { type: "BROWSER_ACTION", event }).inspectorOpen, false);
+  assert.equal(send({ ...tool(open), sessionId: "b" }, hidden).browserProbe, undefined);
+  const remaining = reducer(hidden, { type: "CLOSE_INSPECTOR_TAB", id: first.activeInspectorTabId });
+  assert.equal(remaining.browserWorkspaceId, "w");
+  const closed = reducer(remaining, { type: "CLOSE_INSPECTOR_TAB", id: bound.activeInspectorTabId });
+  assert.equal(closed.browserWorkspaceId, undefined);
+  assert.equal(reducer(closed, { type: "NEW_INSPECTOR_TAB", browserUrl: "" }).browserWorkspaceId, "other");
+});
+
+test("the default browser stays attached when selecting a project", () => {
+  const opened = reducer({ ...base, activeWorkspaceId: null }, { type: "NEW_INSPECTOR_TAB", browserUrl: "" });
+  const switched = reducer(opened, { type: "SELECT_SESSION", sessionId: "a" });
+  const added = reducer(switched, { type: "NEW_INSPECTOR_TAB", browserUrl: "https://example.org" });
+  assert.equal(added.browserWorkspaceId, null);
+  assert.equal(added.inspectorTabs.at(-1).workspaceId, null);
+});

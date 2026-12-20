@@ -1,6 +1,7 @@
 import type { InspectorTab, RemoteBrowserTab } from "./workbenchStore";
 
 interface TabState {
+  browserWorkspaceId?: string | null;
   activeWorkspaceId?: string | null;
   inspectorTabs: InspectorTab[];
   activeInspectorTabId: number;
@@ -34,7 +35,7 @@ export function syncBrowserTabs<T extends TabState>(
   // The first inspector mount resets remote bindings before navigation completes.
   // Preserve only a pending local address for this workspace.
   const pending = anchor && !action.isolated && !anchor.browserTabId && anchor.browserUrl &&
-    anchor.workspaceId === state.activeWorkspaceId;
+    anchor.workspaceId === (state.browserWorkspaceId === undefined ? state.activeWorkspaceId : state.browserWorkspaceId);
   const sourceTabs: InspectorTab[] = action.resetBindings
     ? state.inspectorTabs
         .filter((t) => t.view !== "browser" || t === anchor)

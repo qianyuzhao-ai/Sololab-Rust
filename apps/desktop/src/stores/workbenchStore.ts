@@ -125,6 +125,7 @@ interface WorkbenchState {
   pendingCommands?: Map<string, AvailableCommandInfo[]>;
   browserProbe?: BrowserProbe;
   browserIsolated?: boolean;
+  browserWorkspaceId?: string | null;
   activeBrowserTabId?: string;
   loading: boolean;
   agents: AgentHealthStatus[];
@@ -350,8 +351,17 @@ function attachmentLabel(src: string) {
   }
 }
 
+function browserWorkspace(state: WorkbenchState) {
+  // null is the default browser session. Only undefined means no browser is open.
+  return state.browserWorkspaceId === undefined ? state.activeWorkspaceId : state.browserWorkspaceId;
+}
+
+function canRevealBrowser(state: WorkbenchState) {
+  return !state.browserIsolated && browserWorkspace(state) === state.activeWorkspaceId;
+}
+
 function requestBrowserReveal(state: WorkbenchState, sessionId: string, action: BrowserAction | null) {
-  if (!action || sessionId !== state.activeSessionId || state.browserIsolated) return state;
+  if (!action || sessionId !== state.activeSessionId || !canRevealBrowser(state)) return state;
   const session = state.sessions[sessionId];
   if (!session.runningTurn || session.browserRevealMuted || session.workspaceId !== state.activeWorkspaceId) {
     return state;
@@ -978,8 +988,14 @@ function cancelsBrowserProbe(probe: BrowserProbe, action: Action): boolean {
 
 export function reducer(state: WorkbenchState, action: Action): WorkbenchState {
   let next = reduceWorkbench(state, action);
-  if (next.browserIsolated && !next.inspectorTabs.some((tab) => tab.view === "browser")) {
-    next = { ...next, browserIsolated: false };
+  // Bind the window's browser on first open, including when an agent reveals it.
+  if (next.inspectorTabs !== state.inspectorTabs) {
+    const open = next.inspectorTabs.some((tab) => tab.view === "browser");
+    if (open && next.browserWorkspaceId === undefined) {
+      next = { ...next, browserWorkspaceId: next.activeWorkspaceId };
+    } else if (!open && next.browserWorkspaceId !== undefined) {
+      next = { ...next, browserWorkspaceId: undefined, browserIsolated: false, activeBrowserTabId: undefined };
+    }
   }
 
   const id = state.activeSessionId;
@@ -998,7 +1014,7 @@ export function reducer(state: WorkbenchState, action: Action): WorkbenchState {
   // Discard late probe results when the user changes context during IPC.
   const probe = next.browserProbe;
   if (probe && (probe.sessionId !== next.activeSessionId || probe.workspaceId !== next.activeWorkspaceId ||
-      next.browserIsolated || cancelsBrowserProbe(probe, action))) {
+      !canRevealBrowser(next) || cancelsBrowserProbe(probe, action))) {
     return { ...next, browserProbe: undefined };
   }
   return next;
@@ -1473,7 +1489,7 @@ function reduceWorkbench(state: WorkbenchState, action: Action): WorkbenchState 
           0,
         );
       } else if (action.view === "browser" && action.browserUrl) {
-        next.workspaceId = state.activeWorkspaceId;
+        next.workspaceId = browserWorkspace(state);
         next.browserUrl = action.browserUrl;
       }
       return {
@@ -1496,7 +1512,7 @@ function reduceWorkbench(state: WorkbenchState, action: Action): WorkbenchState 
     case "BROWSER_ACTION": {
       const { event } = action;
       const session = state.sessions[event.sessionId];
-      if (!event.reveal || event.phase !== "started" || state.browserIsolated ||
+      if (!event.reveal || event.phase !== "started" || !canRevealBrowser(state) ||
           event.sessionId !== state.activeSessionId || event.workspaceId !== state.activeWorkspaceId ||
           !session?.runningTurn || session.readOnly || session.browserRevealMuted ||
           session.workspaceId !== state.activeWorkspaceId) return state;
@@ -1542,14 +1558,14 @@ function reduceWorkbench(state: WorkbenchState, action: Action): WorkbenchState 
     case "NEW_INSPECTOR_TAB": {
       if (action.browserUrl) {
         const existing = state.inspectorTabs.find((tab) =>
-          tab.view === "browser" && tab.workspaceId === state.activeWorkspaceId && tab.browserUrl === action.browserUrl,
+          tab.view === "browser" && tab.browserUrl === action.browserUrl,
         );
         if (existing) return { ...state, inspectorOpen: true, activeInspectorTabId: existing.id };
       }
       const id = state.nextInspectorTabId;
       const tab: InspectorTab = action.browserUrl === undefined
         ? { id, view: "launcher" }
-        : { id, view: "browser", browserUrl: action.browserUrl || undefined, workspaceId: state.activeWorkspaceId };
+        : { id, view: "browser", browserUrl: action.browserUrl || undefined, workspaceId: browserWorkspace(state) };
       return {
         ...state,
         inspectorOpen: true,
