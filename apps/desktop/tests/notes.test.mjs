@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { localDay, mergeDocument, mentionOptions, pageTree } from "../src/views/notes/model.ts";
+import { isSingleHttpUrl, mergeRemoteLinkMeta, parseSmartUrl } from "../src/views/notes/editor/linkChip.ts";
 import {
   editablePrompt,
   editPrompt,
@@ -137,4 +138,40 @@ test("independent memory context is hidden with and without explicit notes", () 
   assert.deepEqual(replayedPrompt(body + memory), { text: body });
   assert.deepEqual(replayedPrompt(body + notes + memory), { text: body, noteIds: ["a"] });
   assert.equal(replayedPrompt(body + memory.replace("memoryId", "bad")).text.includes("bad"), true);
+});
+
+test("smart link chip parser recognizes Linear, Figma, GitHub and merges remote HTML titles cleanly", () => {
+  assert.equal(isSingleHttpUrl("https://linear.app/acme/issue/ENG-482/slash-menu-inline-preview"), "https://linear.app/acme/issue/ENG-482/slash-menu-inline-preview");
+  assert.equal(isSingleHttpUrl("not a url"), null);
+  assert.equal(isSingleHttpUrl("https://a.com https://b.com"), null);
+  assert.equal(isSingleHttpUrl("file:///tmp/test"), null);
+
+  const linear = parseSmartUrl("https://linear.app/acme/issue/ENG-482/slash-menu-inline-preview");
+  assert.equal(linear.kind, "linear");
+  assert.equal(linear.badge, "ENG-482");
+  assert.equal(linear.title, "Slash menu inline preview");
+
+  const figma = parseSmartUrl("https://www.figma.com/design/k3Yt9/Editor-Slash-menu-v3?node-id=12-480");
+  assert.equal(figma.kind, "figma");
+  assert.equal(figma.badge, "Figma");
+  assert.equal(figma.title, "Editor Slash menu v3");
+
+  const mergedFigma = mergeRemoteLinkMeta(figma, {
+    url: figma.url,
+    title: "Editor — Slash menu v3 – Figma",
+    siteName: "Figma",
+  });
+  assert.equal(mergedFigma.title, "Editor — Slash menu v3");
+  assert.equal(mergedFigma.badge, "Figma");
+
+  const pr = parseSmartUrl("https://github.com/acme/sololab/pull/128");
+  assert.equal(pr.kind, "github");
+  assert.equal(pr.badge, "#128");
+  const mergedPr = mergeRemoteLinkMeta(pr, {
+    url: pr.url,
+    title: "Refine editor motion · Pull Request #128 · acme/sololab · GitHub",
+    siteName: "GitHub",
+  });
+  assert.equal(mergedPr.badge, "#128");
+  assert.equal(mergedPr.title, "Refine editor motion · Pull Request #128 · acme/sololab");
 });

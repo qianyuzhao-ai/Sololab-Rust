@@ -599,4 +599,66 @@ export function notesTests({ open, workspace, checkAccessibility, engine }) {
       }, { ...current, ...policy });
     }
   });
+
+  test("editor slash preview, selection toolbar, link chips and side gutter stay accessible in both themes", async t => {
+    const page = await open(t, "/");
+    const { body, saved, type, press, full, create } = controls(page);
+    await full();
+    await create("编辑器打磨 " + suffix);
+
+    // 1. Slash menu opens with split preview and query match highlighting.
+    await body.click();
+    await page.keyboard.type("/h2");
+    const slashMenu = page.locator(".sl-slash-menu");
+    await slashMenu.waitFor();
+    await slashMenu.locator(".sl-slash-preview").waitFor();
+    await slashMenu.locator(".sl-slash-item", { hasText: "二级标题" }).click();
+    await type("选区与链接");
+    await page.locator(".bn-editor h2", { hasText: "选区与链接" }).waitFor();
+
+    // 2. Selection toolbar opens on keyboard selection without an Ask AI button and toggles bold.
+    await press("Enter");
+    await type("glides along smoothly");
+    await press("Shift+ArrowLeft");
+    await press("Shift+ArrowLeft");
+    await press("Shift+ArrowLeft");
+    await press("Shift+ArrowLeft");
+    const toolbar = page.locator('.sl-selection-toolbar[data-open="true"]');
+    await toolbar.waitFor();
+    assert.equal(await toolbar.getByText(/Ask AI/i).count(), 0);
+    await toolbar.getByRole("button", { name: "加粗" }).click();
+    await page.locator(".bn-editor strong").first().waitFor();
+    await press("Escape");
+
+    // 3. Pasting a URL morphs smoothly into an inline link chip and survives reload.
+    await press("ArrowRight");
+    await press("Enter");
+    await page.evaluate(() => {
+      const transfer = new DataTransfer();
+      transfer.setData("text/plain", "https://linear.app/acme/issue/ENG-482/slash-menu-inline-preview");
+      const event = new ClipboardEvent("paste", { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "clipboardData", { value: transfer });
+      document.querySelector(".bn-editor").dispatchEvent(event);
+    });
+    const chip = page.locator(".sl-link-chip").first();
+    await chip.waitFor();
+    await chip.getByText("ENG-482").waitFor();
+    await saved();
+
+    // 4. Hovering a block reveals the gliding side gutter.
+    await page.locator(".bn-editor h2").first().hover();
+    await page.locator('.sl-side-gutter[data-open="true"]').waitFor();
+
+    // 5. Accessibility passes in both light and dark modes.
+    await checkAccessibility(page);
+    await page.evaluate(() => {
+      document.documentElement.classList.add("dark");
+      document.documentElement.dataset.theme = "dark";
+    });
+    await checkAccessibility(page);
+
+    await page.reload();
+    await full();
+    await page.locator(".sl-link-chip").getByText("ENG-482").waitFor();
+  });
 }

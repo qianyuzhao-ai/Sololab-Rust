@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { BlockNoteSchema, defaultBlockSpecs, defaultInlineContentSpecs } from "@blocknote/core";
 import { zh } from "@blocknote/core/locales";
 import { HistoryExtension } from "@blocknote/core/extensions";
@@ -13,6 +13,14 @@ import {
 import { PageIcon, Tool, type OpenPage, type ShowPanel } from "./controls";
 import { pageName, type PageTree } from "./model";
 import type { NotesStore, Location } from "./store";
+import { CodeBlockCopyLayer } from "./editor/CodeBlockTools";
+import {
+  handleSmartLinkPaste, linkChip, LinkChipContext, revertLinkChipToPlainLink,
+} from "./editor/LinkChipNode";
+import { NoteLinkMenu, type NoteLinkSuggestionItem } from "./editor/NoteLinkMenu";
+import { SelectionToolbar } from "./editor/SelectionToolbar";
+import { SideGutter } from "./editor/SideGutter";
+import { buildSlashMenuItems, filterSlashMenuItems, SlashMenu, type SlashCommandItem } from "./editor/SlashMenu";
 import "@blocknote/ariakit/style.css";
 
 const PageLinks = createContext<{ tree: PageTree; open: OpenPage } | null>(null);
@@ -24,10 +32,10 @@ const noteLink = createReactInlineContentSpec({
     const context = useContext(PageLinks);
     const id = inlineContent.props.pageId;
     const target = context?.tree.byId.get(id);
-    if (!target) return <span contentEditable={false}>已移除的笔记</span>;
+    if (!target) return <span className="note-link-missing" contentEditable={false}>已移除的笔记</span>;
     return <a className="note-link" contentEditable={false} href={"#note-" + id}
       onClick={e => { e.preventDefault(); context?.open(id); }}>
-      <FileText aria-hidden="true" />{pageName(target)}
+      <FileText aria-hidden="true" /><span>{pageName(target)}</span>
     </a>;
   },
 });
@@ -52,8 +60,20 @@ const accessibleChecklist: typeof checklist = {
 };
 const schema = BlockNoteSchema.create({
   blockSpecs: { ...defaultBlockSpecs, checkListItem: accessibleChecklist },
-  inlineContentSpecs: { ...defaultInlineContentSpecs, noteLink },
+  inlineContentSpecs: { ...defaultInlineContentSpecs, noteLink, linkChip },
 });
+
+const editorDictionary = {
+  ...zh,
+  placeholders: {
+    ...zh.placeholders,
+    default: "输入 '/' 插入块，或 '[[' 链接笔记",
+    heading: "标题",
+    checkListItem: "待办事项",
+    bulletListItem: "列表项",
+    numberedListItem: "列表项",
+  },
+};
 
 interface Props {
   store: NotesStore;
@@ -97,7 +117,7 @@ export function PageEditor(props: Props) {
   const { page, store, tree, open, compact, toggleNav, panel, onExpand, onWorkbench, search, saveState, jump } = props;
   const [imageError, setImageError] = useState("");
   const editor = useCreateBlockNote({
-    schema, dictionary: zh, tabBehavior: "prefer-indent",
+    schema, dictionary: editorDictionary, tabBehavior: "prefer-indent",
     initialContent: page.blocks as typeof schema.PartialBlock[],
     domAttributes: { editor: { "aria-label": "笔记正文", "aria-multiline": "true" } },
     uploadFile: async file => {
@@ -120,6 +140,8 @@ export function PageEditor(props: Props) {
     },
   });
   const scrollRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const mountedRef = useRef(true);
   const [dark, setDark] = useState(() => document.documentElement.classList.contains("dark"));
   const [canUndo, setUndo] = useState(false);
   const [canRedo, setRedo] = useState(false);
@@ -133,10 +155,30 @@ export function PageEditor(props: Props) {
   const protectedPage = page.id === "journal" || !!page.day;
 
   useEffect(() => {
+    mountedRef.current = true;
     const observer = new MutationObserver(() => setDark(document.documentElement.classList.contains("dark")));
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
-    return () => { observer.disconnect(); store.composing = false; };
+    return () => {
+      mountedRef.current = false;
+      observer.disconnect();
+      store.composing = false;
+    };
   }, [store]);
+
+  useEffect(() => {
+    const el = editor.domElement;
+    if (!el) return;
+    // BlockNote's SuggestionMenuController leaves aria-expanded="false" on the textbox root after closing.
+    const stripExpanded = () => {
+      if (el.getAttribute("role") === "textbox" && el.hasAttribute("aria-expanded")) {
+        el.removeAttribute("aria-expanded");
+      }
+    };
+    stripExpanded();
+    const observer = new MutationObserver(stripExpanded);
+    observer.observe(el, { attributes: true, attributeFilter: ["aria-expanded"] });
+    return () => observer.disconnect();
+  }, [editor]);
 
   useEffect(() => {
     const frame = requestAnimationFrame(() => { if (jump?.focus) editor.focus(); });
@@ -171,13 +213,19 @@ export function PageEditor(props: Props) {
     setRedo(!!history && editor.canExec(history.redoCommand));
   }
 
-  const suggestions = async (query: string) => [...tree.byId.values()]
+  const suggestions = async (query: string): Promise<NoteLinkSuggestionItem[]> => [...tree.byId.values()]
     .filter(p => p.id !== page.id && pageName(p).toLowerCase().includes(query.toLowerCase()))
     .slice(0, 40).map(p => ({
+      pageId: p.id,
       title: pageName(p), group: "链接到笔记", icon: <FileText size={16} />,
       subtext: tree.ancestors(p.id).map(pageName).join(" / "),
       onItemClick: () => editor.insertInlineContent([{ type: "noteLink", props: { pageId: p.id } }, " "]),
     }));
+
+  const slashItems = useMemo(() => buildSlashMenuItems(editor), [editor]);
+  const linkChipActions = useMemo(() => ({
+    revertToPlainLink: (url: string, title: string) => revertLinkChipToPlainLink(editor, url, title),
+  }), [editor]);
   const actions: MenuEntry[] = [
     { label: "新建子页面", icon: Plus, action: addChild },
     { label: page.favorite ? "取消收藏" : "收藏", icon: Star, action: () => store.edit({ favorite: !page.favorite }) },
@@ -243,7 +291,11 @@ export function PageEditor(props: Props) {
             <Tool icon={Tags} label="编辑标签" onClick={() => panel("tags")} />
           </div>
         </div>
-        <div className="content" onCompositionStartCapture={() => { store.composing = true; }}
+        <div
+          ref={contentRef}
+          className="content"
+          onPasteCapture={e => handleSmartLinkPaste(e, editor, store, mountedRef)}
+          onCompositionStartCapture={() => { store.composing = true; }}
           onCompositionEndCapture={() => {
             // The DOM can contain an uncommitted string until the next event loop turn.
             setTimeout(() => {
@@ -252,11 +304,33 @@ export function PageEditor(props: Props) {
               changed();
               store.resume();
             }, 0);
-          }}>
+          }}
+        >
           <PageLinks.Provider value={{ tree, open }}>
-            <BlockNoteView editor={editor} theme={dark ? "dark" : "light"} onChange={changed}>
-              <SuggestionMenuController triggerCharacter="[[" getItems={suggestions} />
-            </BlockNoteView>
+            <LinkChipContext.Provider value={linkChipActions}>
+              <BlockNoteView
+                editor={editor}
+                theme={dark ? "dark" : "light"}
+                onChange={changed}
+                slashMenu={false}
+                formattingToolbar={false}
+                sideMenu={false}
+              >
+                <SuggestionMenuController<(query: string) => Promise<SlashCommandItem[]>>
+                  triggerCharacter="/"
+                  getItems={async query => filterSlashMenuItems(slashItems, query)}
+                  suggestionMenuComponent={SlashMenu}
+                />
+                <SuggestionMenuController<(query: string) => Promise<NoteLinkSuggestionItem[]>>
+                  triggerCharacter="[["
+                  getItems={suggestions}
+                  suggestionMenuComponent={NoteLinkMenu}
+                />
+                <SelectionToolbar editor={editor} scrollRef={scrollRef} />
+                <SideGutter editor={editor} hostRef={contentRef} scrollRef={scrollRef} />
+              </BlockNoteView>
+              <CodeBlockCopyLayer hostRef={contentRef} />
+            </LinkChipContext.Provider>
           </PageLinks.Provider>
         </div>
         {!!children.length && <section className="subpages" aria-label="子页面">

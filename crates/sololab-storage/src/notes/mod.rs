@@ -12,7 +12,8 @@ use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior, MAIN_
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use sololab_protocol::notes::{
-    NoteBlock, NoteDocument, NotePage, NotePreference, NoteReference, NoteRequest, NoteStartPage,
+    NoteBlock, NoteDocument, NoteLinkMeta, NotePage, NotePreference, NoteReference, NoteRequest,
+    NoteStartPage,
 };
 use std::{
     collections::HashMap,
@@ -94,6 +95,13 @@ impl Notes {
             | History { .. }
             | Version { .. } => TransactionBehavior::Deferred,
             Backup => return Ok(json!(self.backup()?)),
+            FetchLinkMeta { url } => {
+                return Ok(json!(NoteLinkMeta {
+                    url: url.clone(),
+                    title: None,
+                    site_name: None,
+                }))
+            }
             _ => TransactionBehavior::Immediate,
         };
         let tx = self.db.transaction_with_behavior(behavior)?;
@@ -119,7 +127,7 @@ impl Notes {
             }
         }
         let value = match request {
-            Backup => unreachable!("handled before starting a transaction"),
+            Backup | FetchLinkMeta { .. } => unreachable!("handled before starting a transaction"),
             Index => index(&tx)?,
             Read { id } => json!(read(&tx, &id)?),
             ReadImage { id } => json!(images::read(&tx, &id)?),

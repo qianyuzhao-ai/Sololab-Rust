@@ -47,6 +47,14 @@ pub struct NoteReference {
     pub revision: i64,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NoteLinkMeta {
+    pub url: String,
+    pub title: Option<String>,
+    pub site_name: Option<String>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum NoteStartPage {
@@ -137,5 +145,9 @@ pub enum NoteRequest {
     SetPreference {
         #[serde(flatten)]
         preference: NotePreference,
+    },
+    /// Fetch HTML metadata (<title>, og:title, og:site_name) for a pasted http(s) URL.
+    FetchLinkMeta {
+        url: String,
     },
 }

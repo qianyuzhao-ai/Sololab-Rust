@@ -123,6 +123,16 @@ pub(super) fn inline(
                 titles.get(id).map(String::as_str).unwrap_or("未找到笔记")
             )
         }
+        Value::Object(_) if value["type"] == "linkChip" => {
+            let url = value["props"]["url"].as_str().unwrap_or_default();
+            let title = value["props"]["title"].as_str().unwrap_or_default();
+            let label = if title.is_empty() { url } else { title };
+            if url.is_empty() {
+                label.to_owned()
+            } else {
+                format!("[{label}]({url})")
+            }
+        }
         Value::Object(_) if value["type"] == "link" => {
             format!(
                 "[{}]({})",

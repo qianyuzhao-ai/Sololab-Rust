@@ -52,6 +52,10 @@ export function blockText(value: unknown, tree: PageTree): string {
     const target = tree.byId.get((value.props as { pageId: string }).pageId);
     return target ? "[[" + pageName(target) + "]]" : "[[未找到笔记]]";
   }
+  if ("type" in value && value.type === "linkChip" && "props" in value) {
+    const props = value.props as { title?: string; url?: string };
+    return props.title?.trim() || props.url || "";
+  }
   if ("rows" in value && Array.isArray(value.rows)) {
     return value.rows.map(row => row.cells.map((c: unknown) => blockText(c, tree)).join("\t")).join("\n");
   }

@@ -49,6 +49,12 @@ export interface NoteVersion {
   updatedAt: string;
 }
 
+export interface NoteLinkMeta {
+  url: string;
+  title: string | null;
+  siteName: string | null;
+}
+
 export type NotePreferences = {
   startPage: "last" | "home" | "today";
   showBacklinks: boolean;
@@ -88,6 +94,7 @@ export interface NoteOperations {
   revert: [CurrentPage & { targetRevision: number }, NoteDocument];
   backup: [unknown, string];
   setPreference: [NotePreference, null];
+  fetchLinkMeta: [{ url: string }, NoteLinkMeta];
 }
 
 export type NoteRequest = {
